@@ -48,7 +48,11 @@ type SegmentMode = "pending" | "history";
 
 export default function SuggestionsScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ filter?: string }>();
+  const params = useLocalSearchParams<{
+    filter?: string;
+    proposed?: string;
+    proposedTs?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const { setPendingSuggestions, dataVersion, bumpDataVersion } = useApp();
   const { t, isHindi } = useTranslation();
@@ -102,6 +106,24 @@ export default function SuggestionsScreen() {
     message: string;
     canUndo: boolean;
   } | null>(null);
+  const [prevProposedTs, setPrevProposedTs] = useState<string | undefined>(undefined);
+  if (params.proposedTs && params.proposedTs !== prevProposedTs) {
+    setPrevProposedTs(params.proposedTs);
+    const count = Number(params.proposed ?? "0");
+    if (count > 0) {
+      setSnackbar({
+        proposalId: "",
+        message: t.regulars.proposedSnackbar(count),
+        canUndo: false,
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (!snackbar || snackbar.canUndo) return;
+    const timer = setTimeout(() => setSnackbar(null), 5000);
+    return () => clearTimeout(timer);
+  }, [snackbar]);
 
   // Edit bottom sheet modal
   const [editing, setEditing] = useState<ProposalView | null>(null);

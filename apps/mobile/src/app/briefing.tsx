@@ -1,340 +1,422 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from "expo-audio";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api } from "@/api/client";
-import type { AuditEntry, HomeSummary, KhataOverview, StockResponse } from "@/api/types";
+import { api, isDemoEndpoint, useDemoData } from "@/api/client";
+import { useBriefing } from "@/api/hooks";
+import type { BriefingPoint, BriefingResponse } from "@/api/types";
+import { EditorialCard, SubScreenHeader } from "@/components/EditorialUI";
 import {
-  EditorialBadge,
-  EditorialCard,
-  ErrorBanner,
-  SectionTitle,
-  SubScreenHeader,
-} from "@/components/EditorialUI";
+  BilingualLabel,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+} from "@/components/FoundationUI";
 import {
-  ArrowRightIcon,
+  ArrowDownLeftIcon,
   BookIcon,
   BoxIcon,
-  CashNoteIcon,
   ChevronRightIcon,
   PauseIcon,
   PlayIcon,
-  StarIcon,
+  SparkleIcon,
+  TrendingUpIcon,
+  UsersIcon,
 } from "@/components/Icons";
 import { useTranslation } from "@/i18n";
-import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
-import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
-import { formatINR } from "@/utils/format";
+import { COLORS, FONTS, SPACING } from "@/theme/tokens";
+import { cacheBase64Audio, speakOnDevice, stopAllSpeech } from "@/utils/audio";
 
-const WAVE_HEIGHTS = [14, 24, 18, 32, 20, 28, 16, 30, 24, 14, 28, 22, 24, 18, 20, 14];
+const WAVE_HEIGHTS = [10, 18, 28, 16, 24, 32, 20, 14, 26, 30, 18, 22, 28, 16, 24, 30, 18, 14, 24, 20, 12];
 
-export default function EveningBriefingScreen() {
+function formatClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+}
+
+function PointIcon({ icon }: { icon: BriefingPoint["icon"] }) {
+  switch (icon) {
+    case "sales":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: "#F0FDFA" }]}>
+          <TrendingUpIcon size={18} color={COLORS.primary} />
+        </View>
+      );
+    case "udhaar":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: COLORS.accentSoft }]}>
+          <BookIcon size={18} color={COLORS.accentInk} />
+        </View>
+      );
+    case "recovered":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: COLORS.successBg }]}>
+          <ArrowDownLeftIcon size={18} color={COLORS.moneyIn} />
+        </View>
+      );
+    case "regulars":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: "#EFF6FF" }]}>
+          <UsersIcon size={18} color={COLORS.primary} />
+        </View>
+      );
+    case "stock":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: COLORS.accentSoft }]}>
+          <BoxIcon size={18} color={COLORS.accentInk} />
+        </View>
+      );
+    case "festival":
+      return (
+        <View style={[styles.pointIconWrap, { backgroundColor: COLORS.accentSoft }]}>
+          <SparkleIcon size={18} color={COLORS.accentInk} />
+        </View>
+      );
+  }
+}
+
+function resolveTomorrowRoute(
+  dest: BriefingResponse["tomorrowAction"]["navigateTo"],
+): "/(tabs)" | "/(tabs)/khata" | "/(tabs)/suggestions" | "/(tabs)/stock" | "/restock" | "/regulars" | "/loan" {
+  switch (dest) {
+    case "home":
+      return "/(tabs)";
+    case "khata":
+      return "/(tabs)/khata";
+    case "suggestions":
+      return "/(tabs)/suggestions";
+    case "stock":
+      return "/(tabs)/stock";
+    case "restock":
+      return "/restock";
+    case "regulars":
+      return "/regulars";
+    case "loan":
+      return "/loan";
+  }
+}
+
+export default function BriefingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { t, uiLanguage, isHindi } = useTranslation();
+  const { t, isHindi } = useTranslation();
 
-  const [home, setHome] = useState<HomeSummary | null>(null);
-  const [khata, setKhata] = useState<KhataOverview | null>(null);
-  const [stock, setStock] = useState<StockResponse | null>(null);
-  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const briefingQuery = useBriefing();
+  const data = briefingQuery.data;
+  const demoGlobal = useDemoData();
+  const isDemo = demoGlobal || isDemoEndpoint("/briefing/today");
 
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [showFullReport, setShowFullReport] = useState(false);
+  const player = useAudioPlayer(null, { updateInterval: 200 });
+  const playerStatus = useAudioPlayerStatus(player);
 
-  const load = useCallback(async () => {
-    try {
-      const [h, k, s, a] = await Promise.all([
-        api.homeSummary(),
-        api.khataOverview("oldest"),
-        api.stock(),
-        api.audit(10),
-      ]);
-      setHome(h);
-      setKhata(k);
-      setStock(s);
-      setAudit(a.entries);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.briefing.loadError);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+  const [audioLoaded, setAudioLoaded] = useState(false);
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [speechPlaying, setSpeechPlaying] = useState(false);
+  const [speechElapsed, setSpeechElapsed] = useState(0);
+  const speechTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const estimatedSpeechDuration = data
+    ? Math.max(12, Math.round(data.text.split(/\s+/).length * 0.45))
+    : 25;
+
+  const stopSpeechPlayback = () => {
+    if (speechTimerRef.current) {
+      clearInterval(speechTimerRef.current);
+      speechTimerRef.current = null;
     }
-  }, [t.briefing.loadError]);
+    stopAllSpeech();
+    setSpeechPlaying(false);
+    setSpeechElapsed(0);
+  };
 
   useEffect(() => {
-    let active = true;
-    Promise.all([api.homeSummary(), api.khataOverview("oldest"), api.stock(), api.audit(10)])
-      .then(([h, k, s, a]) => {
-        if (!active) return;
-        setHome(h);
-        setKhata(k);
-        setStock(s);
-        setAudit(a.entries);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : t.briefing.loadError);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
     return () => {
-      active = false;
+      if (speechTimerRef.current) {
+        clearInterval(speechTimerRef.current);
+      }
       stopAllSpeech();
     };
-  }, [t.briefing.loadError]);
+  }, []);
 
-  const topItem = stock?.items.slice().sort((a, b) => b.avgDailySales - a.avgDailySales)[0];
-  const urgentRestock = stock?.items
-    .filter((i) => !i.deadStock && i.daysOfCover !== null)
-    .sort((a, b) => (a.daysOfCover ?? 999) - (b.daysOfCover ?? 999))[0];
-
-  const handleTogglePlay = async () => {
-    if (playing) {
-      stopAllSpeech();
-      setPlaying(false);
-      return;
-    }
-
-    const salesAmt = Math.round(home?.todaySales ?? 0);
-    const dueAmt = Math.round(khata?.totalDue ?? 0);
-    const topName = topItem ? topItem.name.split(" (")[0] || t.briefing.fallbackTopItem : t.briefing.fallbackTopItem;
-    const orderName = urgentRestock
-      ? urgentRestock.name.split(" (")[0] || t.briefing.fallbackSpeechOrder
-      : t.briefing.fallbackSpeechOrder;
-
-    const speechText = t.briefing.speechText(salesAmt, topName, dueAmt, orderName);
-
+  const handleBack = () => {
+    stopSpeechPlayback();
     try {
-      const tts = await api.tts(speechText, uiLanguage);
-      await playVoiceReply({
-        audioBase64: tts.audioBase64,
-        mimeType: tts.mimeType,
-        fallbackText: speechText,
-        language: uiLanguage,
-        onStatus: setPlaying,
-      });
+      player.pause();
     } catch {
-      await playVoiceReply({
-        fallbackText: speechText,
-        language: uiLanguage,
-        onStatus: setPlaying,
-      });
+      // ignore cleanup pause errors
+    }
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
     }
   };
 
+  const startSpeechFallback = (text: string) => {
+    stopSpeechPlayback();
+    setSpeechPlaying(true);
+    setSpeechElapsed(0);
+    speechTimerRef.current = setInterval(() => {
+      setSpeechElapsed((prev) => Math.min(estimatedSpeechDuration, prev + 1));
+    }, 1000);
+    speakOnDevice(text, "hi", () => {
+      if (speechTimerRef.current) {
+        clearInterval(speechTimerRef.current);
+        speechTimerRef.current = null;
+      }
+      setSpeechPlaying(false);
+      setSpeechElapsed(0);
+    });
+  };
+
+  const handleTogglePlay = async () => {
+    if (!data) return;
+
+    if (audioLoaded) {
+      if (playerStatus.playing) {
+        player.pause();
+      } else {
+        if (
+          playerStatus.didJustFinish ||
+          (playerStatus.duration > 0 && playerStatus.currentTime >= playerStatus.duration - 0.2)
+        ) {
+          await player.seekTo(0);
+        }
+        player.play();
+      }
+      return;
+    }
+
+    if (speechPlaying) {
+      stopSpeechPlayback();
+      return;
+    }
+
+    if (data.audioAvailable) {
+      setLoadingAudio(true);
+      try {
+        const audioRes = await api.briefingAudio();
+        if (audioRes.audioBase64) {
+          await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+          const uri = await cacheBase64Audio(
+            audioRes.audioBase64,
+            audioRes.mimeType,
+            `briefing-${data.date}`,
+          );
+          player.replace(uri);
+          setAudioLoaded(true);
+          player.play();
+          setLoadingAudio(false);
+          return;
+        }
+      } catch {
+        // Fall through cleanly to on-device Hindi Speech fallback
+      }
+      setLoadingAudio(false);
+    }
+
+    startSpeechFallback(data.text);
+  };
+
+  const isPlaying = audioLoaded ? playerStatus.playing : speechPlaying;
+  const durationSec = audioLoaded
+    ? playerStatus.duration > 0
+      ? playerStatus.duration
+      : estimatedSpeechDuration
+    : estimatedSpeechDuration;
+  const elapsedSec = audioLoaded ? playerStatus.currentTime : speechElapsed;
+  const progressRatio = durationSec > 0 ? Math.min(1, Math.max(0, elapsedSec / durationSec)) : 0;
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <SubScreenHeader title={t.briefing.title} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+      <SubScreenHeader
+        title={t.briefing.title}
+        subtitle={t.briefing.subtitle}
+        onBack={handleBack}
+        right={isDemo ? <Chip label={t.home.demoDataBadge} tone="saffron" /> : undefined}
+      />
 
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void load();
-            }}
-            tintColor={COLORS.inkPrimary}
+            refreshing={briefingQuery.isRefetching}
+            onRefresh={() => void briefingQuery.refetch()}
+            tintColor={COLORS.primary}
           />
         }
-        showsVerticalScrollIndicator={false}
       >
-        {error && (
-          <ErrorBanner
-            message={error}
-            onRetry={() => {
-              setRefreshing(true);
-              void load();
-            }}
+        {briefingQuery.isLoading ? (
+          <View style={{ gap: SPACING.md }}>
+            <Skeleton height={140} />
+            <Skeleton height={220} />
+            <Skeleton height={90} />
+          </View>
+        ) : briefingQuery.isError && !data ? (
+          <ErrorState
+            title={t.briefing.loadError}
+            detail={briefingQuery.error instanceof Error ? briefingQuery.error.message : undefined}
+            onRetry={() => void briefingQuery.refetch()}
           />
-        )}
+        ) : !data ? (
+          <EmptyState title={t.briefing.loadError} />
+        ) : (
+          <>
+            {/* Teal Audio Player Card */}
+            <EditorialCard style={styles.audioCard} borderColor={COLORS.primary}>
+              <View style={styles.audioTopRow}>
+                <Pressable
+                  onPress={() => void handleTogglePlay()}
+                  disabled={loadingAudio}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isPlaying ? t.briefing.pauseAccessibility : t.briefing.playAccessibility
+                  }
+                  style={styles.playBtn}
+                >
+                  {loadingAudio ? (
+                    <ActivityIndicator color={COLORS.primary} />
+                  ) : isPlaying ? (
+                    <PauseIcon size={22} color={COLORS.primary} />
+                  ) : (
+                    <PlayIcon size={22} color={COLORS.primary} />
+                  )}
+                </Pressable>
 
-        {/* Large Audio Player Card */}
-        <EditorialCard borderColor={COLORS.inkPrimary} style={{ gap: 14 }}>
-          <View style={styles.playerTop}>
-            <Pressable
-              onPress={() => void handleTogglePlay()}
-              accessibilityLabel={playing ? t.briefing.pauseAccessibility : t.briefing.playAccessibility}
-              style={({ pressed }) => [styles.playBtn, pressed && { opacity: 0.9 }]}
-            >
-              {playing ? <PauseIcon size={20} color={COLORS.white} /> : <PlayIcon size={20} color={COLORS.white} />}
-            </Pressable>
-
-            <View style={{ flex: 1 }}>
-              <Text
-                style={[
-                  styles.playerTitle,
-                  { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                ]}
-              >
-                {t.briefing.summaryDuration}
-              </Text>
-              <Text style={styles.playerSub}>
-                {playing ? t.briefing.speakingSummary : t.briefing.tapToListen}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.waveformRow}>
-            <View style={styles.barsWrap}>
-              {WAVE_HEIGHTS.map((h, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.bar,
-                    {
-                      height: h,
-                      backgroundColor: playing || i < 6 ? COLORS.inkPrimary : COLORS.borderStrong,
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-            <Text style={styles.durationText}>{playing ? t.briefing.playing : "0:30"}</Text>
-          </View>
-        </EditorialCard>
-
-        {/* 4 Summary Points */}
-        <View style={{ gap: 8 }}>
-          <SectionTitle title={t.briefing.keyHighlights} />
-
-          <View style={[styles.listCard, CARD_SHADOW]}>
-            <View style={styles.highlightRow}>
-              <View style={styles.highlightLeft}>
-                <View style={[styles.iconBox, { backgroundColor: COLORS.successBg, borderColor: COLORS.successBorder }]}>
-                  <CashNoteIcon size={18} color={COLORS.successInk} />
-                </View>
-                <View>
-                  <Text
-                    style={[
-                      styles.pointTitle,
-                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                    ]}
-                  >
-                    {t.briefing.todaysSales}
-                  </Text>
-                  <Text style={styles.pointSub}>
-                    {t.briefing.txnsCount(home?.todayPaymentsCount ?? 0)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={[styles.pointValue, { color: COLORS.successInk }]}>
-                {loading && !home ? t.common.loadingAmount : formatINR(home?.todaySales ?? 0)}
-              </Text>
-            </View>
-
-            <View style={[styles.highlightRow, styles.divider]}>
-              <View style={styles.highlightLeft}>
-                <View style={styles.iconBox}>
-                  <StarIcon size={18} color={COLORS.inkSecondary} />
-                </View>
-                <View>
-                  <Text
-                    style={[
-                      styles.pointTitle,
-                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                    ]}
-                  >
-                    {t.briefing.topItem}
-                  </Text>
-                  <Text style={styles.pointSub}>
-                    {t.briefing.perDay(topItem ? String(topItem.avgDailySales) : null)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.serifValue} numberOfLines={1}>
-                {topItem ? topItem.name.split(" (")[0] : t.briefing.fallbackTopItem}
-              </Text>
-            </View>
-
-            <View style={[styles.highlightRow, styles.divider]}>
-              <View style={styles.highlightLeft}>
-                <View style={[styles.iconBox, { backgroundColor: COLORS.warningBg, borderColor: COLORS.warningBorder }]}>
-                  <BookIcon size={18} color={COLORS.warningInk} />
-                </View>
-                <View>
-                  <Text
-                    style={[
-                      styles.pointTitle,
-                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                    ]}
-                  >
-                    {t.briefing.udhaarToCollect}
-                  </Text>
-                  <Text style={styles.pointSub}>
-                    {t.briefing.customersCount(khata?.customersWithDues ?? 0)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.pointValue}>{formatINR(khata?.totalDue ?? 0)}</Text>
-            </View>
-
-            <Pressable
-              onPress={() => router.push("/(tabs)/stock")}
-              style={({ pressed }) => [styles.highlightRow, styles.divider, pressed && styles.pressedSurface]}
-            >
-              <View style={styles.highlightLeft}>
-                <View style={[styles.iconBox, { backgroundColor: COLORS.accentSoft, borderColor: COLORS.accentPrimary }]}>
-                  <BoxIcon size={18} color={COLORS.accentInk} />
-                </View>
                 <View style={{ flex: 1 }}>
                   <Text
                     style={[
-                      styles.pointTitle,
-                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      styles.audioTitle,
+                      { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
                     ]}
                   >
-                    {t.briefing.tomorrowsAction}
+                    {t.briefing.summaryDuration}
                   </Text>
-                  <Text style={styles.pointSub}>{t.briefing.tomorrowsActionSub}</Text>
+                  <Text style={styles.audioSub}>
+                    {loadingAudio
+                      ? t.briefing.loadingAudio
+                      : speechPlaying
+                        ? t.briefing.speakingSummary
+                        : isPlaying
+                          ? t.briefing.playing
+                          : t.briefing.tapToListen}
+                  </Text>
                 </View>
-              </View>
-              <View style={styles.actionRight}>
-                <Text style={styles.actionLink}>
-                  {t.briefing.orderItem(
-                    urgentRestock ? urgentRestock.name.split(" (")[0] : t.briefing.fallbackOrder,
-                  )}
+
+                <Text style={styles.durationText}>
+                  {formatClock(elapsedSec)} / {formatClock(durationSec)}
                 </Text>
-                <ChevronRightIcon size={16} color={COLORS.accentInk} />
               </View>
-            </Pressable>
-          </View>
-        </View>
 
-        {/* View Full Report Toggle */}
-        <Pressable
-          onPress={() => setShowFullReport(!showFullReport)}
-          style={styles.fullReportLink}
-        >
-          <Text style={styles.fullReportText}>
-            {showFullReport ? t.briefing.hideFullReport : t.briefing.viewFullReport}
-          </Text>
-          <ArrowRightIcon size={16} color={COLORS.inkPrimary} />
-        </Pressable>
+              {/* Waveform Bars */}
+              <View style={styles.waveRow}>
+                {WAVE_HEIGHTS.map((height, idx) => {
+                  const barRatio = (idx + 1) / WAVE_HEIGHTS.length;
+                  const active = isPlaying ? barRatio <= Math.max(0.08, progressRatio) : false;
+                  return (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.waveBar,
+                        {
+                          height,
+                          backgroundColor: active ? COLORS.saffron : "rgba(255,255,255,0.45)",
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
 
-        {showFullReport && (
-          <EditorialCard style={{ gap: 10 }}>
-            <Text style={styles.uppercaseLabel}>{t.briefing.recentAuditLog}</Text>
-            {audit.map((a, i) => (
-              <View key={a.id} style={[styles.auditRow, i > 0 && styles.divider]}>
-                <EditorialBadge
-                  label={uiLanguage === "en" ? a.actorBadge.label : a.actorBadge.labelHi}
-                  tone="neutral"
+              {/* Progress Track */}
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${Math.round(progressRatio * 100)}%` },
+                  ]}
                 />
-                <Text style={styles.auditText} numberOfLines={2}>
-                  {a.text}
-                </Text>
-                <Text style={styles.auditAgo}>{a.ago}</Text>
               </View>
-            ))}
-          </EditorialCard>
+            </EditorialCard>
+
+            {/* Key Highlights / Points List */}
+            <EditorialCard style={styles.pointsCard}>
+              <Text
+                style={[
+                  styles.sectionLabel,
+                  { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                ]}
+              >
+                {t.briefing.keyHighlights}
+              </Text>
+              <View style={styles.pointsList}>
+                {data.points.map((pt, index) => (
+                  <View
+                    key={`${pt.icon}-${index}`}
+                    style={[
+                      styles.pointRow,
+                      index > 0 && styles.pointRowBorder,
+                    ]}
+                  >
+                    <PointIcon icon={pt.icon} />
+                    <View style={{ flex: 1 }}>
+                      <BilingualLabel hi={pt.labelHi} en={pt.labelEn} />
+                    </View>
+                    <Text style={styles.pointValue}>{pt.value}</Text>
+                  </View>
+                ))}
+              </View>
+            </EditorialCard>
+
+            {/* Kal ka kaam / Tomorrow's action (tappable) */}
+            <Pressable
+              onPress={() => router.push(resolveTomorrowRoute(data.tomorrowAction.navigateTo))}
+              accessibilityRole="button"
+              accessibilityLabel={`${t.briefing.tomorrowsAction}: ${data.tomorrowAction.textEn}`}
+            >
+              <EditorialCard style={styles.tomorrowCard} borderColor={COLORS.saffron}>
+                <View style={styles.tomorrowRow}>
+                  <View style={styles.tomorrowBadge}>
+                    <SparkleIcon size={20} color={COLORS.accentInk} />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <BilingualLabel hi="कल का काम" en="Tomorrow's action" />
+                    <Text
+                      style={[
+                        styles.tomorrowActionText,
+                        { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      ]}
+                    >
+                      {isHindi ? data.tomorrowAction.textHi : data.tomorrowAction.textEn}
+                    </Text>
+                    {isHindi && (
+                      <Text style={styles.tomorrowSub}>{data.tomorrowAction.textEn}</Text>
+                    )}
+                  </View>
+                  <ChevronRightIcon size={22} color={COLORS.primary} />
+                </View>
+              </EditorialCard>
+            </Pressable>
+
+            {/* Script Text Card */}
+            <EditorialCard style={styles.scriptCard}>
+              <Text style={styles.scriptHeader}>{t.briefing.fullTextLabel}</Text>
+              <Text style={styles.scriptBody}>{data.text}</Text>
+            </EditorialCard>
+          </>
         )}
       </ScrollView>
     </View>
@@ -346,163 +428,141 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.canvasPrimary,
   },
+  scroll: {
+    flex: 1,
+  },
   content: {
     padding: SPACING.md,
-    paddingBottom: 36,
+    paddingBottom: SPACING.xl,
     gap: SPACING.md,
   },
-  playerTop: {
-    flexDirection: "row",
-    alignItems: "center",
+  audioCard: {
+    backgroundColor: COLORS.primary,
     gap: 14,
   },
-  playBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.inkPrimary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playerTitle: {
-    fontFamily: FONTS.hindiBold,
-    fontSize: 19,
-    color: COLORS.inkPrimary,
-  },
-  playerSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
-  },
-  waveformRow: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
+  audioTopRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: 12,
   },
-  barsWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    height: 36,
-  },
-  bar: {
-    width: 4,
-    borderRadius: RADII.sm,
-  },
-  durationText: {
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
-  },
-  listCard: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
+  playBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: COLORS.white,
-    overflow: "hidden",
-  },
-  highlightRow: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    minHeight: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  divider: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
-  },
-  highlightLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  iconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.canvasAlt,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
     alignItems: "center",
     justifyContent: "center",
   },
-  pointTitle: {
-    fontFamily: FONTS.hindiSemibold,
-    fontSize: 15,
-    color: COLORS.inkPrimary,
+  audioTitle: {
+    fontSize: 16,
+    color: COLORS.white,
   },
-  pointSub: {
-    fontFamily: FONTS.regular,
+  audioSub: {
+    marginTop: 2,
+    fontFamily: FONTS.medium,
     fontSize: 13,
-    color: COLORS.inkSecondary,
+    color: "rgba(255,255,255,0.85)",
+  },
+  durationText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.white,
+  },
+  waveRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: 36,
+    paddingHorizontal: 4,
+  },
+  waveBar: {
+    width: 5,
+    borderRadius: 3,
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "rgba(255,255,255,0.28)",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    backgroundColor: COLORS.saffron,
+    borderRadius: 2,
+  },
+  pointsCard: {
+    gap: 8,
+  },
+  sectionLabel: {
+    fontSize: 16,
+    color: COLORS.inkPrimary,
+    marginBottom: 4,
+  },
+  pointsList: {
+    gap: 2,
+  },
+  pointRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+  },
+  pointRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderDefault,
+  },
+  pointIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
   pointValue: {
     fontFamily: FONTS.bold,
-    fontSize: 18,
+    fontSize: 16,
     color: COLORS.inkPrimary,
   },
-  serifValue: {
-    fontFamily: FONTS.serifItalic,
-    fontSize: 18,
-    color: COLORS.inkPrimary,
-    maxWidth: 130,
+  tomorrowCard: {
+    backgroundColor: COLORS.accentSoft,
   },
-  actionRight: {
+  tomorrowRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 12,
   },
-  actionLink: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    color: COLORS.accentInk,
-  },
-  pressedSurface: {
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  fullReportLink: {
-    minHeight: 44,
-    flexDirection: "row",
+  tomorrowBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FEF3C7",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
   },
-  fullReportText: {
-    fontFamily: FONTS.medium,
-    fontSize: 14,
+  tomorrowActionText: {
+    fontSize: 16,
+    lineHeight: 22,
     color: COLORS.inkPrimary,
-    textDecorationLine: "underline",
   },
-  uppercaseLabel: {
-    fontFamily: FONTS.medium,
-    fontSize: 11,
-    letterSpacing: 0.9,
-    color: COLORS.inkSecondary,
-  },
-  auditRow: {
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  auditText: {
-    flex: 1,
+  tomorrowSub: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: COLORS.inkPrimary,
+    color: COLORS.inkSecondary,
   },
-  auditAgo: {
-    fontFamily: FONTS.mono,
+  scriptCard: {
+    backgroundColor: COLORS.canvasAlt,
+    gap: 6,
+  },
+  scriptHeader: {
+    fontFamily: FONTS.semibold,
     fontSize: 11,
+    letterSpacing: 0.6,
     color: COLORS.inkMuted,
+  },
+  scriptBody: {
+    fontFamily: FONTS.regular,
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.inkSecondary,
   },
 });

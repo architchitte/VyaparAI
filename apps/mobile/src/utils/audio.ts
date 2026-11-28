@@ -63,6 +63,22 @@ export function speakOnDevice(text: string, language: AppLanguage = "hi", onDone
   });
 }
 
+export async function cacheBase64Audio(
+  audioBase64: string,
+  mimeType?: string | null,
+  cacheName = `vyapar-tts-${Date.now()}`,
+): Promise<string> {
+  if (Platform.OS === "web") {
+    return `data:${mimeType || "audio/mpeg"};base64,${audioBase64}`;
+  }
+  const ext = mimeType?.includes("wav") ? "wav" : "mp3";
+  const safeName = cacheName.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const file = new File(Paths.cache, `${safeName}.${ext}`);
+  file.create({ overwrite: true });
+  await file.write(decodeBase64(audioBase64));
+  return file.uri;
+}
+
 /**
  * Plays Sarvam base64 audio when available; falls back cleanly to on-device expo-speech
  * when MOCK_VOICE=true, replyAudioBase64 is null, or TTS was skipped/errored.
@@ -85,16 +101,7 @@ export async function playVoiceReply(opts: {
 
   try {
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
-    let uri: string;
-    if (Platform.OS === "web") {
-      uri = `data:${mimeType || "audio/mpeg"};base64,${audioBase64}`;
-    } else {
-      const ext = mimeType?.includes("wav") ? "wav" : "mp3";
-      const file = new File(Paths.cache, `vyapar-tts-${Date.now()}.${ext}`);
-      file.create({ overwrite: true });
-      await file.write(decodeBase64(audioBase64));
-      uri = file.uri;
-    }
+    const uri = await cacheBase64Audio(audioBase64, mimeType);
 
     const player = createAudioPlayer(uri);
     activePlayer = player;

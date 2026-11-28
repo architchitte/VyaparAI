@@ -47,6 +47,8 @@ All `EXPO_PUBLIC_*` values are visible in the app bundle. Do not put backend key
 
 The shared foundation components are `Card`, `PrimaryButton`, `SecondaryButton`, `TextLink`, `BilingualLabel`, `Amount`, `Chip`/`Tag`, `Avatar`, `Snackbar`, `Skeleton`, `EmptyState`, `ErrorState`, and `ScreenHeader`. Cards use a 16px radius; primary actions are teal. Hindi is the default and the language toggle is in the Home header. Devanagari labels show a smaller English translation underneath. Money uses Indian grouping, such as `₹14,250`.
 
+Sub-screens follow merchant-control safeguards: `/regulars` submits draft win-back suggestions for approval on the Suggestions tab, `/restock` groups items by supplier with `packSize` steppers and cash checks before WhatsApp order approval, `/briefing` plays today's cached summary audio with on-device speech fallback and links to tomorrow's action, and `/loan` displays an indicative readiness score with the required `"Indicative estimate, not a loan offer."` notice.
+
 ## Demo-day diagnostics
 
 Long-press the Home greeting/title to open `/dev`. It shows the configured API URL, mock/demo state, Socket.IO status, `/health`, and a list of endpoint calls. Enter input as JSON with `params`, `query`, or `body`, for example `{"query":{"amount":50,"minutes":10}}`. Tap **Check** for `/health`, then tap a single endpoint to see its response JSON and demo provenance. Write actions are marked and require an additional confirmation when using the live API. They may create ledger entries, proposals, payment links, or queue messages, so use test data.

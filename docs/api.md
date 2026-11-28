@@ -3,7 +3,7 @@
 Base URL: `http://localhost:4000` (on a phone: the LAN URL the API prints at startup, e.g. `http://192.168.1.10:4000`).
 The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tunnel: the `https://….trycloudflare.com` URL works for REST and Socket.IO.
 
-**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints still marked **STUB** (restock, briefing, loan score) already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
+**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints still marked **STUB** (briefing, loan score) already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
 
 ## Contents
 
@@ -18,7 +18,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Customers](#customers): `GET /customers/search` · `POST /customers`
 - [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo
 - [Regulars Radar](#regulars-radar): `GET /regulars` · `POST /regulars/propose`
-- [Festival restock](#festival-restock-stub) **STUB**: `GET /restock` · `POST /restock/propose`
+- [Festival restock](#festival-restock): `GET /restock` · `POST /restock/propose` · `POST /restock/:proposalId/received`
 - [Evening briefing](#evening-briefing-stub) **STUB**: `GET /briefing/today` · `GET /briefing/today/audio`
 - [Loan readiness](#loan-readiness-stub) **STUB**: `GET /loan-score`
 - [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test`
@@ -230,7 +230,8 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | `payment:new` | a Paytm payment succeeded (webhook + status API) | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
 | `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
 | `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
-| `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, messageStatus?, reason? }`: queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
+| `stock:updated` | a restock order was received | `{ proposalId, items: [{ itemId, name, currentQty, onOrderQty }] }` |
+| `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, type?, messageStatus?, reason? }`: restock order created / updated by restockScan or propose (`type: "restock_order"`, status `pending`), received (`done`); queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
 
 ```json
 { "transaction": { "id": "…", "name": "Smoke Tester", "amount": 50, "ago": "just now", "status": "SUCCESS", "source": "payment_link", "…": "…" },
@@ -431,7 +432,7 @@ Payload per type:
 | --- | --- |
 | `udhaar_reminder` | `{ amount, message, link_url? }` |
 | `winback_offer` | `{ offer_amount, message }` (`offer_amount` ≤ merchant `max_offer_amount`) |
-| `restock_order` | `{ items: [{ item_id, name, qty, unit?, cost? }], supplier?, estimated_cost?, message? }` |
+| `restock_order` | `{ items: [{ item_id, name, qty, unit?, cost?, pack_size?, unit_cost? }], supplier?, estimated_cost?, total?, festival?, orderBy?, deliver_by?, message? }` (see [Festival restock](#festival-restock)) |
 | `loan_nudge` | `{ message, score? }` |
 
 ### Proposal card (used by all endpoints below)
@@ -476,7 +477,7 @@ Pending ones are sorted by `priority` desc, then newest; otherwise newest first.
 { "edits": { "message": "…", "offerAmount": 25, "items": [ { "itemId": "<uuid>", "qty": 10 } ] } }
 ```
 
-All edits optional; unknown fields → `400`. `offerAmount` only on `winback_offer` and ≤ `max_offer_amount` (the ₹ amount in the message is updated too, unless you send a new message). `items` only on `restock_order`: qty `0` removes a line, costs are recalculated.
+All edits optional; unknown fields → `400`. `offerAmount` only on `winback_offer` and ≤ `max_offer_amount` (the ₹ amount in the message is updated too, unless you send a new message). `items` only on `restock_order`: qty `0` removes a line, qty must be a multiple of the line's `pack_size` (`400 INVALID_QTY`), costs and `total` are recalculated.
 
 ```json
 { "data": {
@@ -485,7 +486,7 @@ All edits optional; unknown fields → `400`. `offerAmount` only on `winback_off
 } }
 ```
 
-Errors: `409 PROPOSAL_NOT_PENDING`, `400 OFFER_TOO_HIGH`, `400 EDIT_NOT_ALLOWED`, `400 UNKNOWN_ITEM`, `400 EMPTY_ORDER`, `502 EXECUTION_FAILED` (proposal is then `failed`).
+Errors: `409 PROPOSAL_NOT_PENDING`, `400 OFFER_TOO_HIGH`, `400 EDIT_NOT_ALLOWED`, `400 UNKNOWN_ITEM`, `400 EMPTY_ORDER`, `400 INVALID_QTY`, `502 EXECUTION_FAILED` (proposal is then `failed`).
 
 ### `POST /proposals/:id/reject`
 
@@ -573,64 +574,118 @@ Approving sends the offer: amount = min(offer, `max_offer_amount`), code `VYAPAR
 
 ---
 
-## Festival restock (STUB)
+## Festival restock
 
-Forecast = 30-day moving average × festival boost (TypeScript only). `suggestedQty` ≈ `dailyAvg × boost × 14 days − currentStock`,
-rounded up to `packSize`. `lineTotal = suggestedQty × unitCost`. `festival` is `null` when none is within 60 days.
-`orderBy` = last day to order so stock arrives in time. `cashAvailable` = today's collections so far.
-**Stub now:** Makar Sankranti items from the seed with fixture ids (`…a00N` items, `…b00N` suppliers); `daysLeft` is live.
+All quantities come from formulas in `apps/api/src/services/restock/engine.ts` (pure TypeScript, unit-tested). The LLM never
+decides a number; it may only word the supplier message. "Today" is the IST date.
+
+| term | formula |
+| --- | --- |
+| next festival | nearest row in `festivals` within the next 60 days that has `festival_boosts` for a category we stock; none → `festival: null`, regular restock only |
+| `dailyAvg` | mean daily qty over the last 28 full days, **skipping days inside any festival boost window** (window = the `days_before` days before a festival). Days without sales count as 0 |
+| `boost` | **learned** from last year's same festival: avg daily qty in last year's window ÷ normal daily avg of the 28 days before it, 1 decimal, used when the window had ≥ 3 sale days; else `festival_boosts.multiplier`. `1` for regular lines. The reason says which ("pichhli Sankranti" = learned, "Sankranti ka aam boost" = default) |
+| festival line | `need = dailyAvg × boost × days_before` · `stockLeft = max(0, currentStock − dailyAvg × daysUntilWindowStart)` · `suggestedQty = ceilToPack(need × (1 + safety_buffer) − stockLeft − on_order_qty)` |
+| regular line (items the festival does not boost) | only if `currentStock < dailyAvg × (lead_days + 7)`: `suggestedQty = ceilToPack(dailyAvg × 14 − currentStock − on_order_qty)` |
+| `orderBy` | festival line: window start − supplier `lead_days`; regular line: the day stock runs out − `lead_days` (not before today). `festival.orderBy` = earliest festival line |
+| dead stock | stock > 0 and no sale in the last 30 days (never ordered) |
+
+Only lines with `suggestedQty > 0` are listed; every `suggestedQty` is a multiple of `packSize`. `lineTotal = suggestedQty × unitCost`
+(cost price), `subtotal` = sum per supplier, `total` = sum of subtotals. `cashAvailable` = `merchants.cash_available` (seed ₹12,000).
+Items without a supplier (milk, bread, eggs: delivered daily by their own vendor) are never ordered here. Festival lines come
+first, then regular lines; within each, biggest `lineTotal` first.
 
 ### `GET /restock`
 
 ```json
 { "data": {
-  "festival": { "name": "मकर संक्रांति (Makar Sankranti)", "date": "2027-01-14", "daysLeft": 47, "orderBy": "2027-01-04" },
+  "festival": { "name": "मकर संक्रांति (Makar Sankranti)", "date": "2027-01-14", "daysLeft": 47, "orderBy": "2027-01-03" },
   "suppliers": [
-    { "supplierId": "00000000-0000-4000-8000-00000000b001", "name": "Gupta Traders",
+    { "supplierId": "2f0c…", "name": "Gupta Traders",
       "items": [
-        { "itemId": "00000000-0000-4000-8000-00000000a001", "name": "Safed Til (1kg)", "unit": "kg",
-          "currentStock": 3, "dailyAvg": 0.5, "boost": 3, "suggestedQty": 18, "packSize": 1, "unitCost": 160, "lineTotal": 2880,
-          "reason": "संक्रांति पर तिल की बिक्री 3 गुना होती है; सिर्फ़ 3 kg बचा है" },
-        { "itemId": "…a002", "name": "Gud (Jaggery, 1kg)", "unit": "kg", "currentStock": 5, "dailyAvg": 1, "boost": 2.5,
-          "suggestedQty": 30, "packSize": 1, "unitCost": 55, "lineTotal": 1650, "reason": "तिल-गुड़ के लड्डू: गुड़ की माँग 2.5 गुना; 5 kg बचा है" },
-        { "itemId": "…a003", "name": "Moongfali (Peanuts, 1kg)", "unit": "kg", "currentStock": 2, "dailyAvg": 0.8, "boost": 2,
-          "suggestedQty": 20, "packSize": 1, "unitCost": 120, "lineTotal": 2400, "reason": "चिक्की के लिए मूंगफली की माँग दोगुनी; सिर्फ़ 2 kg बचा है" }
+        { "itemId": "9b1e…", "name": "Moongfali (Peanuts, 1kg)", "unit": "kg", "currentStock": 2, "dailyAvg": 0.9, "boost": 2.3,
+          "suggestedQty": 18, "packSize": 1, "unitCost": 120, "lineTotal": 2160,
+          "reason": "Roz 0.9 kg × 2.3 (pichhli Sankranti) × 7 din = 14.49 kg + 20% buffer − 0 kg stock → 18 kg" },
+        { "itemId": "4d7a…", "name": "Safed Til (1kg)", "unit": "kg", "currentStock": 3, "dailyAvg": 0.5, "boost": 2.9,
+          "suggestedQty": 13, "packSize": 1, "unitCost": 160, "lineTotal": 2080,
+          "reason": "Roz 0.5 kg × 2.9 (pichhli Sankranti) × 7 din = 10.15 kg + 20% buffer − 0 kg stock → 13 kg" },
+        { "itemId": "…", "name": "Gud (Jaggery, 1kg)", "…": "…", "suggestedQty": 14, "lineTotal": 770 },
+        { "itemId": "…", "name": "Sunflower Oil (1L)", "unit": "pouch", "currentStock": 24, "dailyAvg": 2.7, "boost": 1,
+          "suggestedQty": 14, "packSize": 1, "unitCost": 135, "lineTotal": 1890,
+          "reason": "Roz 2.7 pouch bikta hai, sirf 8 din ka stock bacha (14 din = 37.8 − 24 stock → 14 pouch)" }
       ],
-      "subtotal": 6930 },
-    { "supplierId": "00000000-0000-4000-8000-00000000b002", "name": "Shree Patang Bhandar",
+      "subtotal": 6900 },
+    { "supplierId": "…", "name": "Shree Patang Bhandar",
       "items": [
-        { "itemId": "…a004", "name": "Manja Kite Thread (roll)", "unit": "roll", "currentStock": 4, "dailyAvg": 0.15, "boost": 6,
-          "suggestedQty": 9, "packSize": 1, "unitCost": 90, "lineTotal": 810, "reason": "संक्रांति पर मांजा 6 गुना बिकता है; 4 रोल बचे हैं" },
-        { "itemId": "…a005", "name": "Patang (Kite)", "unit": "pcs", "currentStock": 40, "dailyAvg": 0.4, "boost": 10,
-          "suggestedQty": 16, "packSize": 1, "unitCost": 6, "lineTotal": 96, "reason": "पतंग की बिक्री 10 गुना; 40 बची हैं, त्योहार के हफ़्ते में कम पड़ेंगी" }
+        { "itemId": "…", "name": "Manja Kite Thread (roll)", "unit": "roll", "currentStock": 4, "dailyAvg": 0.05, "boost": 7.7,
+          "suggestedQty": 3, "packSize": 1, "unitCost": 90, "lineTotal": 270,
+          "reason": "Roz 0.05 roll × 7.7 (pichhli Sankranti) × 10 din = 3.85 roll + 20% buffer − 2.15 roll stock → 3 roll" }
       ],
-      "subtotal": 906 }
+      "subtotal": 270 }
   ],
   "deadStock": [
-    { "itemId": "00000000-0000-4000-8000-00000000a065", "name": "Oats (500g)", "stock": 18, "daysSinceLastSale": 35 },
-    { "itemId": "00000000-0000-4000-8000-00000000a066", "name": "Olive Oil (1L)", "stock": 9, "daysSinceLastSale": 35 }
+    { "itemId": "…", "name": "Olive Oil (1L)", "stock": 9, "daysSinceLastSale": 42 },
+    { "itemId": "…", "name": "Oats (500g)", "stock": 18, "daysSinceLastSale": 35 }
   ],
-  "total": 7836,
-  "cashAvailable": 8450
-}, "meta": { "stub": true } }
+  "total": 7170,
+  "cashAvailable": 12000
+} }
 ```
+
+(Numbers from the seeded demo shop on 2026-11-28; they move with the date.)
 
 ### `POST /restock/propose` → `201`
 
-The merchant's edited list (qty > 0; drop a line by leaving it out):
+The merchant's edited list (drop a line by leaving it out; any shop item with a supplier may be added):
 
 ```json
-{ "items": [ { "itemId": "00000000-0000-4000-8000-00000000a001", "qty": 18 }, { "itemId": "00000000-0000-4000-8000-00000000a004", "qty": 9 } ] }
+{ "items": [ { "itemId": "4d7a…", "qty": 13 }, { "itemId": "…", "qty": 3 } ] }
 ```
 
-Creates one pending `restock_order` proposal **per supplier** (here: Gupta Traders + Shree Patang Bhandar). Approving one in
-Suggestions sends the order to that supplier.
+`qty` must be > 0 and a multiple of the item's `packSize`. Groups by supplier → **one pending `restock_order` per supplier**. If
+that supplier already has a pending restock order, it is **replaced** by this list (same id returned), never duplicated.
+Payload: `{ supplier, items: [{ item_id, name, qty, unit, pack_size, unit_cost, cost, kind: "festival"|"regular"|"manual", reason? }],
+total, estimated_cost, festival: { name, date, daysLeft } | null, orderBy, deliver_by, message, preview_message }`.
+Reason (card "Kyun?"): `"Sankranti 47 din mein — 4 items, ₹6,900"` (`"Stock kam ho raha hai — 1 item, ₹240"` without festival lines).
+Approving it in Suggestions sends the order to that supplier.
 
 ```json
-{ "data": { "proposalIds": ["a7c2…", "e410…"] }, "meta": { "stub": true } }
+{ "data": { "proposalIds": ["a7c2…", "e410…"] } }
 ```
 
-Errors: `400 VALIDATION_ERROR`, `400 UNKNOWN_ITEM` (`details.itemIds`). **Stub:** stores nothing; the ids are random.
+Errors: `400 VALIDATION_ERROR`, `400 INVALID_QTY` (message e.g. "Atta (5kg): 12 is not a multiple of the pack size 5 (use 10 or 15)",
+`details.items: [{ itemId, qty, packSize }]`), `400 UNKNOWN_ITEM` (`details.itemIds`), `400 DUPLICATE_ITEM`, `400 NO_SUPPLIER`.
+
+### Approve / undo a restock order
+
+`POST /proposals/:id/approve` (edits: `items` qty, also a multiple of `pack_size` → else `400 INVALID_QTY`; `message`) →
+the order WhatsApp is **queued** (sent after `SEND_DELAY_SECONDS`, allowlist rules as for customers) → `stock.on_order_qty += qty`
+per item → status `sent`. The message: Gemini words a short Hinglish template, code fills the numbered list and the delivery
+date (`deliver_by` = `orderBy` + lead days); fixed text if the LLM fails / `MOCK_LLM`; the merchant's own text if they edited it.
+
+```
+Namaste Gupta Traders ji, Sharma Kirana Store se naya order:
+1. Moongfali (Peanuts, 1kg) — 18 kg
+2. Safed Til (1kg) — 13 kg
+Kripya 5 January tak deliver kar dijiye. Dhanyavaad!
+```
+
+`POST /proposals/:id/undo` within the grace period → message `cancelled`, `on_order_qty` reverted, status `undone`
+(`undo.details.onOrderReverted`). After the message went out, undo still reverts `on_order_qty` and says "Message pehle hi chala gaya"
+(tell the supplier yourself). A received order cannot be undone (`409 ALREADY_RECEIVED`).
+
+### `POST /restock/:proposalId/received`
+
+The supplier delivered a `sent` order: `stock.current_qty += qty`, `on_order_qty −= qty` (not below 0), proposal `done`
+(`payload.received`), audit `restock_received`, socket `proposal:updated` + `stock:updated`. No body.
+
+```json
+{ "data": {
+  "proposal": { "…card…": "…", "status": "done" },
+  "stock": [ { "itemId": "4d7a…", "name": "Safed Til (1kg)", "currentQty": 16, "onOrderQty": 0 } ]
+} }
+```
+
+Errors: `404 NOT_FOUND`, `400 NOT_RESTOCK`, `409 ALREADY_RECEIVED`, `409 NOT_SENT` (still pending / undone / failed).
 
 ---
 
@@ -704,12 +759,13 @@ Jobs only **propose** (pending); nothing is sent until the merchant approves. no
 
 | job | when | does |
 | --- | --- | --- |
+| `restockScan` | daily 09:00 | next festival's `orderBy` within 3 days (adds the festival lines) **or** any regular low-stock line → ONE pending `restock_order` per supplier. An existing pending order for that supplier is **updated** (lines for the computed items replaced, other lines kept), never duplicated. Card button: "Review order". |
 | `udhaarScan` | daily 10:00 | balance > 0, `daysOverdue` > 15, opted in with a phone, not contacted in 7 days, no pending / recently sent reminder → `udhaar_reminder`. Priority = balance × daysOverdue. Reason "₹1,200 baaki, 18 din se" (+ " — sabse purana" only for the shop's oldest due); `payload.reasonEn` in English. |
 | `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (offer as in Regulars Radar). Reason "Har 3 din aate the, 12 din se nahi aaye". No duplicate while one is pending / sent (30 d). |
 
 Dev-only routes (mounted when `NODE_ENV != production`):
 
-### `POST /dev/jobs/:name/run` (`udhaarScan` | `regularsScan`)
+### `POST /dev/jobs/:name/run` (`restockScan` | `udhaarScan` | `regularsScan`)
 
 Runs the job now for this merchant.
 
@@ -718,7 +774,8 @@ Runs the job now for this merchant.
             "customers": ["Deepak Tiwari", "Mohanlal Yadav", "Sunita Devi"], "skipped": [] } }
 ```
 
-`regularsScan` returns `skipped` as a number (customers that already had an active offer). Error: `404 UNKNOWN_JOB`.
+`regularsScan` returns `skipped` as a number (customers that already had an active offer). `restockScan` returns
+`{ job, created, updated, proposalIds, festival: { name, orderBy, due } | null, lowStock: ["Sunflower Oil (1L)"] }`. Error: `404 UNKNOWN_JOB`.
 
 ### `POST /dev/simulate-visit` → `201`
 
@@ -839,7 +896,7 @@ Also always present: `sttConverted` (true if ffmpeg conversion was needed). Opti
 | `payment_check` | `payment_check` (same fields as `GET /payments/check`, 10-min window) | "Haan, ₹340 aaya, Priya Nair se, 2 minute pehle." / "Nahi aaya. Saaman mat dena." | — |
 | `khata_query` | `khata_balance` `{ customer, balance, daysOverdue, candidates }` · `khata_total` (no name) | "Deepak Tiwari ka ₹2,100 baaki hai, 21 din se." / "Kul ₹14,050 baaki hai, 10 logon par." | `khata` (total only) |
 | `sales_query` | `sales` `{ todaySales, changeVsSameWeekdayLastWeek, todayPaymentsCount }` | "Aaj ki bikri ₹8,450 hai, pichle shanivaar se 12% zyada." | — |
-| `restock_query` | `navigate` | "Kal ke liye mangwane ki list khol raha hoon." | `restock` |
+| `restock_query` | `navigate` | Real data (top 3 festival lines, else regular lines, + their earliest order-by): "Makar Sankranti 47 din mein hai. Moongfali 18 kilo, Til 13 kilo, Gud 14 kilo mangwana hai. Order 5 January tak bhejiye." Speech is shorter (2 items, < 90 chars). Nothing to order → "Abhi kuch mangwana nahi hai, stock theek hai." | `restock` |
 | `regulars_query` | `navigate` | "Jo regular customer nahi aa rahe, unki list dikha raha hoon." | `regulars` |
 | `briefing` | `navigate` | "Aaj ka hisaab khol raha hoon." | `briefing` |
 | `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |

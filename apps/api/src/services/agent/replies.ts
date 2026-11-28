@@ -30,6 +30,61 @@ const WEEKDAYS: Record<ReplyLanguage, { text: string[]; speech: string[] }> = {
   },
 };
 
+/** Real restock data for the restock_query reply (top items + order-by date). */
+export type RestockFacts = {
+  /** Festival names: `text` Latin ("Makar Sankranti"), `speech` Devanagari ("मकर संक्रांति"). */
+  festival: { text: string; speech: string; daysLeft: number } | null;
+  /** Biggest lines first. `text` / `speech` are the short item names ("Til" / "तिल"). */
+  items: Array<{ text: string; speech: string; qty: number; unit: string }>;
+  /** YYYY-MM-DD; null when nothing has to be ordered. */
+  orderBy: string | null;
+  /** Today (YYYY-MM-DD), to say "aaj" instead of a date. */
+  today: string;
+};
+
+const MONTHS: Record<ReplyLanguage, { text: string[]; speech: string[] }> = {
+  hi: {
+    text: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    speech: ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+  },
+  mr: {
+    text: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    speech: ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],
+  },
+  en: {
+    text: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    speech: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  },
+};
+
+const UNITS: Record<string, { text: string; speech: string }> = {
+  kg: { text: "kilo", speech: "किलो" },
+  roll: { text: "roll", speech: "रोल" },
+  pouch: { text: "pouch", speech: "पाउच" },
+  packet: { text: "packet", speech: "पैकेट" },
+  pack: { text: "pack", speech: "पैक" },
+  bag: { text: "bag", speech: "बैग" },
+  pcs: { text: "", speech: "" },
+};
+const unitOf = (u: string, speech: boolean) => (UNITS[u] ? (speech ? UNITS[u].speech : UNITS[u].text) : u);
+const dayMonth = (date: string, lang: ReplyLanguage, speech: boolean) =>
+  `${Number(date.slice(8, 10))} ${MONTHS[lang][speech ? "speech" : "text"][Number(date.slice(5, 7)) - 1] ?? ""}`;
+const qtyList = (items: RestockFacts["items"], speech: boolean) =>
+  items.map((i) => `${speech ? i.speech : i.text} ${i.qty} ${unitOf(i.unit, speech)}`.trim()).join(", ");
+
+/** "मकर संक्रांति" → "संक्रांति" (spoken replies stay under the TTS limit). */
+const shortName = (name: string) => name.split(" ").slice(-1)[0] ?? name;
+
+/** TTS speaks at most this much (voiceCommand TTS_MAX_CHARS is 90): fewer items in the speech. */
+const SPEECH_BUDGET = 88;
+function fitSpeech(build: (n: number) => string, max: number): string {
+  for (let n = Math.min(max, 2); n >= 1; n--) {
+    const s = build(n);
+    if (s.length <= SPEECH_BUDGET || n === 1) return s;
+  }
+  return build(1);
+}
+
 type Templates = {
   khataConfirm(p: { name: string; amount: number; type: "credit" | "payment"; newBalance: number }): Reply;
   askAmount(): Reply;
@@ -45,7 +100,8 @@ type Templates = {
   khataClear(p: { name: string }): Reply;
   khataTotal(p: { amount: number; count: number }): Reply;
   salesToday(p: { amount: number; pct: number | null; weekday: number }): Reply;
-  restock(): Reply;
+  /** Without facts: the fixed "opening the list" reply (pre-warmed TTS). */
+  restock(facts?: RestockFacts): Reply;
   regulars(): Reply;
   briefing(): Reply;
   unknown(): Reply;
@@ -100,7 +156,17 @@ const hi: Templates = {
       speech: `आज की बिक्री ${spoken(amount, "hi")} है, पिछले ${WEEKDAYS.hi.speech[weekday]} से ${p} प्रतिशत ${more ? "ज़्यादा" : "कम"}।`,
     };
   },
-  restock: () => ({ text: "Kal ke liye mangwane ki list khol raha hoon.", speech: "कल के लिए मँगवाने की लिस्ट खोल रहा हूँ।" }),
+  restock: (f) => {
+    if (!f) return { text: "Kal ke liye mangwane ki list khol raha hoon.", speech: "कल के लिए मँगवाने की लिस्ट खोल रहा हूँ।" };
+    if (!f.items.length || !f.orderBy) return { text: "Abhi kuch mangwana nahi hai, stock theek hai.", speech: "अभी कुछ मँगवाना नहीं है, स्टॉक ठीक है।" };
+    const when = (s: boolean) => (f.orderBy! <= f.today ? (s ? "आज ही" : "aaj hi") : (s ? `${dayMonth(f.orderBy!, "hi", true)} तक` : `${dayMonth(f.orderBy!, "hi", false)} tak`));
+    const head = f.festival ? `${f.festival.text} ${f.festival.daysLeft} din mein hai. ` : "";
+    const headS = f.festival ? `${shortName(f.festival.speech)} ${f.festival.daysLeft} दिन में। ` : "";
+    return {
+      text: `${head}${qtyList(f.items.slice(0, 3), false)} mangwana hai. Order ${when(false)} bhejiye.`,
+      speech: fitSpeech((n) => `${headS}${qtyList(f.items.slice(0, n), true)} मँगवाइए। ऑर्डर ${when(true)} भेजिए।`, f.items.length),
+    };
+  },
   regulars: () => ({
     text: "Jo regular customer nahi aa rahe, unki list dikha raha hoon.",
     speech: "जो रेगुलर कस्टमर नहीं आ रहे, उनकी लिस्ट दिखा रहा हूँ।",
@@ -158,7 +224,17 @@ const mr: Templates = {
       speech: `आजची विक्री ${spoken(amount, "mr")} आहे, मागच्या ${WEEKDAYS.mr.speech[weekday]}पेक्षा ${p} टक्के ${more ? "जास्त" : "कमी"}।`,
     };
   },
-  restock: () => ({ text: "Udyasathi magvaychi yaadi ughadto.", speech: "उद्यासाठी मागवायची यादी उघडतो।" }),
+  restock: (f) => {
+    if (!f) return { text: "Udyasathi magvaychi yaadi ughadto.", speech: "उद्यासाठी मागवायची यादी उघडतो।" };
+    if (!f.items.length || !f.orderBy) return { text: "Aata kahi magvayche nahi, stock barobar aahe.", speech: "आता काही मागवायचे नाही, स्टॉक बरोबर आहे।" };
+    const when = (s: boolean) => (f.orderBy! <= f.today ? (s ? "आजच" : "aajach") : (s ? `${dayMonth(f.orderBy!, "mr", true)} पर्यंत` : `${dayMonth(f.orderBy!, "mr", false)} paryant`));
+    const head = f.festival ? `${f.festival.text} ${f.festival.daysLeft} divasat aahe. ` : "";
+    const headS = f.festival ? `${shortName(f.festival.speech)} ${f.festival.daysLeft} दिवसांत। ` : "";
+    return {
+      text: `${head}${qtyList(f.items.slice(0, 3), false)} magvayche aahe. Order ${when(false)} pathva.`,
+      speech: fitSpeech((n) => `${headS}${qtyList(f.items.slice(0, n), true)} मागवायचे आहे। ऑर्डर ${when(true)} पाठवा।`, f.items.length),
+    };
+  },
   regulars: () => ({
     text: "Je regular customer yet nahit, tyanchi yaadi dakhavto.",
     speech: "जे रेगुलर कस्टमर येत नाहीत, त्यांची यादी दाखवतो।",
@@ -214,7 +290,17 @@ const en: Templates = {
     const cmp = `${p}% ${pct > 0 ? "more" : "less"} than last ${WEEKDAYS.en.text[weekday]}`;
     return { text: `Today's sales are ${formatRupees(amount)}, ${cmp}.`, speech: `Today's sales are ${spoken(amount, "en")}, ${cmp.replace("%", " percent")}.` };
   },
-  restock: () => same("Opening tomorrow's restock list."),
+  restock: (f) => {
+    if (!f) return same("Opening tomorrow's restock list.");
+    if (!f.items.length || !f.orderBy) return same("Nothing to order right now, stock is fine.");
+    const when = f.orderBy <= f.today ? "today" : `by ${dayMonth(f.orderBy, "en", false)}`;
+    const head = f.festival ? `${f.festival.text} is in ${f.festival.daysLeft} days. ` : "";
+    const list = (n: number) => f.items.slice(0, n).map((i) => `${i.qty} ${i.unit === "pcs" ? "" : `${i.unit} `}${i.text}`.replace(/s+/g, " ")).join(", ");
+    return {
+      text: `${head}Order ${list(3)}. Send the order ${when}.`,
+      speech: fitSpeech((n) => `${head}Order ${list(n)}. Send it ${when}.`, f.items.length),
+    };
+  },
   regulars: () => same("Showing regular customers who stopped coming."),
   briefing: () => same("Opening today's summary."),
   unknown: () => same("Sorry, I didn't understand. Please say it again."),

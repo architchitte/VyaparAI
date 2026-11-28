@@ -17,7 +17,9 @@
     "smoke": "npm --prefix apps/api run smoke --",
     "smoke:voice": "npm --prefix apps/api run smoke:voice --",
     "smoke:payments": "npm --prefix apps/api run smoke:payments --",
-    "smoke:p2": "npm --prefix apps/api run smoke:p2 --"
+    "smoke:p2": "npm --prefix apps/api run smoke:p2 --",
+    "smoke:p3": "npm --prefix apps/api run smoke:p3 --",
+    "test": "npm --prefix apps/api test"
   },
   "engines": {
     "node": ">=20"

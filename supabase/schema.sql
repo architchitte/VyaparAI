@@ -16,6 +16,7 @@ create table public.merchants (
   paytm_mid text,
   max_offer_amount numeric(10,2) not null default 30,
   safety_buffer numeric(4,2) not null default 0.20,
+  cash_available numeric(12,2) not null default 12000, -- 006_restock
   created_at timestamp with time zone not null default now(),
   constraint merchants_auth_user_id_key UNIQUE (auth_user_id),
   constraint merchants_pkey PRIMARY KEY (id),

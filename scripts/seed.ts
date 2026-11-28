@@ -39,8 +39,24 @@ async function insertBatches<T extends Record<string, unknown>>(sql: Queryable, 
   console.log(`  ${table.padEnd(14)} ${rows.length}`);
 }
 
-/** Demo phones go to these customers first (1st DEMO_PHONES number → Sunita Devi, 2nd → Mehta ji). */
+/**
+ * DEMO_PHONES: 1st number → Sunita Devi, 2nd → Mehta ji, 3rd → supplier Gupta Traders (restock order
+ * WhatsApp), 4th onward → the next opted-in scenario customers (Deepak Tiwari, Mohanlal Yadav, ...).
+ */
 const DEMO_PHONE_ORDER = ["Sunita Devi", "Mehta ji"];
+const SUPPLIER_PHONE_INDEX = 2;
+const PHONE_SUPPLIER: SupplierKey = "gupta";
+
+function demoPhones(): string[] {
+  return (env.DEMO_PHONES ?? "")
+    .split(",")
+    .map((p) => p.replace(/\D/g, ""))
+    .filter((p) => p.length >= 10);
+}
+
+/** Real numbers for customers: DEMO_PHONES without the supplier's (3rd) one. */
+const customerDemoPhones = () => demoPhones().filter((_, i) => i !== SUPPLIER_PHONE_INDEX);
+const supplierDemoPhone = (key: SupplierKey) => (key === PHONE_SUPPLIER ? demoPhones()[SUPPLIER_PHONE_INDEX] : undefined);
 
 const phoneRank = (name: string) => {
   const r = DEMO_PHONE_ORDER.indexOf(name);
@@ -52,10 +68,7 @@ const phoneRank = (name: string) => {
  * +9190000000NN numbers. DEMO_PHONES is also the WhatsApp allowlist (apps/api/src/lib/whatsapp.ts).
  */
 function assignPhones(): Array<string | null> {
-  const real = (env.DEMO_PHONES ?? "")
-    .split(",")
-    .map((p) => p.replace(/\D/g, ""))
-    .filter((p) => p.length >= 10);
+  const real = customerDemoPhones();
   const phones = CUSTOMERS.map((c, i) => (c.optedIn ? `9190000000${String(i + 1).padStart(2, "0")}` : null));
   CUSTOMERS.map((c, i) => ({ c, i }))
     .filter(({ c }) => c.optedIn)
@@ -125,13 +138,13 @@ async function seed(sql: Sql, reset: boolean): Promise<string> {
     const suppliers = {} as Record<SupplierKey, { id: string; name: string; phone: string }>;
     const supplierRows = (Object.keys(SUPPLIERS) as SupplierKey[]).map((key) => {
       const s = SUPPLIERS[key];
-      suppliers[key] = { id: randomUUID(), name: s.name, phone: s.phone };
-      return { id: suppliers[key].id, merchant_id: merchantId, name: s.name, phone: s.phone, language: "hi", lead_days: s.lead_days, created_at: createdAt };
+      suppliers[key] = { id: randomUUID(), name: s.name, phone: supplierDemoPhone(key) ?? s.phone };
+      return { id: suppliers[key].id, merchant_id: merchantId, name: s.name, phone: suppliers[key].phone, language: "hi", lead_days: s.lead_days, created_at: createdAt };
     });
     await insertBatches(tx, "suppliers", supplierRows);
 
     // Items + stock
-    const items: SeededItem[] = ITEMS.map((i) => ({ ...i, id: randomUUID(), supplierId: suppliers[i.supplier].id }));
+    const items: SeededItem[] = ITEMS.map((i) => ({ ...i, id: randomUUID(), supplierId: i.supplier ? suppliers[i.supplier].id : null }));
     await insertBatches(tx, "items", items.map((i, n) => ({
       id: i.id, merchant_id: merchantId, supplier_id: i.supplierId, name: i.name, category: i.category,
       unit: i.unit, pack_size: ITEMS[n]!.pack_size, cost_price: i.cost, sell_price: i.sell, created_at: createdAt,

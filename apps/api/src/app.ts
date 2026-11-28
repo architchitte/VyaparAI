@@ -51,10 +51,10 @@ export function createApp() {
   app.use(auditRouter);
   app.use(stockRouter);
   app.use(voiceRouter);
-  // Stubs (meta.stub = true): final shapes, fixture data. Real logic replaces the bodies later.
   app.use(remindersRouter);
   app.use(regularsRouter);
   app.use(restockRouter);
+  // Stubs (meta.stub = true): final shapes, fixture data. Real logic replaces the bodies later.
   app.use(briefingRouter);
   app.use(loanScoreRouter);
   if (env.NODE_ENV !== "production") app.use(devRouter);

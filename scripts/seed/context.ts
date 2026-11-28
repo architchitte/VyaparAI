@@ -23,5 +23,5 @@ export type SeededItem = {
   cost: number;
   rate: number;
   deadForDays?: number;
-  supplierId: string;
+  supplierId: string | null;
 };

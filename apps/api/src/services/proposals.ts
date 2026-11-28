@@ -156,6 +156,30 @@ export async function createProposal(input: CreateProposalInput): Promise<Propos
   });
 }
 
+/**
+ * Replace the payload / reason / priority of a proposal that is STILL PENDING (e.g. restockScan
+ * refreshing today's order instead of adding a duplicate). Never executes anything.
+ */
+export async function updatePendingProposal(
+  merchantId: string,
+  id: string,
+  input: { type: ProposalType; payload: Record<string, unknown>; reason: string; priority?: number; actor: "agent" | "merchant" },
+): Promise<ProposalView> {
+  const payload = parsePayload(input.type, input.payload);
+  if (!input.reason.trim()) throw badRequest("REASON_REQUIRED", "A proposal needs a reason (Kyun?)");
+  return getDb().begin(async (tx) => {
+    const row = await loadProposal(tx, merchantId, id, true);
+    if (row.type !== input.type) throw badRequest("WRONG_TYPE", `Proposal is a ${row.type}, not ${input.type}`);
+    if (row.status !== "pending") throw conflict("PROPOSAL_NOT_PENDING", `Proposal is already ${row.status}`);
+    await tx`
+      update proposals
+      set payload = ${tx.json(payload as never)}, reason = ${input.reason}, priority = ${input.priority ?? Number(row.priority)}
+      where merchant_id = ${merchantId} and id = ${id}`;
+    await logAudit(merchantId, input.actor, "proposal_updated", "proposal", id, { type: input.type, reason: input.reason }, tx);
+    return toView(await loadProposal(tx, merchantId, id));
+  });
+}
+
 export async function listProposals(
   merchantId: string,
   filter: { status?: ProposalStatus; type?: ProposalType; limit: number },

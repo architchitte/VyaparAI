@@ -8,9 +8,11 @@ import { getDb } from "../../lib/db";
 import { IST_TIMEZONE } from "../../lib/time";
 import { loadMerchant, type MerchantContext } from "../../lib/merchant";
 import { regularsScan } from "./regularsScan";
+import { restockScan } from "./restockScan";
 import { udhaarScan } from "./udhaarScan";
 
 export const JOBS = {
+  restockScan: { schedule: "0 9 * * *", run: restockScan },
   udhaarScan: { schedule: "0 10 * * *", run: udhaarScan },
   regularsScan: { schedule: "0 18 * * *", run: regularsScan },
 } as const satisfies Record<string, { schedule: string; run: (m: MerchantContext) => Promise<unknown> }>;
@@ -42,5 +44,5 @@ export function startJobs(): void {
   for (const name of JOB_NAMES) {
     cron.schedule(JOBS[name].schedule, () => runForAllMerchants(name), { timezone: IST_TIMEZONE, name });
   }
-  console.log(`  jobs: udhaarScan 10:00, regularsScan 18:00 (${IST_TIMEZONE})`);
+  console.log(`  jobs: restockScan 09:00, udhaarScan 10:00, regularsScan 18:00 (${IST_TIMEZONE})`);
 }

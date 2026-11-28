@@ -10,6 +10,8 @@ export const MERCHANT = {
   language: "hi",
   city: "Mumbai",
   max_offer_amount: 30,
+  /** Cash for buying stock (restock screen). */
+  cash_available: 12000,
 } as const;
 
 export type SupplierKey = "gupta" | "patang";
@@ -26,7 +28,8 @@ export type ItemDef = {
   pack_size: number;
   cost: number;
   sell: number;
-  supplier: SupplierKey;
+  /** null = delivered daily by its own vendor (doodhwala, bakery van): not ordered through restock. */
+  supplier: SupplierKey | null;
   /** Average units sold per normal day. */
   rate: number;
   /** Current stock level. */
@@ -45,25 +48,27 @@ export const ITEMS: ItemDef[] = [
   { name: "Kaju (Cashew, 250g)", category: "dry_fruits", unit: "pack", pack_size: 1, cost: 230, sell: 280, supplier: "gupta", rate: 0.4, stock: 8 },
   { name: "Badam (Almonds, 250g)", category: "dry_fruits", unit: "pack", pack_size: 1, cost: 210, sell: 260, supplier: "gupta", rate: 0.35, stock: 7 },
   { name: "Sunflower Oil (1L)", category: "oil", unit: "pouch", pack_size: 1, cost: 135, sell: 155, supplier: "gupta", rate: 3, stock: 24 },
-  { name: "Cheeni (Sugar, 1kg)", category: "sugar", unit: "kg", pack_size: 1, cost: 42, sell: 48, supplier: "gupta", rate: 4, stock: 30 },
+  { name: "Cheeni (Sugar, 1kg)", category: "sugar", unit: "kg", pack_size: 1, cost: 42, sell: 48, supplier: "gupta", rate: 4, stock: 60 },
   { name: "Mitti ke Diye (12 pcs)", category: "diyas", unit: "pack", pack_size: 12, cost: 30, sell: 50, supplier: "gupta", rate: 0.15, stock: 10 },
-  { name: "Nariyal (Coconut)", category: "coconut", unit: "pcs", pack_size: 1, cost: 28, sell: 40, supplier: "gupta", rate: 2, stock: 15 },
+  { name: "Nariyal (Coconut)", category: "coconut", unit: "pcs", pack_size: 1, cost: 28, sell: 40, supplier: "gupta", rate: 2, stock: 30 },
   { name: "Sabudana (500g)", category: "sabudana", unit: "pack", pack_size: 1, cost: 45, sell: 60, supplier: "gupta", rate: 0.5, stock: 8 },
   { name: "Singhada Atta (500g)", category: "singhada", unit: "pack", pack_size: 1, cost: 70, sell: 90, supplier: "gupta", rate: 0.2, stock: 4 },
   { name: "Gulal Colours (100g)", category: "colours", unit: "pack", pack_size: 1, cost: 15, sell: 30, supplier: "patang", rate: 0.1, stock: 6 },
   { name: "Soan Papdi (500g)", category: "sweets", unit: "box", pack_size: 1, cost: 95, sell: 130, supplier: "gupta", rate: 0.6, stock: 10 },
   { name: "Kaju Katli (250g)", category: "sweets", unit: "box", pack_size: 1, cost: 220, sell: 280, supplier: "gupta", rate: 0.3, stock: 5 },
-  // Daily staples
-  { name: "Doodh (Milk, 500ml)", category: "dairy", unit: "packet", pack_size: 1, cost: 30, sell: 33, supplier: "gupta", rate: 28, stock: 40 },
-  { name: "Bread", category: "bakery", unit: "packet", pack_size: 1, cost: 38, sell: 45, supplier: "gupta", rate: 12, stock: 18 },
-  { name: "Ande (Eggs, 6 pcs)", category: "eggs", unit: "tray", pack_size: 6, cost: 38, sell: 45, supplier: "gupta", rate: 8, stock: 20 },
-  { name: "Chai Patti (250g)", category: "tea", unit: "pack", pack_size: 1, cost: 115, sell: 135, supplier: "gupta", rate: 3, stock: 20 },
-  { name: "Atta (5kg)", category: "atta", unit: "bag", pack_size: 5, cost: 230, sell: 265, supplier: "gupta", rate: 2, stock: 15 },
-  { name: "Chawal (Rice, 1kg)", category: "rice", unit: "kg", pack_size: 1, cost: 62, sell: 75, supplier: "gupta", rate: 3, stock: 30 },
-  { name: "Toor Dal (1kg)", category: "dal", unit: "kg", pack_size: 1, cost: 140, sell: 165, supplier: "gupta", rate: 2.5, stock: 20 },
-  { name: "Biscuits (Glucose)", category: "biscuits", unit: "packet", pack_size: 1, cost: 8, sell: 10, supplier: "gupta", rate: 15, stock: 60 },
-  { name: "Nahane ka Sabun (Soap)", category: "soap", unit: "pcs", pack_size: 1, cost: 32, sell: 40, supplier: "gupta", rate: 3, stock: 30 },
-  { name: "Maggi Noodles (70g)", category: "noodles", unit: "packet", pack_size: 1, cost: 12, sell: 14, supplier: "gupta", rate: 10, stock: 48 },
+  // Daily staples. Stock covers > lead time + 7 days (no regular restock), except Sunflower Oil above
+  // (~6 days left), so the restock screen shows the Sankranti order plus one regular low-stock line.
+  // Milk, bread and eggs come daily from their own vendors (supplier null).
+  { name: "Doodh (Milk, 500ml)", category: "dairy", unit: "packet", pack_size: 1, cost: 30, sell: 33, supplier: null, rate: 28, stock: 40 },
+  { name: "Bread", category: "bakery", unit: "packet", pack_size: 1, cost: 38, sell: 45, supplier: null, rate: 12, stock: 18 },
+  { name: "Ande (Eggs, 6 pcs)", category: "eggs", unit: "tray", pack_size: 6, cost: 38, sell: 45, supplier: null, rate: 8, stock: 20 },
+  { name: "Chai Patti (250g)", category: "tea", unit: "pack", pack_size: 1, cost: 115, sell: 135, supplier: "gupta", rate: 3, stock: 40 },
+  { name: "Atta (5kg)", category: "atta", unit: "bag", pack_size: 5, cost: 230, sell: 265, supplier: "gupta", rate: 2, stock: 30 },
+  { name: "Chawal (Rice, 1kg)", category: "rice", unit: "kg", pack_size: 1, cost: 62, sell: 75, supplier: "gupta", rate: 3, stock: 45 },
+  { name: "Toor Dal (1kg)", category: "dal", unit: "kg", pack_size: 1, cost: 140, sell: 165, supplier: "gupta", rate: 2.5, stock: 35 },
+  { name: "Biscuits (Glucose)", category: "biscuits", unit: "packet", pack_size: 1, cost: 8, sell: 10, supplier: "gupta", rate: 15, stock: 180 },
+  { name: "Nahane ka Sabun (Soap)", category: "soap", unit: "pcs", pack_size: 1, cost: 32, sell: 40, supplier: "gupta", rate: 3, stock: 45 },
+  { name: "Maggi Noodles (70g)", category: "noodles", unit: "packet", pack_size: 1, cost: 12, sell: 14, supplier: "gupta", rate: 10, stock: 120 },
   { name: "Namak (Salt, 1kg)", category: "salt", unit: "pack", pack_size: 1, cost: 22, sell: 28, supplier: "gupta", rate: 2, stock: 25 },
   { name: "Haldi Powder (200g)", category: "spices", unit: "pack", pack_size: 1, cost: 48, sell: 60, supplier: "gupta", rate: 1, stock: 15 },
   // Dead stock

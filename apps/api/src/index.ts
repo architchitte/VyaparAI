@@ -38,7 +38,7 @@ server.listen(env.PORT, HOST, () => {
   if (env.DATABASE_URL) {
     keepDbWarm(); // no connection setup inside requests
     startDispatcher(); // queued WhatsApp messages go out after SEND_DELAY_SECONDS (undo grace period)
-    startJobs(); // udhaarScan 10:00, regularsScan 18:00 IST
+    startJobs(); // restockScan 09:00, udhaarScan 10:00, regularsScan 18:00 IST
   }
   console.log(`  WhatsApp: ${env.MOCK_WHATSAPP ? "MOCK (all mock-sent)" : "live for DEMO_PHONES only, others mock-sent"}, send delay ${env.SEND_DELAY_SECONDS}s`);
   prewarmSpeech(fixedSpeech()); // fixed voice replies become instant

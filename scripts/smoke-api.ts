@@ -214,7 +214,7 @@ async function main(): Promise<void> {
   check("remind-all = 3 customers overdue > 15 days", remindAll.data?.count === 3, `count ${remindAll.data?.count}`);
   for (const pid of remindAll.data?.proposalIds ?? []) await api("POST", `/proposals/${pid}/undo`);
 
-  section("Still stubs (contracts)");
+  section("Festival restock (real, P3)");
 
   const restock = await api("GET", "/restock");
   checkContract("GET /restock", restock, 200, restockResponse);
@@ -226,6 +226,10 @@ async function main(): Promise<void> {
   const proposeRestock = await api("POST", "/restock/propose", { items: restockItems });
   checkContract("POST /restock/propose → 201", proposeRestock, 201, restockProposeResponse);
   check("one proposal per supplier", proposeRestock.data?.proposalIds?.length === 2, `${proposeRestock.data?.proposalIds?.length}`);
+  // real proposals now (P3): reject them so the smoke leaves nothing pending
+  for (const pid of proposeRestock.data?.proposalIds ?? []) await api("POST", `/proposals/${pid}/reject`, { reason: "smoke test" });
+
+  section("Still stubs (contracts)");
 
   checkContract("GET /briefing/today", await api("GET", "/briefing/today"), 200, briefingResponse);
   checkContract("GET /briefing/today/audio", await api("GET", "/briefing/today/audio"), 200, briefingAudioResponse);

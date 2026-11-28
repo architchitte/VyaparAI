@@ -9,8 +9,9 @@ import { searchCustomers, type CustomerCandidate } from "../customers";
 import { getSalesSnapshot } from "../home";
 import { getCustomerDue, getKhataOverview } from "../khata";
 import { checkPayment, type PaymentCheck } from "../payments";
+import { festivalSpeechName, loadRestock, shortItemName } from "../restock";
 import type { Intent } from "./intent";
-import { replies, type Reply } from "./replies";
+import { replies, type Reply, type RestockFacts } from "./replies";
 
 /** "Paisa aaya kya?" looks this far back. */
 const PAYMENT_WINDOW_MINUTES = 10;
@@ -156,6 +157,29 @@ async function handleSales(merchant: MerchantContext, intent: Intent): Promise<A
   };
 }
 
+/** "Kal ke liye kya mangwana hai?" → festival + top items + order-by date (read-only), opens Restock. */
+async function handleRestock(merchant: MerchantContext, intent: Intent): Promise<AgentOutcome> {
+  const r = replies(intent.language);
+  try {
+    const { today, result } = await loadRestock(merchant.id);
+    const festLines = result.lines.filter((l) => l.kind === "festival");
+    const pick = (festLines.length ? festLines : result.lines).slice(0, 3);
+    const orderBy = pick.length ? pick.map((l) => l.orderBy).reduce((a, b) => (b < a ? b : a)) : null;
+    const facts: RestockFacts = {
+      festival: result.festival && festLines.length
+        ? { text: result.festival.name, speech: festivalSpeechName(result.festival.name), daysLeft: result.festival.daysLeft }
+        : null,
+      items: pick.map((l) => ({ ...shortItemName(l.category, l.name), qty: l.suggestedQty, unit: l.unit })),
+      orderBy,
+      today,
+    };
+    return navigate("restock", r.restock(facts));
+  } catch (err) {
+    console.warn(`[agent] restock reply without data: ${err instanceof Error ? err.message : err}`);
+    return navigate("restock", r.restock());
+  }
+}
+
 /** Screens that get real data in Tasks 6–8: short spoken reply + open the screen. */
 function navigate(screen: NavigateTo, reply: Reply): AgentOutcome {
   return { result: { kind: "navigate", screen }, reply, navigateTo: screen };
@@ -168,7 +192,7 @@ export async function handleIntent(merchant: MerchantContext, intent: Intent, tr
     case "payment_check": return handlePaymentCheck(merchant, intent);
     case "khata_query": return handleKhataQuery(merchant, intent);
     case "sales_query": return handleSales(merchant, intent);
-    case "restock_query": return navigate("restock", r.restock());
+    case "restock_query": return handleRestock(merchant, intent);
     case "regulars_query": return navigate("regulars", r.regulars());
     case "briefing": return navigate("briefing", r.briefing());
     default: return { result: { kind: "unknown" }, reply: r.unknown() };

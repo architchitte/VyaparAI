@@ -79,17 +79,29 @@ export function applyEdits(
     for (const id of qtyById.keys()) {
       if (!lines.some((l) => l.item_id === id)) throw badRequest("UNKNOWN_ITEM", `Item ${id} is not in this order`);
     }
+    // restock lines carry pack_size (P3): an edited qty must stay a whole number of packs
+    const offPack = lines.filter((l) => {
+      const qty = qtyById.get(l.item_id);
+      const pack = Number(l.pack_size);
+      return qty !== undefined && qty > 0 && pack > 0 && Math.abs(qty / pack - Math.round(qty / pack)) > 1e-9;
+    });
+    if (offPack.length) {
+      throw badRequest("INVALID_QTY", offPack.map((l) => `${l.name}: ${qtyById.get(l.item_id)} is not a multiple of the pack size ${l.pack_size}`).join("; "));
+    }
     const updated = lines
       .map((l) => {
         const qty = qtyById.get(l.item_id) ?? l.qty;
-        const cost = l.cost !== undefined ? Math.round((l.cost / l.qty) * qty * 100) / 100 : undefined;
+        const unitCost = typeof l.unit_cost === "number" ? l.unit_cost : l.cost !== undefined ? l.cost / l.qty : undefined;
+        const cost = unitCost !== undefined ? Math.round(unitCost * qty * 100) / 100 : undefined;
         return { ...l, qty, ...(cost !== undefined ? { cost } : {}) };
       })
       .filter((l) => l.qty > 0);
     if (updated.length === 0) throw badRequest("EMPTY_ORDER", "An order needs at least one item; reject it instead");
     next.items = updated;
     if (updated.every((l) => l.cost !== undefined)) {
-      next.estimated_cost = updated.reduce((s, l) => s + (l.cost ?? 0), 0);
+      const total = Math.round(updated.reduce((s, l) => s + (l.cost ?? 0), 0) * 100) / 100;
+      next.estimated_cost = total;
+      if ("total" in payload) next.total = total;
     }
   }
 

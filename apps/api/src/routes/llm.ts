@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { env } from "../lib/env";
+import { AppError } from "../lib/errors";
+import { ok } from "../lib/http";
 import { generateText, LlmError } from "../lib/llm";
 
 export const llmRouter = Router();
@@ -8,18 +10,10 @@ export const llmRouter = Router();
 llmRouter.get("/llm/test", async (_req, res) => {
   const started = Date.now();
   try {
-    const reply = await generateText(
-      'Reply with only the word "Namaste" written in Hindi (Devanagari script).',
-    );
-    res.json({
-      ok: true,
-      mock: env.MOCK_LLM,
-      model: env.GEMINI_MODEL ?? null,
-      reply: reply.trim(),
-      ms: Date.now() - started,
-    });
+    const reply = await generateText('Reply with only the word "Namaste" written in Hindi (Devanagari script).');
+    ok(res, { mock: env.MOCK_LLM, model: env.GEMINI_MODEL ?? null, reply: reply.trim(), ms: Date.now() - started });
   } catch (err) {
-    const message = err instanceof LlmError ? err.message : "Unexpected LLM error";
-    res.status(502).json({ ok: false, mock: env.MOCK_LLM, error: message });
+    if (err instanceof LlmError) throw new AppError(502, "LLM_ERROR", err.message);
+    throw err;
   }
 });

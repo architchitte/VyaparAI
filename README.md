@@ -70,7 +70,7 @@ Re-create the demo shop so every number lines up with today's date:
 npm run seed -- --reset
 ```
 
-This deletes **only** the demo merchant's rows ("Sharma Kirana Store"), regenerates 400 days of data ending right now (IST), and fails loudly if any check is off (today's sales ₹8,450, udhaar total ₹14,050, recovered this month ₹6,800, 5 lapsed regulars incl. Mehta ji, Priya Nair's ₹340 two minutes ago, ...). Run it a few minutes before the demo: "Paisa aaya kya?" looks for payments in the last 10 minutes.
+This deletes **only** the demo merchant's rows ("Sharma Kirana Store"), regenerates 400 days of data ending right now (IST), and fails loudly if any check is off (today's sales ₹8,450, udhaar total ₹14,050, recovered this month ₹6,800, 5 lapsed regulars incl. Mehta ji, Priya Nair's ₹340 two minutes ago, ...). Run it a few minutes before the demo: "Paisa aaya kya?" looks for payments in the last 10 minutes. Then, with the API running, `npm run smoke` checks every endpoint end to end.
 
 Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543210,919812345678`) before seeding, so test messages to Mehta ji, Deepak Tiwari, ... reach your phones.
 
@@ -83,7 +83,12 @@ Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543
 | `npm run dev:mobile` | Start the Expo dev server |
 | `npm run migrate` | Run `supabase/migrations/*.sql` (idempotent) |
 | `npm run seed` | Create the demo shop (`-- --reset` to re-create it) |
+| `npm run smoke` | End-to-end API checks against the running API |
 | `npm run typecheck` | Type-check api, scripts and mobile |
+
+## API
+
+Every endpoint with request/response examples: [docs/api.md](docs/api.md).
 
 ## Environment variables (API)
 

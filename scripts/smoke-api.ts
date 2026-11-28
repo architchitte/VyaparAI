@@ -1,0 +1,168 @@
+/**
+ * Smoke test against a RUNNING API (npm run dev:api), on freshly seeded demo data.
+ *   npm run smoke                 → http://localhost:4000 (or API_BASE_URL)
+ *   npm run smoke -- http://192.168.1.10:4000
+ * Exits 1 on the first failed expectation group. Leaves data as it found it (entries are undone).
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const BASE = (process.argv[2] ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
+const SRC = path.resolve(__dirname, "../apps/api/src");
+
+type ApiResult<T = any> = { status: number; data?: T; error?: { code: string; message: string } };
+
+let passed = 0;
+const failures: string[] = [];
+
+function check(name: string, condition: boolean, detail = ""): void {
+  if (condition) {
+    passed++;
+    console.log(`  ✅ ${name}${detail ? `  (${detail})` : ""}`);
+  } else {
+    failures.push(name);
+    console.log(`  ❌ ${name}${detail ? `  (${detail})` : ""}`);
+  }
+}
+
+async function api<T = any>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<ApiResult<T>> {
+  const res = await fetch(BASE + url, {
+    method,
+    headers: { "content-type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json()) as { data?: T; error?: { code: string; message: string } };
+  return { status: res.status, ...json };
+}
+
+function section(title: string): void {
+  console.log(`\n${title}`);
+}
+
+/** Static safety check: only the proposals service (and executors themselves) may import executors. */
+function executorImportViolations(): string[] {
+  const allowed = new Set([path.join(SRC, "services", "proposals.ts")]);
+  const executorsDir = path.join(SRC, "services", "executors");
+  const bad: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.ts$/.test(entry.name) && !full.startsWith(executorsDir) && !allowed.has(full)) {
+        const text = fs.readFileSync(full, "utf8");
+        // type-only imports (e.g. ProposalType) are fine; anything that can reach executor code is not
+        const imports = text.match(/^import\s+(?!type\b)[^;]*from\s+["'][^"']*executors(\/(?!types)[^"']*)?["']/gm);
+        if (imports) bad.push(`${path.relative(SRC, full)}: ${imports.join(" | ")}`);
+      }
+    }
+  };
+  walk(SRC);
+  return bad;
+}
+
+async function main(): Promise<void> {
+  console.log(`Smoke test → ${BASE}`);
+
+  section("Safety rule");
+  const violations = executorImportViolations();
+  check("executors imported only by services/proposals.ts", violations.length === 0, violations.join("; ") || "ok");
+
+  section("Health");
+  const health = await api("GET", "/health");
+  check("GET /health → database ok", health.status === 200 && health.data?.database?.ok === true, `mocks on: ${health.data?.mocksOn?.join(", ") || "none"}`);
+
+  section("Errors & merchant context");
+  const missing = await api("GET", "/nope");
+  check("unknown route → 404 ROUTE_NOT_FOUND", missing.status === 404 && missing.error?.code === "ROUTE_NOT_FOUND");
+  const invalid = await api("GET", "/payments/check?amount=abc");
+  check("bad query → 400 VALIDATION_ERROR", invalid.status === 400 && invalid.error?.code === "VALIDATION_ERROR");
+  const badMerchant = await api("GET", "/home/summary", undefined, { "x-merchant-id": "not-a-uuid" });
+  check("bad x-merchant-id → 400", badMerchant.status === 400 && badMerchant.error?.code === "INVALID_MERCHANT_ID");
+
+  section("Home");
+  const home = await api("GET", "/home/summary");
+  const first = home.data?.latestPayments?.[0];
+  check("todaySales = 8450", home.data?.todaySales === 8450, `got ${home.data?.todaySales}`);
+  check("latestPayments[0] = Priya Nair ₹340", first?.name === "Priya Nair" && first?.amount === 340, `${first?.name} ₹${first?.amount}, ${first?.ago}`);
+  check("changeVsSameWeekdayLastWeek ≈ +12%", Math.abs((home.data?.changeVsSameWeekdayLastWeek ?? 0) - 12) <= 1, `${home.data?.changeVsSameWeekdayLastWeek}%`);
+  check("pendingSuggestions is a number", typeof home.data?.pendingSuggestions === "number", `${home.data?.pendingSuggestions}`);
+
+  section("Khata");
+  const khata = await api("GET", "/khata?sort=oldest");
+  const top = khata.data?.customers?.[0];
+  check("totalDue = 14050", khata.data?.totalDue === 14050, `got ${khata.data?.totalDue}`);
+  check("recoveredThisMonth = 6800", khata.data?.recoveredThisMonth === 6800, `got ${khata.data?.recoveredThisMonth}`);
+  check("oldest first = Deepak Tiwari, 21 days", top?.name === "Deepak Tiwari" && top?.daysOverdue === 21 && top?.isOld === true,
+    `${top?.name} ${top?.daysOverdue}d isOld=${top?.isOld}`);
+  const highest = await api("GET", "/khata?sort=highest");
+  check("highest first = Mohanlal Yadav ₹3450", highest.data?.customers?.[0]?.name === "Mohanlal Yadav");
+
+  section("Customers + voice khata entry");
+  const search = await api("GET", "/customers/search?name=suresh");
+  const suresh = search.data?.candidates?.find((c: any) => c.name === "Suresh Patil");
+  check("search 'suresh' → Suresh Patil ₹450", suresh?.balance === 450, search.data?.candidates?.map((c: any) => c.name).join(", "));
+  const typo = await api("GET", "/customers/search?name=sursh");
+  check("fuzzy 'sursh' → Suresh Patil", typo.data?.candidates?.[0]?.name === "Suresh Patil", typo.data?.candidates?.map((c: any) => c.name).join(", "));
+
+  const credit = await api("POST", "/khata/entries", { customerId: suresh?.customerId, type: "credit", amount: 200, note: "Suresh ka 200 udhaar", source: "voice" });
+  check("credit ₹200 → newBalance 650", credit.status === 201 && credit.data?.newBalance === 650, `got ${credit.data?.newBalance}`);
+  const afterCredit = await api("GET", "/khata");
+  check("totalDue now 14250", afterCredit.data?.totalDue === 14250, `got ${afterCredit.data?.totalDue}`);
+  const undo = await api("POST", `/khata/entries/${credit.data?.entry?.id}/undo`);
+  check("undo → back to 450", undo.status === 200 && undo.data?.newBalance === 450, `got ${undo.data?.newBalance}`);
+  const undoAgain = await api("POST", `/khata/entries/${credit.data?.entry?.id}/undo`);
+  check("undo twice → 409 ALREADY_UNDONE", undoAgain.status === 409 && undoAgain.error?.code === "ALREADY_UNDONE");
+  const over = await api("POST", "/khata/entries", { customerId: suresh?.customerId, type: "payment", amount: 9999, source: "manual" });
+  check("payment above balance → 400", over.status === 400 && over.error?.code === "PAYMENT_EXCEEDS_BALANCE");
+
+  section("Paisa aaya kya?");
+  const no = await api("GET", "/payments/check?amount=500");
+  check("₹500 → not_received", no.data?.status === "not_received" && no.data?.recent?.length === 4);
+  const yes = await api("GET", "/payments/check?amount=340");
+  check("₹340 → received from Priya Nair", yes.data?.status === "received" && yes.data?.matches?.[0]?.name === "Priya Nair",
+    `${yes.data?.matches?.[0]?.name}, ${yes.data?.matches?.[0]?.ago}`);
+
+  section("Proposals (safety layer)");
+  const created = await api("POST", "/dev/proposals/test", { offerAmount: 10 });
+  const id: string | undefined = created.data?.id;
+  check("dev test proposal created as pending", created.status === 201 && created.data?.status === "pending");
+  const pending = await api("GET", "/proposals?status=pending");
+  check("listed in GET /proposals?status=pending", pending.data?.proposals?.some((p: any) => p.id === id));
+  const tooHigh = await api("POST", `/proposals/${id}/approve`, { edits: { offerAmount: 999 } });
+  check("offer above max_offer_amount → 400 OFFER_TOO_HIGH", tooHigh.status === 400 && tooHigh.error?.code === "OFFER_TOO_HIGH");
+  const badEdit = await api("POST", `/proposals/${id}/approve`, { edits: { customerId: "x" } });
+  check("unknown edit field → 400", badEdit.status === 400);
+  const approved = await api("POST", `/proposals/${id}/approve`, { edits: { offerAmount: 15 } });
+  check("approve (offer 15) → executed, status sent", approved.status === 200 && approved.data?.proposal?.status === "sent" && approved.data?.proposal?.payload?.offer_amount === 15,
+    `status ${approved.data?.proposal?.status}, message "${approved.data?.proposal?.preview?.message}"`);
+  const again = await api("POST", `/proposals/${id}/approve`);
+  check("approve twice → 409", again.status === 409 && again.error?.code === "PROPOSAL_NOT_PENDING");
+
+  const audit = await api("GET", "/audit?limit=50");
+  const trail = (audit.data?.entries ?? []).filter((e: any) => e.entityId === id).reverse().map((e: any) => `${e.actor}:${e.action}`);
+  check("audit: created → approved → executed", trail.join(" → ") === "agent:proposal_created → merchant:proposal_approved → system:proposal_executed", trail.join(" → "));
+
+  const undone = await api("POST", `/proposals/${id}/undo`);
+  check("undo → status undone", undone.status === 200 && undone.data?.proposal?.status === "undone");
+  const audit2 = await api("GET", "/audit?limit=10");
+  check("audit has proposal_undone", (audit2.data?.entries ?? []).some((e: any) => e.entityId === id && e.action === "proposal_undone"),
+    audit2.data?.entries?.[0]?.text);
+
+  section("Stock");
+  const stock = await api("GET", "/stock");
+  const dead = (stock.data?.items ?? []).filter((i: any) => i.deadStock).map((i: any) => i.name);
+  check("dead stock = Oats + Olive Oil", dead.includes("Oats (500g)") && dead.includes("Olive Oil (1L)"), dead.join(", "));
+
+  console.log(`\n${passed} passed, ${failures.length} failed`);
+  if (failures.length) {
+    console.error(`❌ SMOKE FAILED: ${failures.join("; ")}`);
+    process.exit(1);
+  }
+  console.log("✅ Smoke test passed");
+}
+
+main().catch((err: unknown) => {
+  console.error(`\n❌ Smoke test crashed: ${err instanceof Error ? err.message : err}`);
+  console.error(`   Is the API running at ${BASE}? Start it with: npm run dev:api`);
+  process.exit(1);
+});

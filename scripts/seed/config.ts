@@ -113,12 +113,13 @@ export const CUSTOMERS: CustomerDef[] = [
   { name: "Amit Verma", upi: "amit.verma@pthdfc", persona: "daily", gap: 1, bill: [100, 300], optedIn: true, recent: { amount: 685, minutesAgo: 9 } },
   { name: "Neha Kulkarni", upi: "neha.kulkarni@ptyes", persona: "frequent", gap: 3, bill: [120, 320], optedIn: true, recent: { amount: 190, minutesAgo: 18 } },
   { name: "Vikram Singh", upi: "vikram.singh@ptaxis", persona: "daily", gap: 1, bill: [60, 180], optedIn: true, recent: { amount: 120, minutesAgo: 32 } },
-  // More open balances (total of all balances = ₹14,050)
-  { name: "Manoj Chauhan", upi: "manoj.chauhan@ptsbi", persona: "frequent", gap: 4, bill: [200, 450], optedIn: true, dues: [[25, 750], [12, 600]] },
-  { name: "Pooja Mishra", upi: "pooja.mishra@pthdfc", persona: "frequent", gap: 3, bill: [150, 380], optedIn: true, dues: [[13, 1280]] },
-  { name: "Sanjay Kadam", upi: "sanjay.kadam@ptyes", persona: "weekly", gap: 7, bill: [350, 750], optedIn: true, dues: [[19, 650], [7, 500]] },
-  { name: "Rekha Pillai", upi: "rekha.pillai@ptaxis", persona: "weekly", gap: 7, bill: [300, 600], optedIn: true, dues: [[11, 740], [4, 500]] },
-  { name: "Imran Qureshi", upi: "imran.q@ptsbi", persona: "occasional", gap: 25, bill: [400, 900], optedIn: true, dues: [[27, 940]] },
+  // More open balances (total of all balances = ₹14,050). Kept newer than Kavita (5 d) so
+  // the 5 design customers sort first by oldest due: Deepak, Sunita, Mohanlal, Suresh, Kavita.
+  { name: "Manoj Chauhan", upi: "manoj.chauhan@ptsbi", persona: "frequent", gap: 4, bill: [200, 450], optedIn: true, dues: [[4, 750], [1, 600]] },
+  { name: "Pooja Mishra", upi: "pooja.mishra@pthdfc", persona: "frequent", gap: 3, bill: [150, 380], optedIn: true, dues: [[3, 1280]] },
+  { name: "Sanjay Kadam", upi: "sanjay.kadam@ptyes", persona: "weekly", gap: 7, bill: [350, 750], optedIn: true, dues: [[3, 650], [1, 500]] },
+  { name: "Rekha Pillai", upi: "rekha.pillai@ptaxis", persona: "weekly", gap: 7, bill: [300, 600], optedIn: true, dues: [[2, 740], [1, 500]] },
+  { name: "Imran Qureshi", upi: "imran.q@ptsbi", persona: "occasional", gap: 25, bill: [400, 900], optedIn: true, dues: [[1, 940]] },
   // Paid off their khata this month (Recovered this month = ₹6,800)
   { name: "Nitin Bhosale", upi: "nitin.bhosale@pthdfc", persona: "frequent", gap: 2, bill: [100, 300], optedIn: true, settledThisMonth: 1500 },
   { name: "Geeta Rawat", upi: "geeta.rawat@ptyes", persona: "weekly", gap: 7, bill: [300, 650], optedIn: true, settledThisMonth: 1200 },
@@ -147,6 +148,8 @@ export const CUSTOMERS: CustomerDef[] = [
 /** Targets the verification step checks. */
 export const EXPECTED = {
   todaySales: 8450,
+  /** Home card: today vs same weekday last week, up to the same time of day. */
+  changeVsLastWeekPct: 12,
   totalBalance: 14050,
   recoveredThisMonth: 6800,
 } as const;

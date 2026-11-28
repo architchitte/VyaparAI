@@ -6,8 +6,8 @@ export type Sql = postgres.Sql;
 export type Queryable = postgres.Sql | postgres.TransactionSql;
 
 /**
- * Direct Postgres connection (Supabase session pooler) for scripts, migrations and
- * heavy SQL. App code normally uses the supabase-js client in ./supabase.ts.
+ * Direct Postgres connection (Supabase session pooler). Used by the API services and by the
+ * scripts (migrate / seed / smoke). Numbers come back as JS numbers (numeric is parsed).
  */
 export function createSql(options: { max?: number } = {}): Sql {
   if (!env.DATABASE_URL) {
@@ -18,5 +18,17 @@ export function createSql(options: { max?: number } = {}): Sql {
     max: options.max ?? 5,
     prepare: false, // safe with Supabase poolers
     onnotice: () => {},
+    types: {
+      // numeric (oid 1700) → number. Amounts are ₹ with 2 decimals, well inside float precision.
+      numeric: { to: 1700, from: [1700], serialize: (v: number) => String(v), parse: (v: string) => Number(v) },
+    },
   });
+}
+
+let shared: Sql | undefined;
+
+/** Shared pool for the API process. */
+export function getDb(): Sql {
+  shared ??= createSql({ max: 5 });
+  return shared;
 }

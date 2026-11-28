@@ -21,6 +21,15 @@ export async function verify(sql: Sql, merchantId: string): Promise<boolean> {
       and (paid_at at time zone 'Asia/Kolkata')::date = ${sql.unsafe(IST_TODAY)}`;
   add("today's sales = ₹8,450", Number(today!.total) === EXPECTED.todaySales, `₹${Number(today!.total)} from ${today!.n} payments`);
 
+  const [week] = await sql<{ total: string }[]>`
+    select coalesce(sum(amount), 0) as total from transactions
+    where merchant_id = ${merchantId} and status = 'SUCCESS'
+      and paid_at >= (date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') - interval '7 days'
+      and paid_at <= now() - interval '7 days'`;
+  const lastWeek = Number(week!.total);
+  const pct = Math.round(((EXPECTED.todaySales - lastWeek) / lastWeek) * 100);
+  add("vs same weekday last week ≈ +12%", Math.abs(pct - EXPECTED.changeVsLastWeekPct) <= 1, `last week so far ₹${lastWeek} → ${pct >= 0 ? "+" : ""}${pct}%`);
+
   const recent = await sql<{ payer_name: string | null; amount: string; mins: string }[]>`
     select payer_name, amount, round(extract(epoch from now() - paid_at) / 60) as mins
     from transactions where merchant_id = ${merchantId} order by paid_at desc limit 4`;

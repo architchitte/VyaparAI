@@ -123,6 +123,32 @@ function fillWithWalkIns(ctx: Ctx, remaining: number, time: () => Date): Transac
   return rows;
 }
 
+/**
+ * 7 days ago (same weekday): sales up to the current time of day are pinned so the Home card
+ * shows "+12% vs last week" (todaySales / 1.12), whatever time the seed runs. The rest of
+ * that day is normal.
+ */
+function sameWeekdayLastWeek(ctx: Ctx, visits: TransactionRow[], dayTarget: number): TransactionRow[] {
+  const { rng, clock } = ctx;
+  const cutoff = new Date(clock.now.getTime() - 7 * 86_400_000).getTime();
+  const open = clock.at(7, 7).getTime();
+  const close = clock.at(7, 22).getTime();
+  const beforeTarget = Math.round(EXPECTED.todaySales / (1 + EXPECTED.changeVsLastWeekPct / 100));
+
+  const rows: TransactionRow[] = [];
+  let before = beforeTarget;
+  let after = Math.max(0, dayTarget - beforeTarget);
+  for (const v of visits) {
+    const isBefore = v.paid_at.getTime() < cutoff;
+    if (isBefore && before - v.amount >= 100) { rows.push(v); before -= v.amount; }
+    if (!isBefore && after - v.amount >= 0) { rows.push(v); after -= v.amount; }
+  }
+  const start = cutoff - open > 30 * 60_000 ? open : cutoff - 3 * 3600_000;
+  rows.push(...fillWithWalkIns(ctx, before, () => new Date(rng.range(start, cutoff - 60_000))));
+  if (cutoff < close) rows.push(...fillWithWalkIns(ctx, after, () => new Date(rng.range(cutoff + 60_000, close))));
+  return rows;
+}
+
 export function generateTransactions(
   ctx: Ctx,
   customers: SeededCustomer[],
@@ -146,6 +172,10 @@ export function generateTransactions(
   // Past days: customer visits + walk-ins up to the day's target.
   for (let day = HISTORY_DAYS - 1; day >= 1; day--) {
     const visits = byDay.get(day) ?? [];
+    if (day === 7) {
+      rows.push(...sameWeekdayLastWeek(ctx, visits, dayTarget(ctx, day)));
+      continue;
+    }
     const visitTotal = visits.reduce((s, r) => s + r.amount, 0);
     const target = dayTarget(ctx, day);
     rows.push(...visits, ...fillWithWalkIns(ctx, Math.max(0, target - visitTotal), () => shopTime(ctx, day)));

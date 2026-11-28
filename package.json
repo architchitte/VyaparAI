@@ -9,7 +9,8 @@
     "dev:mobile": "npm run start --prefix apps/mobile",
     "typecheck": "npm run typecheck --prefix apps/api && npm run typecheck --prefix apps/mobile",
     "migrate": "npm run migrate --prefix apps/api",
-    "seed": "npm run seed --prefix apps/api --"
+    "seed": "npm run seed --prefix apps/api --",
+    "smoke": "npm run smoke --prefix apps/api --"
   },
   "engines": {
     "node": ">=20"

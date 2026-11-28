@@ -10,9 +10,11 @@ import {
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useKeepAwake } from "expo-keep-awake";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
 import type { PaymentCheckResponse, PaymentView } from "@/api/types";
+import { hapticSuccess } from "@/utils/haptics";
 import {
   EditorialBadge,
   EditorialButton,
@@ -39,6 +41,7 @@ import { formatINR } from "@/utils/format";
 const QUICK_AMOUNTS = [50, 340, 500, 685];
 
 export default function PaymentCheckScreen() {
+  useKeepAwake();
   const router = useRouter();
   const params = useLocalSearchParams<{ amount?: string }>();
   const insets = useSafeAreaInsets();
@@ -119,6 +122,7 @@ export default function PaymentCheckScreen() {
         const res = await api.checkPayment(amt, 10);
         setCheck(res);
         setRecentFallback(res.recent);
+        if (res.status === "received") hapticSuccess();
       } catch (err) {
         setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
       } finally {
@@ -183,6 +187,7 @@ export default function PaymentCheckScreen() {
         setCheck(res);
         setRecentFallback(res.recent);
         if (res.status === "received") {
+          hapticSuccess();
           setLiveFlipped(true);
           triggerFlipAnimation();
         }

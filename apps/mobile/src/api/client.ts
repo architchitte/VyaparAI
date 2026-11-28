@@ -45,6 +45,7 @@ import {
 
 let baseUrlOverride: string | null = null;
 let merchantIdOverride: string | null = null;
+let forceDemoOverride: boolean | null = null;
 let demoStatus: { active: boolean; reason: "forced" | "network" | null; endpoint: string | null } = {
   active: USE_MOCK_API, reason: USE_MOCK_API ? "forced" : null, endpoint: null,
 };
@@ -53,13 +54,16 @@ const demoEndpoints = new Map<string, "network" | "forced">();
 const emitDemo = () => demoListeners.forEach((listener) => listener());
 
 export function getDemoDataStatus() { return demoStatus; }
-export function isDemoEndpoint(path: string): boolean { return USE_MOCK_API || demoEndpoints.has(path.split("?")[0]); }
+export function getForceDemoMode(): boolean { return forceDemoOverride ?? USE_MOCK_API; }
+export function isDemoEndpoint(path: string): boolean {
+  return getForceDemoMode() || demoEndpoints.has(path.split("?")[0]);
+}
 export function subscribeDemoData(listener: () => void) {
   demoListeners.add(listener);
   return () => { demoListeners.delete(listener); };
 }
 export function useDemoData(): boolean {
-  return useSyncExternalStore(subscribeDemoData, () => demoStatus.active, () => USE_MOCK_API);
+  return useSyncExternalStore(subscribeDemoData, () => demoStatus.active, () => getForceDemoMode());
 }
 function setDemo(reason: "forced" | "network", endpoint: string) {
   demoEndpoints.set(endpoint.split("?")[0], reason);
@@ -68,15 +72,21 @@ function setDemo(reason: "forced" | "network", endpoint: string) {
 }
 function clearDemoFor(endpoint: string) {
   demoEndpoints.delete(endpoint.split("?")[0]);
-  if (!demoEndpoints.size) {
+  if (!demoEndpoints.size && !getForceDemoMode()) {
     demoStatus = { active: false, reason: null, endpoint: null };
     emitDemo();
   }
 }
 function resetDemo() {
   demoEndpoints.clear();
-  demoStatus = { active: USE_MOCK_API, reason: USE_MOCK_API ? "forced" : null, endpoint: null };
+  const forced = getForceDemoMode();
+  demoStatus = { active: forced, reason: forced ? "forced" : null, endpoint: null };
   emitDemo();
+}
+
+export function setForceDemoOverride(enabled: boolean | null): void {
+  forceDemoOverride = enabled;
+  resetDemo();
 }
 
 export function getApiBaseUrl(): string {
@@ -98,7 +108,7 @@ export function getMerchantId(): string | null { return merchantIdOverride ?? ME
 
 export async function request<T>(path: string, init?: RequestInit, responseKind: "json" | "text" | "bare" = "json"): Promise<T> {
   const fixture = () => getFixture<T>(path, init?.method ?? "GET", init?.body);
-  if (USE_MOCK_API) {
+  if (getForceDemoMode()) {
     const data = fixture();
     if (data === undefined) throw new ApiError(0, "FIXTURE_MISSING", `No demo data for ${path}`);
     setDemo("forced", path);

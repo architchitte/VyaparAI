@@ -52,6 +52,7 @@ import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
 import { formatINR } from "@/utils/format";
+import { hapticSuccess } from "@/utils/haptics";
 
 type Step = "idle" | "listening" | "processing" | "result";
 
@@ -378,6 +379,7 @@ export default function SpeakScreen() {
         note: draftNote || response?.transcript || t.speak.voiceNoteFallback,
         source: "voice",
       });
+      hapticSuccess();
       setUndoBanner({
         entryId: saved.entry.id,
         message: t.speak.savedSnackbar(formatINR(draftAmount), saved.customerName),

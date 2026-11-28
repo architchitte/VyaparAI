@@ -1,12 +1,36 @@
-import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { memo, useCallback, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
 import type { AuditEntry } from "@/api/types";
 import { EditorialBadge, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
+import { EmptyState, ErrorState, Skeleton } from "@/components/FoundationUI";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
+
+const AuditRow = memo(function AuditRow({
+  entry,
+  label,
+  tone,
+  isFirst,
+}: {
+  entry: AuditEntry;
+  label: string;
+  tone: "accent" | "warning" | "neutral";
+  isFirst: boolean;
+}) {
+  return (
+    <View style={[styles.row, !isFirst && styles.divider]}>
+      <View style={styles.rowTop}>
+        <EditorialBadge label={label} tone={tone} />
+        <Text style={styles.ago}>{entry.ago}</Text>
+      </View>
+      <Text style={styles.entryText}>{entry.text}</Text>
+      <Text style={styles.actionCode}>{entry.action}</Text>
+    </View>
+  );
+});
 
 export default function AuditScreen() {
   const router = useRouter();
@@ -51,36 +75,49 @@ export default function AuditScreen() {
         onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
       />
 
-      <ScrollView
+      <FlatList
+        data={entries}
+        keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={COLORS.inkPrimary} />
+          <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={COLORS.primary} />
         }
-      >
-        {error && <ErrorBanner message={error} onRetry={() => void load(true)} />}
-
-        <View style={[styles.listCard, CARD_SHADOW]}>
-          {entries.length > 0 ? (
-            entries.map((entry, idx) => (
-              <View key={entry.id} style={[styles.row, idx > 0 && styles.divider]}>
-                <View style={styles.rowTop}>
-                  <EditorialBadge
-                    label={uiLanguage === "en" ? entry.actorBadge.label : entry.actorBadge.labelHi}
-                    tone={actorTone(entry.actor)}
-                  />
-                  <Text style={styles.ago}>{entry.ago}</Text>
-                </View>
-                <Text style={styles.entryText}>{entry.text}</Text>
-                <Text style={styles.actionCode}>{entry.action}</Text>
-              </View>
-            ))
-          ) : (
-            <View style={styles.empty}>
-              <Text style={styles.ago}>{loading ? t.audit.loading : t.audit.empty}</Text>
+        ListHeaderComponent={
+          error && entries.length > 0 ? (
+            <ErrorBanner message={error} onRetry={() => void load(true)} />
+          ) : undefined
+        }
+        ListEmptyComponent={
+          loading ? (
+            <View style={{ gap: SPACING.sm }}>
+              <Skeleton height={84} />
+              <Skeleton height={84} />
+              <Skeleton height={84} />
             </View>
-          )}
-        </View>
-      </ScrollView>
+          ) : error ? (
+            <ErrorState title={t.audit.loadError} detail={error} onRetry={() => void load(true)} />
+          ) : (
+            <EmptyState title={t.audit.empty} />
+          )
+        }
+        renderItem={({ item, index }) => (
+          <View
+            style={[
+              styles.listItemCard,
+              CARD_SHADOW,
+              index === 0 && styles.firstCard,
+              index === entries.length - 1 && styles.lastCard,
+            ]}
+          >
+            <AuditRow
+              entry={item}
+              label={uiLanguage === "en" ? item.actorBadge.label : item.actorBadge.labelHi}
+              tone={actorTone(item.actor)}
+              isFirst={index === 0}
+            />
+          </View>
+        )}
+      />
     </View>
   );
 }
@@ -93,17 +130,25 @@ const styles = StyleSheet.create({
   content: {
     padding: SPACING.md,
     paddingBottom: 32,
-    gap: 12,
   },
-  listCard: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
+  listItemCard: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
     borderColor: COLORS.borderDefault,
     backgroundColor: COLORS.white,
-    overflow: "hidden",
+  },
+  firstCard: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: RADII.lg,
+    borderTopRightRadius: RADII.lg,
+  },
+  lastCard: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: RADII.lg,
+    borderBottomRightRadius: RADII.lg,
   },
   row: {
-    padding: SPACING.md,
+    padding: 14,
     gap: 6,
   },
   divider: {
@@ -116,21 +161,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   ago: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.mono,
     fontSize: 12,
-    color: COLORS.inkSecondary,
+    color: COLORS.inkMuted,
   },
   entryText: {
-    fontFamily: FONTS.hindiSemibold,
+    fontFamily: FONTS.regular,
     fontSize: 15,
+    lineHeight: 22,
     color: COLORS.inkPrimary,
   },
   actionCode: {
     fontFamily: FONTS.mono,
     fontSize: 11,
     color: COLORS.inkMuted,
-  },
-  empty: {
-    padding: SPACING.md,
   },
 });

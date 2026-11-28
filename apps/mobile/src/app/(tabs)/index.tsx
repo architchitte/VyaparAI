@@ -12,11 +12,13 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useKeepAwake } from "expo-keep-awake";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, useDemoData } from "@/api/client";
 import { queryKeys, useHomeSummary } from "@/api/hooks";
 import { queryClient } from "@/api/queryClient";
 import type { HealthResponse, HomeSummary, PaymentLinkResponse } from "@/api/types";
+import { hapticSuccess } from "@/utils/haptics";
 import {
   EditorialBadge,
   EditorialButton,
@@ -54,6 +56,7 @@ import { formatINR, getInitials, sameWeekdayLabel } from "@/utils/format";
 type LiveRow = HomeSummary["latestPayments"][number];
 
 export default function HomeScreen() {
+  useKeepAwake();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const isDemo = useDemoData();
@@ -159,6 +162,7 @@ export default function HomeScreen() {
       const rupees = Math.round(txn.amount);
       speakOnDevice(`${rupees} रुपये आए`, "hi");
     }
+    hapticSuccess();
 
     return () => clearTimeout(timer);
   }, [latestPayment, latestPaymentAt, soundboxEnabled, highlightAnim, t.home.walkInName]);
@@ -554,6 +558,7 @@ export default function HomeScreen() {
                 title={t.home.saveReconnect}
                 variant="secondary"
                 onPress={() => {
+                  hapticSuccess();
                   updateApiUrl(urlDraft);
                   setProfileOpen(false);
                 }}

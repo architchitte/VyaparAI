@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useState } from "react";
 import {
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,7 +19,7 @@ import {
   useUndoKhataEntry,
   useUndoProposal,
 } from "@/api/hooks";
-import type { CustomerKhataDetail, PaymentLinkResponse } from "@/api/types";
+import type { CustomerKhataDetail, KhataEntryView, PaymentLinkResponse } from "@/api/types";
 import {
   EditorialBadge,
   EditorialButton,
@@ -31,6 +31,8 @@ import {
   Amount,
   Avatar,
   Chip,
+  EmptyState,
+  ErrorState,
   PrimaryButton,
   SecondaryButton,
   Skeleton,
@@ -40,9 +42,96 @@ import {
 import { ChatBubbleIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
-import { useTranslation } from "@/i18n";
+import { useTranslation, type UiLanguage } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, formatShortTime, isWithinMinutes } from "@/utils/format";
+import { hapticSuccess } from "@/utils/haptics";
+
+const CustomerHistoryRow = memo(function CustomerHistoryRow({
+  entry,
+  isFirst,
+  isLast,
+  uiLanguage,
+  sourcePaytmLabel,
+  sourceVoiceLabel,
+  sourceManualLabel,
+  creditTypeLabel,
+  paymentTypeLabel,
+  undoneLabel,
+  undoLabel,
+  undoing,
+  onUndo,
+}: {
+  entry: KhataEntryView;
+  isFirst: boolean;
+  isLast: boolean;
+  uiLanguage: UiLanguage;
+  sourcePaytmLabel: string;
+  sourceVoiceLabel: string;
+  sourceManualLabel: string;
+  creditTypeLabel: string;
+  paymentTypeLabel: string;
+  undoneLabel: string;
+  undoLabel: string;
+  undoing: boolean;
+  onUndo: (id: string) => void;
+}) {
+  const canUndo = !entry.undone && isWithinMinutes(entry.createdAt, 10);
+  const isCredit = entry.type === "credit";
+  const isPaytm = entry.source === "auto" || entry.source === "payment_link";
+  const sourceLabel = isPaytm
+    ? sourcePaytmLabel
+    : entry.source === "voice"
+      ? sourceVoiceLabel
+      : entry.source === "manual"
+        ? sourceManualLabel
+        : entry.source;
+
+  return (
+    <View
+      style={[
+        styles.entryRow,
+        CARD_SHADOW,
+        styles.rowBorderSides,
+        isFirst && styles.rowFirst,
+        isLast && styles.rowLast,
+        !isFirst && styles.divider,
+      ]}
+    >
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={styles.entryTop}>
+          <Text style={[styles.entryType, entry.undone && styles.struck]}>
+            {isCredit ? creditTypeLabel : paymentTypeLabel}
+          </Text>
+          <Chip label={sourceLabel} tone={isPaytm ? "green" : "neutral"} />
+          {entry.undone && <Chip label={undoneLabel} tone="red" />}
+        </View>
+        {!!entry.note && (
+          <Text style={[styles.entryNote, entry.undone && styles.struck]}>{entry.note}</Text>
+        )}
+        <Text style={styles.entryTime}>{formatShortTime(entry.createdAt, uiLanguage)}</Text>
+      </View>
+
+      <View style={{ alignItems: "flex-end", gap: 6 }}>
+        <Text
+          style={[
+            styles.entryAmount,
+            { color: isCredit ? COLORS.errorInk : COLORS.moneyIn },
+            entry.undone && styles.struck,
+          ]}
+        >
+          {isCredit ? "+" : "−"}
+          {formatINR(entry.amount)}
+        </Text>
+        {canUndo && (
+          <Pressable onPress={() => onUndo(entry.id)} disabled={undoing}>
+            <Text style={styles.undoText}>{undoing ? "..." : undoLabel}</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+});
 
 export default function CustomerKhataDetailScreen({
   customerIdOverride,
@@ -130,6 +219,7 @@ export default function CustomerKhataDetailScreen({
         note: note.trim() || undefined,
         source: "manual",
       });
+      hapticSuccess();
       setEntryModal(null);
       setAmount("");
       setNote("");
@@ -158,6 +248,7 @@ export default function CustomerKhataDetailScreen({
     setError(null);
     try {
       const res = await remindMutation.mutateAsync(customerId);
+      hapticSuccess();
       setRemindedSnackbar({
         proposalId: res.proposalId,
         message: t.khataDetail.reminderSentSnackbar,
@@ -209,7 +300,9 @@ export default function CustomerKhataDetailScreen({
         onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/khata"))}
       />
 
-      <ScrollView
+      <FlatList
+        data={detail?.entries ?? []}
+        keyExtractor={(item) => item.id}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -221,177 +314,140 @@ export default function CustomerKhataDetailScreen({
             tintColor={COLORS.primary}
           />
         }
-      >
-        {error && (
-          <ErrorBanner
-            message={error}
-            onRetry={() => {
-              setRefreshing(true);
-              void load();
-            }}
-          />
-        )}
+        ListHeaderComponent={
+          <View style={{ gap: SPACING.md }}>
+            {error && detail && (
+              <ErrorBanner
+                message={error}
+                onRetry={() => {
+                  setRefreshing(true);
+                  void load();
+                }}
+              />
+            )}
 
-        {loading && !detail ? (
-          <View style={{ gap: SPACING.sm }}>
-            <Skeleton height={180} />
-            <Skeleton height={220} />
-          </View>
-        ) : null}
-
-        {detail && (
-          <>
-            {/* Customer Header Card */}
-            <EditorialCard>
-              <View style={styles.customerTopRow}>
-                <View style={styles.customerIdLeft}>
-                  <Avatar name={detail.customer.name} size={46} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.customerHeading}>{detail.customer.name}</Text>
-                    <Text style={styles.phoneText}>
-                      {detail.customer.phone || t.khataDetail.noPhoneLabel}
-                    </Text>
-                  </View>
-                </View>
-
-                {detail.balance > 0 ? (
-                  <View style={styles.badgeStack}>
-                    {detail.isOld && <Chip label={t.khata.oldBadge} tone="saffron" />}
-                    <EditorialBadge
-                      tone={detail.isOld ? "warning" : "neutral"}
-                      label={t.khataDetail.daysOverdue(detail.daysOverdue)}
-                    />
-                  </View>
-                ) : (
-                  <Chip label={t.khataDetail.clear} tone="green" />
-                )}
+            {loading && !detail ? (
+              <View style={{ gap: SPACING.sm }}>
+                <Skeleton height={180} />
+                <Skeleton height={220} />
               </View>
-
-              <View style={styles.balanceRow}>
-                <Text style={styles.uppercaseLabel}>{t.khataDetail.currentBalance}</Text>
-                <Amount
-                  value={detail.balance}
-                  variant={detail.balance > 0 ? "out" : "in"}
-                  size={34}
-                />
-              </View>
-
-              {/* Action Buttons: Add credit, Got payment, WhatsApp reminder */}
-              <View style={styles.actionRow}>
-                <SecondaryButton
-                  title={t.khataDetail.addUdhaar}
-                  onPress={() => {
-                    setAmount("");
-                    setNote("");
-                    setEntryModal("credit");
-                  }}
-                  style={{ flex: 1, width: "auto" }}
-                />
-                <SecondaryButton
-                  title={t.khataDetail.recordPayment}
-                  disabled={detail.balance <= 0}
-                  onPress={() => {
-                    setAmount("");
-                    setNote(t.khataDetail.defaultPaymentNote);
-                    setEntryModal("payment");
-                  }}
-                  style={{ flex: 1, width: "auto" }}
-                />
-              </View>
-
-              {detail.balance > 0 && (
-                <View style={{ gap: 10, marginTop: 10 }}>
-                  <EditorialButton
-                    title={t.khataDetail.whatsappReminder}
-                    loading={remindMutation.isPending}
-                    onPress={() => void handleSendWhatsAppReminder()}
-                    icon={<ChatBubbleIcon size={18} color={COLORS.white} />}
-                  />
-                  <View style={{ alignItems: "center" }}>
-                    <TextLink
-                      title={creatingLink ? t.common.saving : t.khataDetail.createPaytmLink}
-                      onPress={() => void handlePaytmLink()}
-                    />
-                  </View>
-                </View>
-              )}
-            </EditorialCard>
-
-            {/* History List (newest first) */}
-            <View style={{ gap: 8 }}>
-              <Text style={styles.uppercaseLabel}>
-                {t.khataDetail.historyCount(detail.entries.length)}
-              </Text>
-              <View style={[styles.listCard, CARD_SHADOW]}>
-                {detail.entries.map((entry, idx) => {
-                  const canUndo = !entry.undone && isWithinMinutes(entry.createdAt, 10);
-                  const isCredit = entry.type === "credit";
-                  const isPaytm = entry.source === "auto" || entry.source === "payment_link";
-                  const sourceLabel = isPaytm
-                    ? t.khataDetail.sourcePaytm
-                    : entry.source === "voice"
-                      ? t.khataDetail.sourceVoice
-                      : entry.source === "manual"
-                        ? t.khataDetail.sourceManual
-                        : entry.source;
-                  return (
-                    <View key={entry.id} style={[styles.entryRow, idx > 0 && styles.divider]}>
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <View style={styles.entryTop}>
-                          <Text style={[styles.entryType, entry.undone && styles.struck]}>
-                            {isCredit ? t.common.creditType : t.common.paymentType}
-                          </Text>
-                          <Chip
-                            label={sourceLabel}
-                            tone={isPaytm ? "green" : "neutral"}
-                          />
-                          {entry.undone && <Chip label={t.common.undone} tone="red" />}
-                        </View>
-                        {!!entry.note && (
-                          <Text style={[styles.entryNote, entry.undone && styles.struck]}>
-                            {entry.note}
-                          </Text>
-                        )}
-                        <Text style={styles.entryTime}>
-                          {formatShortTime(entry.createdAt, uiLanguage)}
+            ) : error && !detail ? (
+              <ErrorState
+                title={t.khataDetail.loadError}
+                detail={error}
+                onRetry={() => {
+                  setLoading(true);
+                  void load();
+                }}
+              />
+            ) : detail ? (
+              <>
+                <EditorialCard>
+                  <View style={styles.customerTopRow}>
+                    <View style={styles.customerIdLeft}>
+                      <Avatar name={detail.customer.name} size={46} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.customerHeading}>{detail.customer.name}</Text>
+                        <Text style={styles.phoneText}>
+                          {detail.customer.phone || t.khataDetail.noPhoneLabel}
                         </Text>
-                      </View>
-
-                      <View style={{ alignItems: "flex-end", gap: 6 }}>
-                        <Text
-                          style={[
-                            styles.entryAmount,
-                            { color: isCredit ? COLORS.errorInk : COLORS.moneyIn },
-                            entry.undone && styles.struck,
-                          ]}
-                        >
-                          {isCredit ? "+" : "−"}
-                          {formatINR(entry.amount)}
-                        </Text>
-                        {canUndo && (
-                          <Pressable
-                            onPress={() => void handleUndo(entry.id)}
-                            disabled={undoingId === entry.id}
-                          >
-                            <Text style={styles.undoText}>
-                              {undoingId === entry.id ? "..." : t.common.undo}
-                            </Text>
-                          </Pressable>
-                        )}
                       </View>
                     </View>
-                  );
-                })}
-                {detail.entries.length === 0 && (
-                  <View style={styles.emptyBox}>
-                    <Text style={styles.entryNote}>{t.khataDetail.empty}</Text>
+
+                    {detail.balance > 0 ? (
+                      <View style={styles.badgeStack}>
+                        {detail.isOld && <Chip label={t.khata.oldBadge} tone="saffron" />}
+                        <EditorialBadge
+                          tone={detail.isOld ? "warning" : "neutral"}
+                          label={t.khataDetail.daysOverdue(detail.daysOverdue)}
+                        />
+                      </View>
+                    ) : (
+                      <Chip label={t.khataDetail.clear} tone="green" />
+                    )}
                   </View>
-                )}
-              </View>
+
+                  <View style={styles.balanceRow}>
+                    <Text style={styles.uppercaseLabel}>{t.khataDetail.currentBalance}</Text>
+                    <Amount
+                      value={detail.balance}
+                      variant={detail.balance > 0 ? "out" : "in"}
+                      size={34}
+                    />
+                  </View>
+
+                  <View style={styles.actionRow}>
+                    <SecondaryButton
+                      title={t.khataDetail.addUdhaar}
+                      onPress={() => {
+                        setAmount("");
+                        setNote("");
+                        setEntryModal("credit");
+                      }}
+                      style={{ flex: 1, width: "auto" }}
+                    />
+                    <SecondaryButton
+                      title={t.khataDetail.recordPayment}
+                      disabled={detail.balance <= 0}
+                      onPress={() => {
+                        setAmount("");
+                        setNote(t.khataDetail.defaultPaymentNote);
+                        setEntryModal("payment");
+                      }}
+                      style={{ flex: 1, width: "auto" }}
+                    />
+                  </View>
+
+                  {detail.balance > 0 && (
+                    <View style={{ gap: 10, marginTop: 10 }}>
+                      <EditorialButton
+                        title={t.khataDetail.whatsappReminder}
+                        loading={remindMutation.isPending}
+                        onPress={() => void handleSendWhatsAppReminder()}
+                        icon={<ChatBubbleIcon size={18} color={COLORS.white} />}
+                      />
+                      <View style={{ alignItems: "center" }}>
+                        <TextLink
+                          title={creatingLink ? t.common.saving : t.khataDetail.createPaytmLink}
+                          onPress={() => void handlePaytmLink()}
+                        />
+                      </View>
+                    </View>
+                  )}
+                </EditorialCard>
+
+                <Text style={styles.uppercaseLabel}>
+                  {t.khataDetail.historyCount(detail.entries.length)}
+                </Text>
+              </>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={
+          detail && detail.entries.length === 0 ? (
+            <View style={[styles.listCard, CARD_SHADOW]}>
+              <EmptyState title={t.khataDetail.empty} />
             </View>
-          </>
+          ) : undefined
+        }
+        renderItem={({ item, index }) => (
+          <CustomerHistoryRow
+            entry={item}
+            isFirst={index === 0}
+            isLast={index === (detail?.entries.length ?? 0) - 1}
+            uiLanguage={uiLanguage}
+            sourcePaytmLabel={t.khataDetail.sourcePaytm}
+            sourceVoiceLabel={t.khataDetail.sourceVoice}
+            sourceManualLabel={t.khataDetail.sourceManual}
+            creditTypeLabel={t.common.creditType}
+            paymentTypeLabel={t.common.paymentType}
+            undoneLabel={t.common.undone}
+            undoLabel={t.common.undo}
+            undoing={undoingId === item.id}
+            onUndo={(id) => void handleUndo(id)}
+          />
         )}
-      </ScrollView>
+      />
 
       {remindedSnackbar && (
         <Snackbar
@@ -600,5 +656,21 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 16,
     color: COLORS.inkPrimary,
+  },
+  rowBorderSides: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: COLORS.borderDefault,
+    backgroundColor: COLORS.white,
+  },
+  rowFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: RADII.lg,
+    borderTopRightRadius: RADII.lg,
+  },
+  rowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: RADII.lg,
+    borderBottomRightRadius: RADII.lg,
   },
 });

@@ -1,17 +1,17 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useDemoData } from "@/api/client";
-import { useLanguage } from "@/i18n";
+import { useTranslation } from "@/i18n";
 import { COLORS, FONTS } from "@/theme/tokens";
 
 /** Visible on every screen while fixtures are serving data. */
 export function DemoDataBanner() {
   const demo = useDemoData();
-  const { uiLanguage } = useLanguage();
+  const { t } = useTranslation();
   if (!demo) return null;
   return (
     <View style={styles.banner} accessibilityRole="text">
-      <Text style={styles.text}>{uiLanguage === "hi" ? "डेमो डेटा · Demo data" : "Demo data"}</Text>
+      <Text style={styles.text}>{t.home.demoDataBadge}</Text>
     </View>
   );
 }

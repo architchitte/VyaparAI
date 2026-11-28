@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useState } from "react";
 import {
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
@@ -31,6 +32,7 @@ import {
 import {
   Chip,
   EmptyState,
+  ErrorState,
   PrimaryButton,
   SecondaryButton,
   Skeleton,
@@ -42,9 +44,153 @@ import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, minutesRemaining } from "@/utils/format";
+import { hapticSuccess } from "@/utils/haptics";
 
 type FilterKey = "all" | "udhaar" | "regulars" | "restock";
 type SegmentMode = "pending" | "history";
+
+const ProposalCard = memo(function ProposalCard({
+  p,
+  justApproved,
+  busy,
+  undoing,
+  whyPrefix,
+  whatsappPreviewLabel,
+  reviewOrderBtnLabel,
+  rejectLabel,
+  approveLabel,
+  editLabel,
+  undoLabel,
+  restockSummaryText,
+  undoAvailableText,
+  badgeNode,
+  iconNode,
+  onApprove,
+  onEdit,
+  onReject,
+  onUndo,
+  onReviewOrder,
+}: {
+  p: ProposalView;
+  justApproved: boolean;
+  busy: boolean;
+  undoing: boolean;
+  whyPrefix: string;
+  whatsappPreviewLabel: string;
+  reviewOrderBtnLabel: string;
+  rejectLabel: string;
+  approveLabel: string;
+  editLabel: string;
+  undoLabel: string;
+  restockSummaryText: string;
+  undoAvailableText: string | null;
+  badgeNode: React.ReactNode;
+  iconNode: React.ReactNode;
+  onApprove: (p: ProposalView) => void;
+  onEdit: (p: ProposalView) => void;
+  onReject: (p: ProposalView) => void;
+  onUndo: (id: string) => void;
+  onReviewOrder: () => void;
+}) {
+  const isPending = p.status === "pending";
+  const linkUrl = typeof p.payload?.link_url === "string" ? p.payload.link_url : null;
+  const previewMessage =
+    p.preview.message ?? (typeof p.payload?.message === "string" ? p.payload.message : null);
+  const items = p.preview.items ?? [];
+  const borderColor =
+    p.type === "restock_order" && isPending
+      ? COLORS.saffron
+      : isPending
+        ? COLORS.primary
+        : p.status === "sent" || p.status === "won_back" || justApproved
+          ? COLORS.successBorder
+          : COLORS.borderDefault;
+
+  return (
+    <EditorialCard borderColor={borderColor} style={{ gap: 12 }}>
+      <View style={styles.cardTop}>
+        <View style={styles.cardTopLeft}>
+          {iconNode}
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={styles.cardTitle}>{p.title}</Text>
+            <Text style={styles.whyText}>
+              {whyPrefix} {p.reason}
+            </Text>
+          </View>
+        </View>
+        {badgeNode}
+      </View>
+
+      {p.type !== "restock_order" && !!previewMessage && (
+        <View style={styles.waBubble}>
+          <Text style={styles.previewLabel}>{whatsappPreviewLabel}</Text>
+          <Text style={styles.previewText}>“{previewMessage}”</Text>
+          {linkUrl && !previewMessage.includes(linkUrl) && (
+            <Text style={styles.linkPreview} numberOfLines={1}>
+              {linkUrl}
+            </Text>
+          )}
+        </View>
+      )}
+
+      {p.type === "restock_order" && (
+        <View style={styles.previewBox}>
+          <Text style={styles.restockSummaryText}>{restockSummaryText}</Text>
+          {items.slice(0, 4).map((item) => (
+            <Text key={item.item_id} style={styles.itemLine}>
+              • {item.name} × {item.qty} {item.unit ?? ""}
+              {item.cost !== undefined ? ` (${formatINR(item.cost)})` : ""}
+            </Text>
+          ))}
+        </View>
+      )}
+
+      {isPending && p.type === "restock_order" && (
+        <View style={styles.actionRow}>
+          <PrimaryButton
+            title={reviewOrderBtnLabel}
+            onPress={onReviewOrder}
+            style={{ flex: 1, width: "auto" }}
+          />
+          <TextLink title={rejectLabel} onPress={() => onReject(p)} />
+        </View>
+      )}
+
+      {isPending && p.type !== "restock_order" && (
+        <View style={styles.actionRow}>
+          <PrimaryButton
+            title={approveLabel}
+            loading={busy}
+            onPress={() => onApprove(p)}
+            style={{ flex: 1.2, width: "auto" }}
+          />
+          <SecondaryButton
+            title={editLabel}
+            disabled={busy}
+            onPress={() => onEdit(p)}
+            style={{ flex: 1, width: "auto" }}
+          />
+          <Pressable
+            onPress={() => onReject(p)}
+            disabled={busy}
+            style={styles.rejectBtn}
+          >
+            <Text style={styles.rejectBtnText}>{rejectLabel}</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {!isPending && undoAvailableText && (p.status === "sent" || p.status === "done") && (
+        <View style={styles.undoInlineRow}>
+          <Text style={styles.undoWindowText}>{undoAvailableText}</Text>
+          <Pressable onPress={() => onUndo(p.id)} disabled={undoing}>
+            <Text style={styles.undoLinkText}>{undoing ? "..." : undoLabel}</Text>
+          </Pressable>
+        </View>
+      )}
+    </EditorialCard>
+  );
+});
 
 export default function SuggestionsScreen() {
   const router = useRouter();
@@ -197,6 +343,7 @@ export default function SuggestionsScreen() {
     setError(null);
     try {
       const res = await approveMutation.mutateAsync({ id: p.id, edits });
+      hapticSuccess();
       setEditing(null);
       setJustApprovedIds((prev) => new Set(prev).add(p.id));
       setSnackbar({
@@ -341,8 +488,11 @@ export default function SuggestionsScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TabHeader title={t.suggestions.title} />
 
-      <ScrollView
+      <FlatList
+        data={loading && proposals.length === 0 ? [] : visible}
+        keyExtractor={(item) => item.id}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -354,225 +504,133 @@ export default function SuggestionsScreen() {
             tintColor={COLORS.primary}
           />
         }
-        showsVerticalScrollIndicator={false}
-      >
-        {/* AI Trust Badge + Pending/History Segments + Horizontal Filter Chips */}
-        <View style={{ gap: 10 }}>
-          <EditorialBadge
-            tone="accent"
-            label={t.suggestions.aiTrustBadge}
-            icon={<SparkleIcon size={15} color={COLORS.accentInk} />}
-          />
+        ListHeaderComponent={
+          <View style={{ gap: 10 }}>
+            <EditorialBadge
+              tone="accent"
+              label={t.suggestions.aiTrustBadge}
+              icon={<SparkleIcon size={15} color={COLORS.accentInk} />}
+            />
 
-          {/* Segments: Pending | History */}
-          <View style={styles.segmentWrap}>
-            <Pressable
-              onPress={() => setSegment("pending")}
-              style={[styles.segmentBtn, segment === "pending" && styles.segmentBtnActive]}
-            >
-              <Text style={[styles.segmentText, segment === "pending" && styles.segmentTextActive]}>
-                {t.suggestions.tabPending(totalPendingCount)}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setJustApprovedIds(new Set());
-                setSegment("history");
-              }}
-              style={[styles.segmentBtn, segment === "history" && styles.segmentBtnActive]}
-            >
-              <Text style={[styles.segmentText, segment === "history" && styles.segmentTextActive]}>
-                {t.suggestions.tabHistory(totalHistoryCount)}
-              </Text>
-            </Pressable>
-          </View>
+            <View style={styles.segmentWrap}>
+              <Pressable
+                onPress={() => setSegment("pending")}
+                style={[styles.segmentBtn, segment === "pending" && styles.segmentBtnActive]}
+              >
+                <Text style={[styles.segmentText, segment === "pending" && styles.segmentTextActive]}>
+                  {t.suggestions.tabPending(totalPendingCount)}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setJustApprovedIds(new Set());
+                  setSegment("history");
+                }}
+                style={[styles.segmentBtn, segment === "history" && styles.segmentBtnActive]}
+              >
+                <Text style={[styles.segmentText, segment === "history" && styles.segmentTextActive]}>
+                  {t.suggestions.tabHistory(totalHistoryCount)}
+                </Text>
+              </Pressable>
+            </View>
 
-          {/* Single-row Horizontally Scrollable Filter Chips */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-            {filters.map((f) => {
-              const active = filter === f.key;
-              return (
-                <Pressable
-                  key={f.key}
-                  onPress={() => setFilter(f.key)}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{f.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+              {filters.map((f) => {
+                const active = filter === f.key;
+                return (
+                  <Pressable
+                    key={f.key}
+                    onPress={() => setFilter(f.key)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{f.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
-        {error && (
-          <ErrorBanner
-            message={error}
-            onRetry={() => {
-              setRefreshing(true);
-              void load();
-            }}
-          />
-        )}
-
-        {loading && proposals.length === 0 ? (
-          <View style={{ gap: SPACING.sm }}>
-            <Skeleton height={160} />
-            <Skeleton height={160} />
-          </View>
-        ) : (
-          <View style={{ gap: 14 }}>
-            {visible.map((p) => {
-              const isPending = p.status === "pending";
-              const undoMins = minutesRemaining(p.undoableUntil);
-              const linkUrl =
-                typeof p.payload?.link_url === "string" ? p.payload.link_url : null;
-              const previewMessage =
-                p.preview.message ??
-                (typeof p.payload?.message === "string" ? p.payload.message : null);
-              const items = p.preview.items ?? [];
-              const restockTotal =
-                typeof p.payload?.total === "number"
-                  ? p.payload.total
-                  : typeof p.payload?.estimated_cost === "number"
-                    ? p.payload.estimated_cost
-                    : items.reduce((sum, it) => sum + (it.cost ?? 0), 0);
-              const supplierName =
-                p.supplier?.name ??
-                (typeof p.payload?.supplier === "object" && p.payload.supplier !== null
-                  ? String((p.payload.supplier as { name?: string }).name ?? "")
-                  : "");
-
-              const borderColor =
-                p.type === "restock_order" && isPending
-                  ? COLORS.saffron
-                  : isPending
-                    ? COLORS.primary
-                    : p.status === "sent" || p.status === "won_back"
-                      ? COLORS.successBorder
-                      : COLORS.borderDefault;
-
-              return (
-                <EditorialCard key={p.id} borderColor={borderColor} style={{ gap: 12 }}>
-                  <View style={styles.cardTop}>
-                    <View style={styles.cardTopLeft}>
-                      {iconFor(p)}
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={styles.cardTitle}>{p.title}</Text>
-                        <Text style={styles.whyText}>
-                          {t.suggestions.whyPrefix} {p.reason}
-                        </Text>
-                      </View>
-                    </View>
-                    {statusBadge(p)}
-                  </View>
-
-                  {/* WhatsApp preview bubble for reminders & offers */}
-                  {p.type !== "restock_order" && !!previewMessage && (
-                    <View style={styles.waBubble}>
-                      <Text style={styles.previewLabel}>{t.suggestions.whatsappPreview}</Text>
-                      <Text style={styles.previewText}>“{previewMessage}”</Text>
-                      {linkUrl && !previewMessage.includes(linkUrl) && (
-                        <Text style={styles.linkPreview} numberOfLines={1}>
-                          {linkUrl}
-                        </Text>
-                      )}
-                    </View>
-                  )}
-
-                  {/* Restock summary + items */}
-                  {p.type === "restock_order" && (
-                    <View style={styles.previewBox}>
-                      <Text style={styles.restockSummaryText}>
-                        {t.suggestions.restockSummary(
-                          items.length,
-                          formatINR(restockTotal),
-                          supplierName,
-                        )}
-                      </Text>
-                      {items.slice(0, 4).map((item) => (
-                        <Text key={item.item_id} style={styles.itemLine}>
-                          • {item.name} × {item.qty} {item.unit ?? ""}
-                          {item.cost !== undefined ? ` (${formatINR(item.cost)})` : ""}
-                        </Text>
-                      ))}
-                    </View>
-                  )}
-
-                  {/* Action Buttons */}
-                  {isPending && p.type === "restock_order" && (
-                    <View style={styles.actionRow}>
-                      <PrimaryButton
-                        title={t.suggestions.reviewOrderBtn}
-                        onPress={() => router.push("/restock")}
-                        style={{ flex: 1, width: "auto" }}
-                      />
-                      <TextLink
-                        title={t.suggestions.reject}
-                        onPress={() => {
-                          setRejectReason("");
-                          setRejecting(p);
-                        }}
-                      />
-                    </View>
-                  )}
-
-                  {isPending && p.type !== "restock_order" && (
-                    <View style={styles.actionRow}>
-                      <PrimaryButton
-                        title={t.suggestions.approve}
-                        loading={busyId === p.id}
-                        onPress={() => void handleApprove(p)}
-                        style={{ flex: 1.2, width: "auto" }}
-                      />
-                      <SecondaryButton
-                        title={t.suggestions.edit}
-                        disabled={busyId === p.id}
-                        onPress={() => openEdit(p)}
-                        style={{ flex: 1, width: "auto" }}
-                      />
-                      <Pressable
-                        onPress={() => {
-                          setRejectReason("");
-                          setRejecting(p);
-                        }}
-                        disabled={busyId === p.id}
-                        style={styles.rejectBtn}
-                      >
-                        <Text style={styles.rejectBtnText}>{t.suggestions.reject}</Text>
-                      </Pressable>
-                    </View>
-                  )}
-
-                  {!isPending && undoMins > 0 && (p.status === "sent" || p.status === "done") && (
-                    <View style={styles.undoInlineRow}>
-                      <Text style={styles.undoWindowText}>
-                        {t.suggestions.undoAvailable(undoMins)}
-                      </Text>
-                      <Pressable
-                        onPress={() => void handleUndo(p.id)}
-                        disabled={undoMutation.isPending}
-                      >
-                        <Text style={styles.undoLinkText}>
-                          {undoMutation.isPending ? "..." : t.common.undo}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </EditorialCard>
-              );
-            })}
-
-            {visible.length === 0 && (
-              <EditorialCard>
-                <EmptyState
-                  title={segment === "pending" ? t.suggestions.noPending : t.suggestions.emptyHistory}
-                  detail={segment === "pending" ? t.suggestions.pastActionsSub : undefined}
-                />
-              </EditorialCard>
+            {error && proposals.length > 0 && (
+              <ErrorBanner
+                message={error}
+                onRetry={() => {
+                  setRefreshing(true);
+                  void load();
+                }}
+              />
             )}
           </View>
-        )}
-      </ScrollView>
+        }
+        ListEmptyComponent={
+          loading && proposals.length === 0 ? (
+            <View style={{ gap: SPACING.sm }}>
+              <Skeleton height={160} />
+              <Skeleton height={160} />
+            </View>
+          ) : error && proposals.length === 0 ? (
+            <ErrorState
+              title={t.suggestions.loadError}
+              detail={error}
+              onRetry={() => {
+                setLoading(true);
+                void load();
+              }}
+            />
+          ) : (
+            <EditorialCard>
+              <EmptyState
+                title={segment === "pending" ? t.suggestions.noPending : t.suggestions.emptyHistory}
+                detail={segment === "pending" ? t.suggestions.pastActionsSub : undefined}
+              />
+            </EditorialCard>
+          )
+        }
+        renderItem={({ item: p }) => {
+          const undoMins = minutesRemaining(p.undoableUntil);
+          const items = p.preview.items ?? [];
+          const restockTotal =
+            typeof p.payload?.total === "number"
+              ? p.payload.total
+              : typeof p.payload?.estimated_cost === "number"
+                ? p.payload.estimated_cost
+                : items.reduce((sum, it) => sum + (it.cost ?? 0), 0);
+          const supplierName =
+            p.supplier?.name ??
+            (typeof p.payload?.supplier === "object" && p.payload.supplier !== null
+              ? String((p.payload.supplier as { name?: string }).name ?? "")
+              : "");
+          return (
+            <ProposalCard
+              p={p}
+              justApproved={justApprovedIds.has(p.id)}
+              busy={busyId === p.id}
+              undoing={undoMutation.isPending}
+              whyPrefix={t.suggestions.whyPrefix}
+              whatsappPreviewLabel={t.suggestions.whatsappPreview}
+              reviewOrderBtnLabel={t.suggestions.reviewOrderBtn}
+              rejectLabel={t.suggestions.reject}
+              approveLabel={t.suggestions.approve}
+              editLabel={t.suggestions.edit}
+              undoLabel={t.common.undo}
+              restockSummaryText={t.suggestions.restockSummary(
+                items.length,
+                formatINR(restockTotal),
+                supplierName,
+              )}
+              undoAvailableText={undoMins > 0 ? t.suggestions.undoAvailable(undoMins) : null}
+              badgeNode={statusBadge(p)}
+              iconNode={iconFor(p)}
+              onApprove={(prop) => void handleApprove(prop)}
+              onEdit={openEdit}
+              onReject={(prop) => {
+                setRejectReason("");
+                setRejecting(prop);
+              }}
+              onUndo={(id) => void handleUndo(id)}
+              onReviewOrder={() => router.push("/restock")}
+            />
+          );
+        }}
+      />
 
       {snackbar && (
         <Snackbar

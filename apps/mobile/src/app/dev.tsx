@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, getApiBaseUrl, getDemoDataStatus, useDemoData } from "@/api/client";
+import { api, getDemoDataStatus, useDemoData } from "@/api/client";
 import { diagnosticEndpoints, runDiagnosticEndpoint, type DiagnosticEndpoint } from "@/api/diagnostics";
 import type { VoiceCommandResponse } from "@/api/types";
+import { Card, Chip, PrimaryButton, ScreenHeader, SecondaryButton } from "@/components/FoundationUI";
 import { useApp } from "@/context/AppContext";
-import { Card, Chip, ScreenHeader, SecondaryButton } from "@/components/FoundationUI";
+import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, SPACING } from "@/theme/tokens";
+import { hapticLight, hapticSuccess } from "@/utils/haptics";
 
 const SMOKE_VOICE_PHRASES = [
   "Suresh ka 200 udhaar likh do",
@@ -44,11 +46,23 @@ function exampleInput(endpoint: DiagnosticEndpoint): string {
   return JSON.stringify({ ...(Object.keys(params).length ? { params } : {}), ...(query ? { query } : {}), ...(body ? { body } : {}) }, null, 2);
 }
 
-/** Hidden merchant demo diagnostics. Each endpoint runs only after its own tap. */
+/** Hidden merchant demo diagnostics & runtime backup controls. */
 export default function DevScreen() {
   const insets = useSafeAreaInsets();
-  const { realtimeConnected } = useApp();
+  const {
+    realtimeConnected,
+    forceDemo,
+    setForceDemo,
+    soundboxEnabled,
+    setSoundboxEnabled,
+    apiUrl,
+    updateApiUrl,
+  } = useApp();
+  const { t } = useTranslation();
   const demo = useDemoData();
+
+  const [urlDraft, setUrlDraft] = useState(apiUrl);
+  const [urlNotice, setUrlNotice] = useState<string | null>(null);
   const [health, setHealth] = useState<unknown>(null);
   const [healthBusy, setHealthBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -90,7 +104,7 @@ export default function DevScreen() {
         setResult(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }, null, 2));
       } finally { setRunning(false); }
     };
-    if (endpoint.mutates && process.env.EXPO_PUBLIC_USE_MOCK_API !== "true") {
+    if (endpoint.mutates && !forceDemo) {
       if (Platform.OS === "web") {
         if (typeof globalThis.confirm === "function" && globalThis.confirm(`Run live API action?\n${endpoint.method} ${endpoint.label}\nThis may change shop data or queue a message.`)) await execute();
         return;
@@ -107,76 +121,173 @@ export default function DevScreen() {
   useEffect(() => {
     const timer = setTimeout(() => { void readHealth(); }, 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [apiUrl, forceDemo]);
 
-  return <View style={[styles.screen, { paddingTop: insets.top }]}>
-    <ScreenHeader variant="sub-screen-with-back" title="डेव जाँच" subtitle="Developer diagnostics" />
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Card><Text style={styles.label}>API BASE URL</Text><Text selectable style={styles.value}>{getApiBaseUrl()}</Text>
-        <View style={styles.row}><Chip label={demo ? "Demo data" : "Live API mode"} tone={demo ? "saffron" : "green"} /><Chip label={realtimeConnected ? "Socket connected" : "Socket offline"} tone={realtimeConnected ? "green" : "red"} /></View>
-        <Text style={styles.caption}>Mock flag: {process.env.EXPO_PUBLIC_USE_MOCK_API === "true" ? "on" : "off"}</Text>
-        {getDemoDataStatus().reason === "network" && <Text style={styles.caption}>Network fallback served fixture data.</Text>}
-      </Card>
-      <Card><View style={styles.row}><Text style={styles.heading}>/health</Text><SecondaryButton title={healthBusy ? "Checking…" : "Check"} onPress={() => void readHealth()} disabled={healthBusy} style={styles.smallButton} /></View>
-        <Text selectable style={styles.json}>{health === null ? "Tap Check to call /health" : JSON.stringify(health, null, 2)}</Text>
-      </Card>
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <ScreenHeader variant="sub-screen-with-back" title={t.dev.title} subtitle={t.dev.subtitle} />
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {/* Runtime Demo Mode, Soundbox & API Base URL Controls (Persisted via AsyncStorage) */}
+        <Card>
+          <Text style={styles.label}>{t.dev.runtimeCardTitle}</Text>
 
-      {/* Voice Test Phrases (smoke-voice phrases with timings) */}
-      <Card>
-        <Text style={styles.heading}>Voice smoke test phrases</Text>
-        <Text style={styles.caption}>Tap a phrase to send {"{ text }"} to POST /voice/command and view timings.</Text>
-        <View style={styles.phrasesWrap}>
-          {SMOKE_VOICE_PHRASES.map((phrase) => (
-            <Pressable
-              key={phrase}
-              onPress={() => void runVoicePhrase(phrase)}
-              disabled={voiceBusy !== null}
-              style={[styles.phraseChip, voiceBusy === phrase && styles.phraseChipBusy]}
-            >
-              <Text style={styles.phraseChipText}>
-                {voiceBusy === phrase ? `⏳ ${phrase}` : phrase}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        {voiceOutput && (
-          <View style={styles.voiceOutBox}>
-            {"error" in voiceOutput ? (
-              <Text style={styles.write}>{voiceOutput.error}</Text>
-            ) : (
-              <>
-                <Text style={styles.timingLine}>
-                  {`total: ${voiceOutput.timings.totalMs}ms · stt: ${voiceOutput.timings.sttMs}ms · llm: ${voiceOutput.timings.llmMs}ms · action: ${voiceOutput.timings.actionMs}ms · tts: ${voiceOutput.timings.ttsMs}ms`}
-                </Text>
-                <Text style={styles.caption}>
-                  {`${voiceOutput.intent.intent} (${voiceOutput.intentSource}) → ${voiceOutput.replyText}`}
-                </Text>
-                <Text selectable style={styles.json}>
-                  {JSON.stringify(voiceOutput, null, 2)}
-                </Text>
-              </>
-            )}
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchTitle}>{t.dev.useDemoToggle}</Text>
+              <Text style={styles.caption}>{t.dev.useDemoToggleSub}</Text>
+            </View>
+            <Switch
+              value={forceDemo}
+              onValueChange={(next) => {
+                hapticLight();
+                setForceDemo(next);
+              }}
+              trackColor={{ false: COLORS.borderStrong, true: COLORS.saffron }}
+              thumbColor={COLORS.white}
+              accessibilityLabel={t.dev.useDemoToggle}
+            />
           </View>
-        )}
-      </Card>
 
-      <Text style={styles.heading}>API endpoints · एपीआई</Text>
-      <Text style={styles.caption}>Tap an endpoint to load a sample. Replace PASTE_ID with an ID from Khata, Proposals or Restock, then run it. Write actions need an explicit confirmation.</Text>
-      <TextInput multiline value={input} onChangeText={setInput} style={styles.input} placeholder='{"amount": 50}' accessibilityLabel="Endpoint JSON input" autoCapitalize="none" />
-      {selected && <SecondaryButton title={running ? "Running…" : `Run ${selected}`} disabled={running} onPress={() => void run(selected)} />}
-      {diagnosticEndpoints.map((endpoint) => <Pressable key={endpoint.id} onPress={() => { setSelected(endpoint.id); setInput(exampleInput(endpoint)); setResult(""); }} disabled={running} style={styles.endpoint} accessibilityRole="button"><Text style={styles.method}>{endpoint.method}</Text><Text style={styles.endpointTitle}>{endpoint.label}</Text>{endpoint.mutates && <Text style={styles.write}>WRITE</Text>}</Pressable>)}
-      {selected && <Card><Text style={styles.heading}>{selected}</Text><Text selectable style={styles.json}>{result || "Tap Run after reviewing the sample input."}</Text></Card>}
-    </ScrollView>
-  </View>;
+          <View style={[styles.switchRow, styles.rowBorder]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchTitle}>{t.dev.soundboxToggle}</Text>
+              <Text style={styles.caption}>{t.dev.soundboxToggleSub}</Text>
+            </View>
+            <Switch
+              value={soundboxEnabled}
+              onValueChange={(next) => {
+                hapticLight();
+                setSoundboxEnabled(next);
+              }}
+              trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
+              thumbColor={COLORS.white}
+              accessibilityLabel={t.dev.soundboxToggle}
+            />
+          </View>
+
+          <View style={[styles.urlBlock, styles.rowBorder]}>
+            <Text style={styles.label}>{t.dev.apiBaseUrlLabel}</Text>
+            <TextInput
+              value={urlDraft}
+              onChangeText={(v) => {
+                setUrlDraft(v);
+                setUrlNotice(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="http://192.168.1.10:4000"
+              style={styles.urlInput}
+              accessibilityLabel={t.dev.apiBaseUrlLabel}
+            />
+            <View style={styles.urlBtnRow}>
+              <PrimaryButton
+                title={t.dev.saveUrlBtn}
+                onPress={() => {
+                  hapticSuccess();
+                  updateApiUrl(urlDraft);
+                  setUrlNotice(t.dev.urlSavedNote);
+                }}
+                style={{ flex: 1, width: "auto" }}
+              />
+              <SecondaryButton
+                title={t.dev.resetUrlBtn}
+                onPress={() => {
+                  hapticLight();
+                  updateApiUrl("");
+                  const defUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "http://localhost:4000";
+                  setUrlDraft(defUrl);
+                  setUrlNotice(t.dev.urlSavedNote);
+                }}
+                style={{ width: 110 }}
+              />
+            </View>
+            {urlNotice && <Text style={styles.urlSaved}>{urlNotice}</Text>}
+          </View>
+
+          <View style={styles.row}>
+            <Chip label={demo ? t.dev.demoModeChip : t.dev.liveModeChip} tone={demo ? "saffron" : "green"} />
+            <Chip label={realtimeConnected ? t.dev.socketConnected : t.dev.socketOffline} tone={realtimeConnected ? "green" : "red"} />
+          </View>
+          {getDemoDataStatus().reason === "network" && <Text style={styles.caption}>{t.dev.networkFallbackNote}</Text>}
+        </Card>
+
+        <Card>
+          <View style={styles.row}>
+            <Text style={styles.heading}>/health</Text>
+            <SecondaryButton title={healthBusy ? "Checking…" : "Check"} onPress={() => void readHealth()} disabled={healthBusy} style={styles.smallButton} />
+          </View>
+          <Text selectable style={styles.json}>{health === null ? "Tap Check to call /health" : JSON.stringify(health, null, 2)}</Text>
+        </Card>
+
+        {/* Voice Test Phrases */}
+        <Card>
+          <Text style={styles.heading}>Voice smoke test phrases</Text>
+          <Text style={styles.caption}>Tap a phrase to send {"{ text }"} to POST /voice/command and view timings.</Text>
+          <View style={styles.phrasesWrap}>
+            {SMOKE_VOICE_PHRASES.map((phrase) => (
+              <Pressable
+                key={phrase}
+                onPress={() => void runVoicePhrase(phrase)}
+                disabled={voiceBusy !== null}
+                style={[styles.phraseChip, voiceBusy === phrase && styles.phraseChipBusy]}
+              >
+                <Text style={styles.phraseChipText}>
+                  {voiceBusy === phrase ? `⏳ ${phrase}` : phrase}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {voiceOutput && (
+            <View style={styles.voiceOutBox}>
+              {"error" in voiceOutput ? (
+                <Text style={styles.write}>{voiceOutput.error}</Text>
+              ) : (
+                <>
+                  <Text style={styles.timingLine}>
+                    {`total: ${voiceOutput.timings.totalMs}ms · stt: ${voiceOutput.timings.sttMs}ms · llm: ${voiceOutput.timings.llmMs}ms · action: ${voiceOutput.timings.actionMs}ms · tts: ${voiceOutput.timings.ttsMs}ms`}
+                  </Text>
+                  <Text style={styles.caption}>
+                    {`${voiceOutput.intent.intent} (${voiceOutput.intentSource}) → ${voiceOutput.replyText}`}
+                  </Text>
+                  <Text selectable style={styles.json}>
+                    {JSON.stringify(voiceOutput, null, 2)}
+                  </Text>
+                </>
+              )}
+            </View>
+          )}
+        </Card>
+
+        <Text style={styles.heading}>API endpoints</Text>
+        <Text style={styles.caption}>Tap an endpoint to load a sample. Replace PASTE_ID with an ID from Khata, Proposals or Restock, then run it.</Text>
+        <TextInput multiline value={input} onChangeText={setInput} style={styles.input} placeholder='{"amount": 50}' accessibilityLabel="Endpoint JSON input" autoCapitalize="none" />
+        {selected && <SecondaryButton title={running ? "Running…" : `Run ${selected}`} disabled={running} onPress={() => void run(selected)} />}
+        {diagnosticEndpoints.map((endpoint) => (
+          <Pressable key={endpoint.id} onPress={() => { setSelected(endpoint.id); setInput(exampleInput(endpoint)); setResult(""); }} disabled={running} style={styles.endpoint} accessibilityRole="button">
+            <Text style={styles.method}>{endpoint.method}</Text>
+            <Text style={styles.endpointTitle}>{endpoint.label}</Text>
+            {endpoint.mutates && <Text style={styles.write}>WRITE</Text>}
+          </Pressable>
+        ))}
+        {selected && <Card><Text style={styles.heading}>{selected}</Text><Text selectable style={styles.json}>{result || "Tap Run after reviewing the sample input."}</Text></Card>}
+      </ScrollView>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.white },
   content: { padding: SPACING.md, paddingBottom: 36, gap: SPACING.md },
   label: { fontFamily: FONTS.semibold, color: COLORS.inkSecondary, fontSize: 12, letterSpacing: 0.7 },
-  value: { fontFamily: FONTS.medium, color: COLORS.inkPrimary, fontSize: 16, marginTop: 4 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingVertical: 10 },
+  rowBorder: { borderTopWidth: 1, borderTopColor: COLORS.borderDefault },
+  switchTitle: { fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.inkPrimary },
+  urlBlock: { paddingTop: 12, gap: 8 },
+  urlInput: { minHeight: 46, borderWidth: 1, borderColor: COLORS.borderStrong, borderRadius: 10, paddingHorizontal: 12, fontFamily: FONTS.mono, fontSize: 14, color: COLORS.inkPrimary, backgroundColor: COLORS.canvasAlt },
+  urlBtnRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  urlSaved: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.successInk },
   row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACING.sm, marginTop: SPACING.sm },
-  caption: { fontFamily: FONTS.regular, color: COLORS.inkSecondary, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  caption: { fontFamily: FONTS.regular, color: COLORS.inkSecondary, fontSize: 13, lineHeight: 19, marginTop: 2 },
   heading: { fontFamily: FONTS.bold, color: COLORS.inkPrimary, fontSize: 18, flex: 1 },
   smallButton: { width: 120 },
   phrasesWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },

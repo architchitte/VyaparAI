@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  FlatList,
   Linking,
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -21,14 +21,158 @@ import {
   EditorialCard,
   ErrorBanner,
   TabHeader,
-  UndoSnackbar,
 } from "@/components/EditorialUI";
+import {
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  Snackbar,
+} from "@/components/FoundationUI";
 import { CheckCircleIcon, KiteIllustrationSvg, SearchIcon, StoreIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
+import { hapticLight, hapticSuccess } from "@/utils/haptics";
+
+const StockSupplierSection = memo(function StockSupplierSection({
+  supplier,
+  items,
+  qtys,
+  itemsCountLabel,
+  dailyRateFn,
+  stockQtyFn,
+  decreaseLabelFn,
+  increaseLabelFn,
+  onAdjustQty,
+}: {
+  supplier: string;
+  items: StockItem[];
+  qtys: Record<string, number>;
+  itemsCountLabel: string;
+  dailyRateFn: (avg: number, unit: string, mult: number | undefined, cover: number | null) => string;
+  stockQtyFn: (qty: number, unit: string) => string;
+  decreaseLabelFn: (name: string) => string;
+  increaseLabelFn: (name: string) => string;
+  onAdjustQty: (itemId: string, delta: number) => void;
+}) {
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={styles.supplierHeader}>
+        <View style={styles.supplierTitleRow}>
+          <StoreIcon size={18} color={COLORS.inkSecondary} />
+          <Text style={styles.supplierName}>{supplier}</Text>
+        </View>
+        <Text style={styles.uppercaseLabel}>{itemsCountLabel}</Text>
+      </View>
+
+      <View style={{ gap: 10 }}>
+        {items.map((item) => {
+          const qty = qtys[item.itemId] ?? 0;
+          const price = item.costPrice ?? 0;
+          const lineTotal = qty * price;
+          const mult = FESTIVAL_BOOSTS[item.category];
+          return (
+            <EditorialCard key={item.itemId} style={{ gap: 12 }}>
+              <View style={styles.itemTopRow}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.itemName}>{item.name}</Text>
+                  <Text style={styles.itemFormula}>
+                    {dailyRateFn(item.avgDailySales, item.unit, mult, item.daysOfCover)}
+                  </Text>
+                </View>
+                <Text style={styles.stockMono}>{stockQtyFn(item.currentQty, item.unit)}</Text>
+              </View>
+
+              <View style={styles.itemBottomRow}>
+                <View>
+                  <Text style={styles.qtyBold}>
+                    {qty} {item.unit}
+                  </Text>
+                  <Text style={styles.costSub}>
+                    {formatINR(price)}/{item.unit} · {formatINR(lineTotal)}
+                  </Text>
+                </View>
+
+                <View style={styles.stepperBtns}>
+                  <Pressable
+                    onPress={() => onAdjustQty(item.itemId, -1)}
+                    accessibilityLabel={decreaseLabelFn(item.name)}
+                    style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
+                  >
+                    <Text style={styles.stepSymbol}>−</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => onAdjustQty(item.itemId, 1)}
+                    accessibilityLabel={increaseLabelFn(item.name)}
+                    style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
+                  >
+                    <Text style={styles.stepSymbol}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </EditorialCard>
+          );
+        })}
+      </View>
+    </View>
+  );
+});
+
+const AllStockRow = memo(function AllStockRow({
+  item,
+  isFirst,
+  isLast,
+  deadStockLabel,
+  subText,
+}: {
+  item: StockItem;
+  isFirst: boolean;
+  isLast: boolean;
+  deadStockLabel: string;
+  subText: string;
+}) {
+  return (
+    <View
+      style={[
+        styles.allRow,
+        CARD_SHADOW,
+        {
+          borderLeftWidth: 1,
+          borderRightWidth: 1,
+          borderColor: COLORS.borderDefault,
+          backgroundColor: COLORS.white,
+        },
+        isFirst && {
+          borderTopWidth: 1,
+          borderTopLeftRadius: RADII.lg,
+          borderTopRightRadius: RADII.lg,
+        },
+        isLast && {
+          borderBottomWidth: 1,
+          borderBottomLeftRadius: RADII.lg,
+          borderBottomRightRadius: RADII.lg,
+        },
+        !isFirst && styles.subtleDivider,
+      ]}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <Text style={styles.itemName}>{item.name}</Text>
+          {item.deadStock && <EditorialBadge label={deadStockLabel} tone="warning" />}
+        </View>
+        <Text style={styles.itemFormula}>{subText}</Text>
+      </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <Text style={styles.qtyBold}>
+          {item.currentQty} {item.unit}
+        </Text>
+        <Text style={styles.stockMono}>{formatINR(item.stockValue)}</Text>
+      </View>
+    </View>
+  );
+});
 
 const FESTIVAL_BOOSTS: Record<string, number> = {
   til: 3,
@@ -161,12 +305,13 @@ export default function StockScreen() {
     [stockData],
   );
 
-  const adjustQty = (itemId: string, delta: number) => {
+  const adjustQty = useCallback((itemId: string, delta: number) => {
+    hapticLight();
     setQtys((prev) => ({
       ...prev,
       [itemId]: Math.max(0, (prev[itemId] ?? 0) + delta),
     }));
-  };
+  }, []);
 
   const handleOfferDeadStock = async (item: StockItem) => {
     setCreatingOfferFor(item.itemId);
@@ -200,6 +345,7 @@ export default function StockScreen() {
         await api.approveProposal(pendingRestock.id, {
           items: activeLines.map((x) => ({ itemId: x.item.itemId, qty: x.qty })),
         });
+        hapticSuccess();
         setSnackbar(t.stock.approvedSnackbar);
         bumpDataVersion();
         await load();
@@ -261,225 +407,202 @@ export default function StockScreen() {
         }
       />
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void load();
-            }}
-            tintColor={COLORS.inkPrimary}
-          />
-        }
-        showsVerticalScrollIndicator={false}
-      >
-        {error && (
-          <ErrorBanner
-            message={error}
+      {loading && !stockData ? (
+        <View style={styles.content}>
+          <Skeleton height={110} />
+          <Skeleton height={160} />
+          <Skeleton height={160} />
+        </View>
+      ) : error && !stockData ? (
+        <View style={styles.content}>
+          <ErrorState
+            title={t.stock.loadError}
+            detail={error}
             onRetry={() => {
-              setRefreshing(true);
+              setLoading(true);
               void load();
             }}
           />
-        )}
+        </View>
+      ) : tabMode === "restock" ? (
+        <FlatList
+          data={groupedBySupplier}
+          keyExtractor={([supplier]) => supplier}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void load();
+              }}
+              tintColor={COLORS.inkPrimary}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: SPACING.md }}>
+              {error && (
+                <ErrorBanner
+                  message={error}
+                  onRetry={() => {
+                    setRefreshing(true);
+                    void load();
+                  }}
+                />
+              )}
 
-        {snackbar && <UndoSnackbar message={snackbar} />}
-
-        {tabMode === "restock" ? (
-          <>
-            {/* Makar Sankranti Festival Banner */}
-            <EditorialCard borderColor={COLORS.warningBorder} style={styles.festivalBanner}>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text
-                  style={[
-                    styles.festivalTitle,
-                    { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                  ]}
-                >
-                  {t.stock.festivalTitle}
-                </Text>
-                <Text style={styles.festivalSerif}>{t.stock.festivalSubtitle}</Text>
-                <Text style={styles.festivalSub}>
-                  {t.stock.festivalReadyCount(restockItems.length)}
-                </Text>
-              </View>
-              <KiteIllustrationSvg size={64} />
-            </EditorialCard>
-
-            {/* Supplier Groups */}
-            {groupedBySupplier.map(([supplier, items]) => (
-              <View key={supplier} style={{ gap: 8 }}>
-                <View style={styles.supplierHeader}>
-                  <View style={styles.supplierTitleRow}>
-                    <StoreIcon size={18} color={COLORS.inkSecondary} />
-                    <Text style={styles.supplierName}>{supplier}</Text>
-                  </View>
-                  <Text style={styles.uppercaseLabel}>{t.stock.itemsCount(items.length)}</Text>
-                </View>
-
-                <View style={{ gap: 10 }}>
-                  {items.map((item) => {
-                    const qty = qtys[item.itemId] ?? 0;
-                    const price = item.costPrice ?? 0;
-                    const lineTotal = qty * price;
-                    const mult = FESTIVAL_BOOSTS[item.category];
-                    return (
-                      <EditorialCard key={item.itemId} style={{ gap: 12 }}>
-                        <View style={styles.itemTopRow}>
-                          <View style={{ flex: 1, gap: 3 }}>
-                            <Text style={styles.itemName}>{item.name}</Text>
-                            <Text style={styles.itemFormula}>
-                              {t.stock.dailyRate(item.avgDailySales, item.unit, mult, item.daysOfCover)}
-                            </Text>
-                          </View>
-                          <Text style={styles.stockMono}>
-                            {t.stock.stockQty(item.currentQty, item.unit)}
-                          </Text>
-                        </View>
-
-                        <View style={styles.itemBottomRow}>
-                          <View>
-                            <Text style={styles.qtyBold}>
-                              {qty} {item.unit}
-                            </Text>
-                            <Text style={styles.costSub}>
-                              {formatINR(price)}/{item.unit} · {formatINR(lineTotal)}
-                            </Text>
-                          </View>
-
-                          <View style={styles.stepperBtns}>
-                            <Pressable
-                              onPress={() => adjustQty(item.itemId, -1)}
-                              accessibilityLabel={t.stock.decreaseQty(item.name)}
-                              style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
-                            >
-                              <Text style={styles.stepSymbol}>−</Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => adjustQty(item.itemId, 1)}
-                              accessibilityLabel={t.stock.increaseQty(item.name)}
-                              style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
-                            >
-                              <Text style={styles.stepSymbol}>+</Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                      </EditorialCard>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
-
-            {/* Dead Stock Section: Mat Mangwao */}
-            {deadItems.length > 0 && (
-              <View style={{ gap: 8 }}>
-                <View>
+              <EditorialCard borderColor={COLORS.warningBorder} style={styles.festivalBanner}>
+                <View style={{ flex: 1, gap: 4 }}>
                   <Text
                     style={[
-                      styles.deadTitle,
-                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      styles.festivalTitle,
+                      { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
                     ]}
                   >
-                    {t.stock.deadStockTitle}
+                    {t.stock.festivalTitle}
                   </Text>
-                  <Text style={styles.uppercaseLabel}>
-                    {t.stock.deadStockStuck(formatINR(stockData?.deadStockValue ?? 0))}
+                  <Text style={styles.festivalSerif}>{t.stock.festivalSubtitle}</Text>
+                  <Text style={styles.festivalSub}>
+                    {t.stock.festivalReadyCount(restockItems.length)}
                   </Text>
                 </View>
-
-                <View style={[styles.deadList, CARD_SHADOW]}>
-                  {deadItems.map((item, idx) => (
-                    <View key={item.itemId} style={[styles.deadRow, idx > 0 && styles.deadDivider]}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.deadName}>{item.name}</Text>
-                        <Text style={styles.deadSub}>
-                          {t.stock.noSale30d(item.currentQty, item.unit, formatINR(item.stockValue))}
-                        </Text>
-                      </View>
-                      <EditorialButton
-                        title={t.stock.makeOffer}
-                        variant="secondary"
-                        loading={creatingOfferFor === item.itemId}
-                        onPress={() => void handleOfferDeadStock(item)}
-                        style={{ paddingHorizontal: 12 }}
-                      />
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            {/* Order Summary Footer */}
-            <EditorialCard style={{ gap: 10 }}>
-              <View style={styles.cashCheckBar}>
-                <Text style={styles.cashCheckText}>
-                  {t.stock.orderSummaryBar(formatINR(totalOrderCost), formatINR(totalInventoryValue))}
-                </Text>
-                <CheckCircleIcon size={18} color={COLORS.successInk} />
-              </View>
-
-              <EditorialButton
-                title={pendingRestock ? t.stock.approveAndSend : t.stock.reviewAndSend}
-                loading={submitting}
-                onPress={() => void handleApproveOrPreview()}
-                style={{ width: "100%" }}
-              />
-            </EditorialCard>
-          </>
-        ) : (
-          /* ALL STOCK INVENTORY TAB */
-          <View style={{ gap: 12 }}>
-            <View style={styles.searchWrap}>
-              <View style={styles.searchIcon}>
-                <SearchIcon size={18} color={COLORS.inkMuted} />
-              </View>
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder={t.stock.searchPlaceholder}
-                placeholderTextColor={COLORS.inkMuted}
-                style={styles.searchInput}
-              />
+                <KiteIllustrationSvg size={64} />
+              </EditorialCard>
             </View>
+          }
+          ListEmptyComponent={<EmptyState title={t.stock.noItemsFound} />}
+          renderItem={({ item: [supplier, items] }) => (
+            <StockSupplierSection
+              supplier={supplier}
+              items={items}
+              qtys={qtys}
+              itemsCountLabel={t.stock.itemsCount(items.length)}
+              dailyRateFn={t.stock.dailyRate}
+              stockQtyFn={t.stock.stockQty}
+              decreaseLabelFn={t.stock.decreaseQty}
+              increaseLabelFn={t.stock.increaseQty}
+              onAdjustQty={adjustQty}
+            />
+          )}
+          ListFooterComponent={
+            <View style={{ gap: SPACING.md }}>
+              {deadItems.length > 0 && (
+                <View style={{ gap: 8 }}>
+                  <View>
+                    <Text
+                      style={[
+                        styles.deadTitle,
+                        { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      ]}
+                    >
+                      {t.stock.deadStockTitle}
+                    </Text>
+                    <Text style={styles.uppercaseLabel}>
+                      {t.stock.deadStockStuck(formatINR(stockData?.deadStockValue ?? 0))}
+                    </Text>
+                  </View>
 
-            <View style={[styles.allStockCard, CARD_SHADOW]}>
-              {filteredAllStock.map((item, idx) => (
-                <View key={item.itemId} style={[styles.allRow, idx > 0 && styles.subtleDivider]}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <Text style={styles.itemName}>{item.name}</Text>
-                      {item.deadStock && <EditorialBadge label={t.stock.deadStockBadge} tone="warning" />}
-                    </View>
-                    <Text style={styles.itemFormula}>
-                      {t.stock.allStockSub(
-                        item.supplier?.name ?? t.stock.defaultSupplier,
-                        item.avgDailySales,
-                        item.daysOfCover,
-                      )}
-                    </Text>
+                  <View style={[styles.deadList, CARD_SHADOW]}>
+                    {deadItems.map((item, idx) => (
+                      <View key={item.itemId} style={[styles.deadRow, idx > 0 && styles.deadDivider]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.deadName}>{item.name}</Text>
+                          <Text style={styles.deadSub}>
+                            {t.stock.noSale30d(item.currentQty, item.unit, formatINR(item.stockValue))}
+                          </Text>
+                        </View>
+                        <EditorialButton
+                          title={t.stock.makeOffer}
+                          variant="secondary"
+                          loading={creatingOfferFor === item.itemId}
+                          onPress={() => void handleOfferDeadStock(item)}
+                          style={{ paddingHorizontal: 12 }}
+                        />
+                      </View>
+                    ))}
                   </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={styles.qtyBold}>
-                      {item.currentQty} {item.unit}
-                    </Text>
-                    <Text style={styles.stockMono}>{formatINR(item.stockValue)}</Text>
-                  </View>
-                </View>
-              ))}
-              {filteredAllStock.length === 0 && (
-                <View style={{ padding: 16 }}>
-                  <Text style={styles.itemFormula}>
-                    {loading ? t.stock.loading : t.stock.noItemsFound}
-                  </Text>
                 </View>
               )}
+
+              <EditorialCard style={{ gap: 10 }}>
+                <View style={styles.cashCheckBar}>
+                  <Text style={styles.cashCheckText}>
+                    {t.stock.orderSummaryBar(formatINR(totalOrderCost), formatINR(totalInventoryValue))}
+                  </Text>
+                  <CheckCircleIcon size={18} color={COLORS.successInk} />
+                </View>
+
+                <EditorialButton
+                  title={pendingRestock ? t.stock.approveAndSend : t.stock.reviewAndSend}
+                  loading={submitting}
+                  onPress={() => void handleApproveOrPreview()}
+                  style={{ width: "100%" }}
+                />
+              </EditorialCard>
             </View>
-          </View>
-        )}
-      </ScrollView>
+          }
+        />
+      ) : (
+        <FlatList
+          data={filteredAllStock}
+          keyExtractor={(item) => item.itemId}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void load();
+              }}
+              tintColor={COLORS.inkPrimary}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: 12 }}>
+              {error && (
+                <ErrorBanner
+                  message={error}
+                  onRetry={() => {
+                    setRefreshing(true);
+                    void load();
+                  }}
+                />
+              )}
+              <View style={styles.searchWrap}>
+                <View style={styles.searchIcon}>
+                  <SearchIcon size={18} color={COLORS.inkMuted} />
+                </View>
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder={t.stock.searchPlaceholder}
+                  placeholderTextColor={COLORS.inkMuted}
+                  style={styles.searchInput}
+                />
+              </View>
+            </View>
+          }
+          ListEmptyComponent={<EmptyState title={t.stock.noItemsFound} />}
+          renderItem={({ item, index }) => (
+            <AllStockRow
+              item={item}
+              isFirst={index === 0}
+              isLast={index === filteredAllStock.length - 1}
+              deadStockLabel={t.stock.deadStockBadge}
+              subText={t.stock.allStockSub(
+                item.supplier?.name ?? t.stock.defaultSupplier,
+                item.avgDailySales,
+                item.daysOfCover,
+              )}
+            />
+          )}
+        />
+      )}
+
+      {snackbar && <Snackbar message={snackbar} />}
 
       {/* Supplier Order Preview Sheet */}
       <Modal
@@ -519,6 +642,7 @@ export default function StockScreen() {
                 const canOpen = await Linking.canOpenURL(waUrl).catch(() => false);
                 if (canOpen) await Linking.openURL(waUrl);
                 else await Share.share({ message: msg });
+                hapticSuccess();
                 setOrderPreviewOpen(false);
                 setSnackbar(t.stock.orderPreparedSnackbar);
               }}

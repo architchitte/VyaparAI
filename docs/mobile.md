@@ -54,3 +54,31 @@ Sub-screens follow merchant-control safeguards: `/regulars` submits draft win-ba
 Long-press the Home greeting/title to open `/dev`. It shows the configured API URL, mock/demo state, Socket.IO status, `/health`, and a list of endpoint calls. Enter input as JSON with `params`, `query`, or `body`, for example `{"query":{"amount":50,"minutes":10}}`. Tap **Check** for `/health`, then tap a single endpoint to see its response JSON and demo provenance. Write actions are marked and require an additional confirmation when using the live API. They may create ledger entries, proposals, payment links, or queue messages, so use test data.
 
 The five tab routes and `/voice`, `/payment-check`, `/customer/[id]`, `/regulars`, `/restock`, `/briefing`, `/loan`, and `/dev` can be checked in Expo Go. A successful local Expo web render or export checks packaging but does not establish that the app opened on a particular phone; verify that on the device by scanning the QR code.
+
+Inside `/dev` (long-press the Home title), you can toggle **Use demo data** (`AsyncStorage` persisted offline fixture backup), toggle **Soundbox voice**, and update the **API Base URL** at runtime without rebuilding.
+
+## Demo flow
+
+Walk through this end-to-end sequence on the phone before judging:
+
+a. **Home** shows `₹8,450` today's sales and **Live payments** (screen stays awake via `expo-keep-awake`).  
+b. **Live payment arrives** via Socket.IO `payment:new` (green highlight animation + Soundbox voice speaks `"₹... रुपये आए"`).  
+c. **Speak → Khata**: tap the center mic and say `"Suresh ka 200 udhaar likh do"` → confirm customer & amount → save (haptic feedback + undo snackbar above mic).  
+d. **Speak → Payment check**: say `"500 aaya kya"` → opens `/payment-check` showing `"नहीं आया / Not received"`, `"सामान मत देना"`, and fake-screenshot warning.  
+e. **Suggestions**: open Suggestions tab → approve Sunita's udhaar reminder → card switches to **Sent ✓** (with 10-min undo).  
+f. **Regulars**: open Regulars Radar → select Mehta ji (`new`) → tap send offer → switches to Suggestions → approve win-back offer.  
+g. **Restock**: open Restock → adjust तिल / `til` quantity with `packSize` stepper → check cash bar → approve WhatsApp order (`"ऑर्डर भेजा ✓"`).  
+h. **Evening Briefing**: open `/briefing` → tap play to listen to today's Hindi summary audio (`expo-audio` / `expo-speech` fallback).  
+i. **Loan Score**: open `/loan` → check score gauge, factors, 12-month bars, indicative disclaimer, and tap loan offers preview.
+
+## Android preview APK (EAS backup)
+
+If Expo Go is unavailable during judging, build a standalone Android APK using the `preview` profile in `apps/mobile/eas.json`:
+
+```powershell
+cd apps/mobile
+npx eas-cli login
+npx eas-cli build -p android --profile preview
+```
+
+Install the generated `.apk` directly on the Android demo phone. Use `/dev` inside the installed APK to switch the **API Base URL** or enable **Use demo data** if Wi-Fi/tunnel drops.

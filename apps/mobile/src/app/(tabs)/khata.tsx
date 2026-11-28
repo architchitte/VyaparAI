@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -36,6 +36,8 @@ import {
   Amount,
   Avatar,
   Chip,
+  EmptyState,
+  ErrorState,
   PrimaryButton,
   SecondaryButton,
   Skeleton,
@@ -46,6 +48,86 @@ import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, isTodayIST } from "@/utils/format";
+import { hapticSuccess } from "@/utils/haptics";
+
+const KhataCustomerRow = memo(function KhataCustomerRow({
+  customer,
+  isFirst,
+  isLast,
+  remindedToday,
+  isBusy,
+  oldBadgeLabel,
+  daysSinceLabel,
+  remindedTodayLabel,
+  waAccessibilityLabel,
+  onOpenCustomer,
+  onRemind,
+}: {
+  customer: KhataCustomerDue;
+  isFirst: boolean;
+  isLast: boolean;
+  remindedToday: boolean;
+  isBusy: boolean;
+  oldBadgeLabel: string;
+  daysSinceLabel: string;
+  remindedTodayLabel: string;
+  waAccessibilityLabel: string;
+  onOpenCustomer: (id: string) => void;
+  onRemind: (c: KhataCustomerDue) => void;
+}) {
+  return (
+    <View
+      style={[
+        styles.customerRow,
+        CARD_SHADOW,
+        styles.rowBorderSides,
+        isFirst && styles.rowFirst,
+        isLast && styles.rowLast,
+        !isFirst && styles.rowDivider,
+      ]}
+    >
+      <Pressable
+        onPress={() => onOpenCustomer(customer.customerId)}
+        style={({ pressed }) => [styles.customerRowLeft, pressed && styles.pressedSurface]}
+      >
+        <Avatar name={customer.name} size={42} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={styles.nameBadgeRow}>
+            <Text style={styles.customerName} numberOfLines={1}>
+              {customer.name}
+            </Text>
+            {customer.isOld && <Chip label={oldBadgeLabel} tone="saffron" />}
+          </View>
+          <Text style={styles.daysText}>{daysSinceLabel}</Text>
+          {remindedToday && <Text style={styles.remindedTodayText}>{remindedTodayLabel}</Text>}
+        </View>
+      </Pressable>
+
+      <View style={styles.customerRowRight}>
+        <Amount value={customer.balance} variant="out" size={18} />
+        <Pressable
+          onPress={() => onRemind(customer)}
+          disabled={remindedToday || isBusy}
+          accessibilityLabel={waAccessibilityLabel}
+          style={({ pressed }) => [
+            styles.waBtn,
+            remindedToday && styles.waBtnDisabled,
+            pressed && !remindedToday && styles.pressedSurface,
+          ]}
+        >
+          {isBusy ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : (
+            <ChatBubbleIcon
+              size={18}
+              color={remindedToday ? COLORS.inkMuted : COLORS.primary}
+            />
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+});
 
 type KhataSnackbar =
   | { kind: "entry"; id: string; message: string }
@@ -145,6 +227,7 @@ export default function KhataScreen() {
     setRemindingCustomerId(customer.customerId);
     try {
       const res = await remindCustomerMutation.mutateAsync(customer.customerId);
+      hapticSuccess();
       setRemindedTodayIds((prev) => new Set(prev).add(customer.customerId));
       setSnackbar({
         kind: "proposal",
@@ -164,6 +247,7 @@ export default function KhataScreen() {
     setError(null);
     try {
       const res = await remindAllMutation.mutateAsync();
+      hapticSuccess();
       setSnackbar({
         kind: "info",
         message: t.khata.remindAllSuccess(res.count),
@@ -247,6 +331,7 @@ export default function KhataScreen() {
         source: "manual",
       });
 
+      hapticSuccess();
       setAddOpen(false);
       resetAddForm();
       setSnackbar({
@@ -284,8 +369,12 @@ export default function KhataScreen() {
       {/* Header: tab-title only (no greeting, no bell, no language toggle) */}
       <TabHeader title={t.khata.title} />
 
-      <ScrollView
+      <FlatList
+        data={loading && !overview ? [] : (overview?.customers ?? [])}
+        keyExtractor={(item) => item.customerId}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -293,154 +382,117 @@ export default function KhataScreen() {
             tintColor={COLORS.primary}
           />
         }
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {error && <ErrorBanner message={error} onRetry={() => void load(true)} />}
+        ListHeaderComponent={
+          <View style={{ gap: SPACING.md }}>
+            {error && overview && <ErrorBanner message={error} onRetry={() => void load(true)} />}
 
-        {loading && !overview ? (
-          <View style={{ gap: SPACING.sm }}>
-            <Skeleton height={130} />
-            <Skeleton height={52} />
-            <Skeleton height={240} />
-          </View>
-        ) : (
-          <>
-            {/* Summary Card: Total due (large red) + Recovered this month (green) */}
-            <EditorialCard>
-              <View style={{ gap: 2 }}>
-                <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
-                  {t.khata.totalDueTitle}
-                </Text>
-                <Text style={styles.uppercaseLabel}>{t.khata.totalDueSubtitle}</Text>
+            {loading && !overview ? (
+              <View style={{ gap: SPACING.sm }}>
+                <Skeleton height={130} />
+                <Skeleton height={52} />
+                <Skeleton height={240} />
               </View>
+            ) : error && !overview ? (
+              <ErrorState title={t.khata.loadError} detail={error} onRetry={() => void load(true)} />
+            ) : (
+              <>
+                <EditorialCard>
+                  <View style={{ gap: 2 }}>
+                    <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                      {t.khata.totalDueTitle}
+                    </Text>
+                    <Text style={styles.uppercaseLabel}>{t.khata.totalDueSubtitle}</Text>
+                  </View>
 
-              <View style={styles.totalDueWrap}>
-                <Amount value={overview?.totalDue ?? 0} variant="out" size={34} />
-              </View>
+                  <View style={styles.totalDueWrap}>
+                    <Amount value={overview?.totalDue ?? 0} variant="out" size={34} />
+                  </View>
 
-              <View style={styles.recoveredRow}>
-                <Text style={styles.recoveredLabel}>{t.khata.recoveredThisMonth}</Text>
-                <Amount value={overview?.recoveredThisMonth ?? 0} variant="in" size={20} />
-              </View>
-            </EditorialCard>
+                  <View style={styles.recoveredRow}>
+                    <Text style={styles.recoveredLabel}>{t.khata.recoveredThisMonth}</Text>
+                    <Amount value={overview?.recoveredThisMonth ?? 0} variant="in" size={20} />
+                  </View>
+                </EditorialCard>
 
-            {/* Row of actions under the summary: Add entry + Remind all overdue */}
-            <View style={styles.actionsRow}>
-              <PrimaryButton
-                title={t.khata.addEntry}
-                onPress={() => {
-                  resetAddForm();
-                  setAddOpen(true);
-                }}
-                style={{ flex: 1, width: "auto" }}
-              />
-              <SecondaryButton
-                title={t.khata.remindAllOverdue}
-                loading={remindAllMutation.isPending}
-                onPress={handleRemindAllPress}
-                style={{ flex: 1.15, width: "auto" }}
-              />
-            </View>
-
-            {/* Search Input */}
-            <View style={styles.searchWrap}>
-              <View style={styles.searchIcon}>
-                <SearchIcon size={18} color={COLORS.inkMuted} />
-              </View>
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder={t.khata.searchPlaceholder}
-                placeholderTextColor={COLORS.inkMuted}
-                style={styles.searchInput}
-              />
-            </View>
-
-            {/* Segmented Control */}
-            <View style={styles.segmentWrap}>
-              <Pressable
-                onPress={() => setSort("oldest")}
-                style={[styles.segmentBtn, sort === "oldest" && styles.segmentBtnActive]}
-              >
-                <Text style={[styles.segmentText, sort === "oldest" && styles.segmentTextActive]}>
-                  {t.khata.sortOldest}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSort("highest")}
-                style={[styles.segmentBtn, sort === "highest" && styles.segmentBtnActive]}
-              >
-                <Text style={[styles.segmentText, sort === "highest" && styles.segmentTextActive]}>
-                  {t.khata.sortHighest}
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Customer Due List */}
-            <View style={[styles.listCard, CARD_SHADOW]}>
-              {overview?.customers && overview.customers.length > 0 ? (
-                overview.customers.map((c, idx) => {
-                  const remindedToday =
-                    remindedTodayIds.has(c.customerId) || isTodayIST(c.lastReminderAt);
-                  const isBusy = remindingCustomerId === c.customerId;
-                  return (
-                    <View key={c.customerId} style={[styles.customerRow, idx > 0 && styles.rowDivider]}>
-                      <Pressable
-                        onPress={() => router.push({ pathname: "/customer/[id]", params: { id: c.customerId } })}
-                        style={({ pressed }) => [styles.customerRowLeft, pressed && styles.pressedSurface]}
-                      >
-                        <Avatar name={c.name} size={42} />
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <View style={styles.nameBadgeRow}>
-                            <Text style={styles.customerName} numberOfLines={1}>
-                              {c.name}
-                            </Text>
-                            {c.isOld && <Chip label={t.khata.oldBadge} tone="saffron" />}
-                          </View>
-                          <Text style={styles.daysText}>{t.khata.daysSince(c.daysOverdue)}</Text>
-                          {remindedToday && (
-                            <Text style={styles.remindedTodayText}>{t.khata.remindedToday}</Text>
-                          )}
-                        </View>
-                      </Pressable>
-
-                      <View style={styles.customerRowRight}>
-                        <Amount value={c.balance} variant="out" size={18} />
-                        <Pressable
-                          onPress={() => void handleRemindOne(c)}
-                          disabled={remindedToday || isBusy}
-                          accessibilityLabel={t.khata.sendWaReminder(c.name)}
-                          style={({ pressed }) => [
-                            styles.waBtn,
-                            remindedToday && styles.waBtnDisabled,
-                            pressed && !remindedToday && styles.pressedSurface,
-                          ]}
-                        >
-                          {isBusy ? (
-                            <ActivityIndicator size="small" color={COLORS.primary} />
-                          ) : (
-                            <ChatBubbleIcon
-                              size={18}
-                              color={remindedToday ? COLORS.inkMuted : COLORS.primary}
-                            />
-                          )}
-                        </Pressable>
-                      </View>
-                    </View>
-                  );
-                })
-              ) : (
-                <View style={styles.emptyBox}>
-                  <Text style={styles.daysText}>
-                    {search ? t.khata.noMatchingCustomers : t.khata.allAccountsClear}
-                  </Text>
+                <View style={styles.actionsRow}>
+                  <PrimaryButton
+                    title={t.khata.addEntry}
+                    onPress={() => {
+                      resetAddForm();
+                      setAddOpen(true);
+                    }}
+                    style={{ flex: 1, width: "auto" }}
+                  />
+                  <SecondaryButton
+                    title={t.khata.remindAllOverdue}
+                    loading={remindAllMutation.isPending}
+                    onPress={handleRemindAllPress}
+                    style={{ flex: 1.15, width: "auto" }}
+                  />
                 </View>
-              )}
+
+                <View style={styles.searchWrap}>
+                  <View style={styles.searchIcon}>
+                    <SearchIcon size={18} color={COLORS.inkMuted} />
+                  </View>
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder={t.khata.searchPlaceholder}
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.searchInput}
+                  />
+                </View>
+
+                <View style={styles.segmentWrap}>
+                  <Pressable
+                    onPress={() => setSort("oldest")}
+                    style={[styles.segmentBtn, sort === "oldest" && styles.segmentBtnActive]}
+                  >
+                    <Text style={[styles.segmentText, sort === "oldest" && styles.segmentTextActive]}>
+                      {t.khata.sortOldest}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setSort("highest")}
+                    style={[styles.segmentBtn, sort === "highest" && styles.segmentBtnActive]}
+                  >
+                    <Text style={[styles.segmentText, sort === "highest" && styles.segmentTextActive]}>
+                      {t.khata.sortHighest}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+          </View>
+        }
+        ListEmptyComponent={
+          loading || (error && !overview) ? undefined : (
+            <View style={[styles.listCard, CARD_SHADOW]}>
+              <EmptyState title={search ? t.khata.noMatchingCustomers : t.khata.allAccountsClear} />
             </View>
-          </>
-        )}
-      </ScrollView>
+          )
+        }
+        renderItem={({ item, index }) => {
+          const totalCount = overview?.customers.length ?? 0;
+          const remindedToday = remindedTodayIds.has(item.customerId) || isTodayIST(item.lastReminderAt);
+          return (
+            <KhataCustomerRow
+              customer={item}
+              isFirst={index === 0}
+              isLast={index === totalCount - 1}
+              remindedToday={remindedToday}
+              isBusy={remindingCustomerId === item.customerId}
+              oldBadgeLabel={t.khata.oldBadge}
+              daysSinceLabel={t.khata.daysSince(item.daysOverdue)}
+              remindedTodayLabel={t.khata.remindedToday}
+              waAccessibilityLabel={t.khata.sendWaReminder(item.name)}
+              onOpenCustomer={(id) => router.push({ pathname: "/customer/[id]", params: { id } })}
+              onRemind={(cust) => void handleRemindOne(cust)}
+            />
+          );
+        }}
+      />
 
       {snackbar && (
         <Snackbar
@@ -854,5 +906,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+  rowBorderSides: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: COLORS.borderDefault,
+    backgroundColor: COLORS.white,
+  },
+  rowFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: RADII.lg,
+    borderTopRightRadius: RADII.lg,
+  },
+  rowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: RADII.lg,
+    borderBottomRightRadius: RADII.lg,
   },
 });

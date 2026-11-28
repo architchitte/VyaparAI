@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getApiBaseUrl, getMerchantId, isDemoEndpoint, setApiBaseUrlOverride } from "@/api/client";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  api,
+  getApiBaseUrl,
+  getForceDemoMode,
+  getMerchantId,
+  isDemoEndpoint,
+  setApiBaseUrlOverride,
+  setForceDemoOverride,
+} from "@/api/client";
 import { useLiveEvents } from "@/api/live";
 import { queryClient } from "@/api/queryClient";
 import { useHomeSummary } from "@/api/hooks";
@@ -7,6 +16,12 @@ import type { PaymentCheckResponse, PaymentEvent, VoiceCommandResponse } from "@
 import { useLanguage, type UiLanguage } from "@/i18n/LanguageContext";
 
 export type { UiLanguage } from "@/i18n/LanguageContext";
+
+const STORAGE_KEYS = {
+  apiBaseUrl: "vyaparai:api_base_url",
+  forceDemo: "vyaparai:force_demo",
+  soundboxEnabled: "vyaparai:soundbox_enabled",
+} as const;
 
 export type PaymentCheckHandoff = {
   transcript?: string;
@@ -39,6 +54,9 @@ type AppContextValue = {
   setSoundboxEnabled: (enabled: boolean) => void;
   toggleSoundbox: () => void;
 
+  forceDemo: boolean;
+  setForceDemo: (enabled: boolean) => void;
+
   paymentHandoff: PaymentCheckHandoff | null;
   setPaymentHandoff: (h: PaymentCheckHandoff | null) => void;
 
@@ -59,8 +77,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [paymentHandoff, setPaymentHandoff] = useState<PaymentCheckHandoff | null>(null);
   const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
-  const [soundboxEnabled, setSoundboxEnabled] = useState(true);
+  const [soundboxEnabled, setSoundboxEnabledState] = useState(true);
+  const [forceDemo, setForceDemoState] = useState(getForceDemoMode());
   const homeSummaryQuery = useHomeSummary();
+
+  // Hydrate persisted demo toggle, API base URL override, and Soundbox setting on startup.
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.multiGet([
+      STORAGE_KEYS.apiBaseUrl,
+      STORAGE_KEYS.forceDemo,
+      STORAGE_KEYS.soundboxEnabled,
+    ])
+      .then((pairs) => {
+        if (!active) return;
+        const map = Object.fromEntries(pairs);
+        let changed = false;
+
+        if (map[STORAGE_KEYS.apiBaseUrl]) {
+          setApiBaseUrlOverride(map[STORAGE_KEYS.apiBaseUrl]);
+          setApiUrl(getApiBaseUrl());
+          changed = true;
+        }
+        if (map[STORAGE_KEYS.forceDemo] === "true" || map[STORAGE_KEYS.forceDemo] === "false") {
+          const forced = map[STORAGE_KEYS.forceDemo] === "true";
+          setForceDemoOverride(forced);
+          setForceDemoState(forced);
+          changed = true;
+        }
+        if (map[STORAGE_KEYS.soundboxEnabled] === "false") {
+          setSoundboxEnabledState(false);
+        }
+        if (changed) {
+          queryClient.clear();
+          setDataVersion((v) => v + 1);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const {
     connected: realtimeConnected,
@@ -69,15 +126,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     latestPaymentAt,
   } = useLiveEvents({ merchantId, apiUrl });
 
+  const setSoundboxEnabled = useCallback((enabled: boolean) => {
+    setSoundboxEnabledState(enabled);
+    AsyncStorage.setItem(STORAGE_KEYS.soundboxEnabled, enabled ? "true" : "false").catch(() => {});
+  }, []);
+
   const toggleSoundbox = useCallback(() => {
-    setSoundboxEnabled((v) => !v);
+    setSoundboxEnabledState((prev) => {
+      const next = !prev;
+      AsyncStorage.setItem(STORAGE_KEYS.soundboxEnabled, next ? "true" : "false").catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const setForceDemo = useCallback((enabled: boolean) => {
+    setForceDemoOverride(enabled);
+    setForceDemoState(enabled);
+    AsyncStorage.setItem(STORAGE_KEYS.forceDemo, enabled ? "true" : "false").catch(() => {});
+    queryClient.clear();
+    setDataVersion((v) => v + 1);
   }, []);
 
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);
   }, []);
 
-  // Keep the legacy context fields in sync with React Query's live home cache.
+  // Keep merchantId & pendingSuggestions badge synchronized with Home summary & mutations.
   useEffect(() => {
     if (!homeSummaryQuery.data) return;
     const timer = setTimeout(() => {
@@ -88,21 +162,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [homeSummaryQuery.data]);
 
   const updateApiUrl = useCallback((url: string) => {
-    setApiBaseUrlOverride(url);
+    const cleaned = url.trim().replace(/\/+$/, "");
+    setApiBaseUrlOverride(cleaned || null);
+    if (cleaned) {
+      AsyncStorage.setItem(STORAGE_KEYS.apiBaseUrl, cleaned).catch(() => {});
+    } else {
+      AsyncStorage.removeItem(STORAGE_KEYS.apiBaseUrl).catch(() => {});
+    }
     queryClient.clear();
     setApiUrl(getApiBaseUrl());
     setDataVersion((v) => v + 1);
   }, []);
 
   useEffect(() => {
-    if (lastRealtimeEvent?.type === "proposal:updated") {
+    if (lastRealtimeEvent?.type === "proposal:updated" || dataVersion > 0) {
       api.homeSummary().then((summary) => setPendingSuggestions(summary.pendingSuggestions)).catch(() => {});
     }
-  }, [lastRealtimeEvent]);
+  }, [lastRealtimeEvent, dataVersion]);
 
   useEffect(() => {
     void queryClient.invalidateQueries();
-  }, [apiUrl]);
+  }, [apiUrl, forceDemo]);
 
   return (
     <AppContext.Provider
@@ -122,6 +202,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         soundboxEnabled,
         setSoundboxEnabled,
         toggleSoundbox,
+        forceDemo,
+        setForceDemo,
         paymentHandoff,
         setPaymentHandoff,
         lastVoiceResponse,

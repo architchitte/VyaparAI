@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { briefingAudioResponse, briefingResponse } from "../apps/api/src/contracts/briefing";
 import { envelope, type Schema } from "../apps/api/src/contracts/common";
+import { khataOverviewResponse } from "../apps/api/src/contracts/khata";
 import { loanScoreResponse } from "../apps/api/src/contracts/loanScore";
 import { regularsProposeResponse, regularsResponse } from "../apps/api/src/contracts/regulars";
 import { remindAllResponse, remindResponse } from "../apps/api/src/contracts/reminders";
@@ -184,15 +185,20 @@ async function main(): Promise<void> {
     check(`${transport} → joined merchant room`, room.startsWith("merchant:"), room);
   }
 
-  section("Upcoming endpoints (contracts; stubs until implemented)");
+  section("Regulars Radar + reminders (real; cleaned up afterwards)");
+  checkContract("GET /khata", await api("GET", "/khata"), 200, khataOverviewResponse);
   const regulars = await api("GET", "/regulars");
   checkContract("GET /regulars", regulars, 200, regularsResponse);
-  check("regulars: Mehta ji first, 5 missing", regulars.data?.customers?.[0]?.name === "Mehta ji" && regulars.data?.summary?.missing === 5,
-    `${regulars.data?.customers?.[0]?.name}, missing ${regulars.data?.summary?.missing}`);
+  const regularNames = (regulars.data?.customers ?? []).map((c: any) => c.name);
+  check("regulars: 5 missing incl. Mehta ji", regulars.data?.summary?.missing === 5 && regularNames.includes("Mehta ji"), regularNames.join(", "));
   const regularIds = (regulars.data?.customers ?? []).slice(0, 2).map((c: any) => c.customerId);
   const proposeRegulars = await api("POST", "/regulars/propose", { customerIds: regularIds });
   checkContract("POST /regulars/propose → 201", proposeRegulars, 201, regularsProposeResponse);
   check("one proposal per customer", proposeRegulars.data?.proposalIds?.length === regularIds.length);
+  const proposeAgain = await api("POST", "/regulars/propose", { customerIds: regularIds });
+  check("propose again → same proposals (no duplicates)",
+    JSON.stringify(proposeAgain.data?.proposalIds) === JSON.stringify(proposeRegulars.data?.proposalIds));
+  for (const pid of proposeRegulars.data?.proposalIds ?? []) await api("POST", `/proposals/${pid}/reject`, { reason: "smoke cleanup" });
   const badPropose = await api("POST", "/regulars/propose", { customerIds: [] });
   check("POST /regulars/propose with no ids → 400", badPropose.status === 400);
 
@@ -201,9 +207,14 @@ async function main(): Promise<void> {
   checkContract("POST /khata/:customerId/remind", remind, 200, remindResponse);
   check("reminder preview names Deepak Tiwari ₹2,100", /Deepak Tiwari/.test(remind.data?.messagePreview ?? "") && /2,100/.test(remind.data?.messagePreview ?? ""),
     remind.data?.messagePreview);
+  const remindUndo = await api("POST", `/proposals/${remind.data?.proposalId}/undo`);
+  check("undo reminder within grace → message cancelled", remindUndo.data?.undo?.details?.messageCancelled === true, remindUndo.data?.undo?.details?.notice);
   const remindAll = await api("POST", "/khata/remind-all");
   checkContract("POST /khata/remind-all", remindAll, 200, remindAllResponse);
   check("remind-all = 3 customers overdue > 15 days", remindAll.data?.count === 3, `count ${remindAll.data?.count}`);
+  for (const pid of remindAll.data?.proposalIds ?? []) await api("POST", `/proposals/${pid}/undo`);
+
+  section("Still stubs (contracts)");
 
   const restock = await api("GET", "/restock");
   checkContract("GET /restock", restock, 200, restockResponse);
@@ -221,7 +232,7 @@ async function main(): Promise<void> {
   checkContract("GET /loan-score", await api("GET", "/loan-score"), 200, loanScoreResponse);
 
   const pendingAfter = await api("GET", "/proposals?status=pending");
-  check("stubs created no pending proposals", (pendingAfter.data?.proposals ?? []).length === 0,
+  check("smoke left no pending proposals", (pendingAfter.data?.proposals ?? []).length === 0,
     `${pendingAfter.data?.proposals?.length ?? 0} pending`);
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

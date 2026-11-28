@@ -39,17 +39,31 @@ async function insertBatches<T extends Record<string, unknown>>(sql: Queryable, 
   console.log(`  ${table.padEnd(14)} ${rows.length}`);
 }
 
-/** Opted-in customers get DEMO_PHONES first (in scenario order), then fake +9190000000NN numbers. */
+/** Demo phones go to these customers first (1st DEMO_PHONES number → Sunita Devi, 2nd → Mehta ji). */
+const DEMO_PHONE_ORDER = ["Sunita Devi", "Mehta ji"];
+
+const phoneRank = (name: string) => {
+  const r = DEMO_PHONE_ORDER.indexOf(name);
+  return r === -1 ? DEMO_PHONE_ORDER.length : r;
+};
+
+/**
+ * Opted-in customers get DEMO_PHONES first (DEMO_PHONE_ORDER, then scenario order), then fake
+ * +9190000000NN numbers. DEMO_PHONES is also the WhatsApp allowlist (apps/api/src/lib/whatsapp.ts).
+ */
 function assignPhones(): Array<string | null> {
   const real = (env.DEMO_PHONES ?? "")
     .split(",")
     .map((p) => p.replace(/\D/g, ""))
     .filter((p) => p.length >= 10);
-  let next = 0;
-  return CUSTOMERS.map((c, i) => {
-    if (!c.optedIn) return null;
-    return real[next++] ?? `9190000000${String(i + 1).padStart(2, "0")}`;
-  });
+  const phones = CUSTOMERS.map((c, i) => (c.optedIn ? `9190000000${String(i + 1).padStart(2, "0")}` : null));
+  CUSTOMERS.map((c, i) => ({ c, i }))
+    .filter(({ c }) => c.optedIn)
+    .sort((a, b) => phoneRank(a.c.name) - phoneRank(b.c.name) || a.i - b.i)
+    .forEach(({ i }, n) => {
+      if (real[n]) phones[i] = real[n];
+    });
+  return phones;
 }
 
 function saveMerchantIdToEnv(id: string): void {

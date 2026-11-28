@@ -36,6 +36,14 @@ function describe(row: AuditDbRow): string {
       return d.type === "payment" ? `${name} से ${amount} जमा` : `${name} के खाते में ${amount} उधार`;
     case "khata_entry_undone": return `खाता एंट्री वापस ली: ${name} ${amount}`;
     case "customer_created": return `नया ग्राहक जोड़ा: ${name}`;
+    case "proposal_won_back": return `${name} वापस आए (ऑफ़र काम आया)`;
+    case "message_queued": return "WhatsApp मैसेज कतार में (कुछ सेकंड में जाएगा)";
+    case "message_sent": return d.mock ? "WhatsApp मैसेज भेजा (टेस्ट)" : "WhatsApp मैसेज भेजा";
+    case "message_failed": return `WhatsApp मैसेज नहीं गया: ${d.reason ?? ""}`;
+    case "message_cancelled": return "WhatsApp मैसेज रोका गया";
+    case "payment_link_created": return `Paytm लिंक बनाया ${amount}`;
+    case "payment_link_cancelled": return "Paytm लिंक रद्द किया";
+    case "payment_received": return `${name} से ${amount} मिले`;
     default: return row.action.replace(/_/g, " ");
   }
 }

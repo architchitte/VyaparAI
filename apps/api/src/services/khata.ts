@@ -72,11 +72,21 @@ export async function getKhataOverview(
     db<{ total: number }[]>`
       select coalesce(sum(amount), 0) as total from khata_entries
       where merchant_id = ${merchantId} and type = 'payment' and not undone and created_at >= ${startOfMonth()}`,
+    // Last reminder: a queued/sent reminder message, an executed reminder proposal (seed history),
+    // or customers.last_contacted_at (any outreach). Cancelled messages / undone proposals don't count.
     db<{ customer_id: string; last_at: Date }[]>`
-      select customer_id, max(executed_at) as last_at from proposals
-      where merchant_id = ${merchantId} and type = 'udhaar_reminder' and customer_id is not null
-        and executed_at is not null and status in ('sent', 'done')
-      group by customer_id`,
+      select customer_id, max(at) as last_at from (
+        select p.customer_id, coalesce(m.sent_at, m.created_at) as at
+        from messages m join proposals p on p.id = m.proposal_id
+        where m.merchant_id = ${merchantId} and p.type = 'udhaar_reminder' and p.customer_id is not null
+          and m.status in ('queued', 'sent', 'delivered', 'read')
+        union all
+        select customer_id, executed_at from proposals
+        where merchant_id = ${merchantId} and type = 'udhaar_reminder' and customer_id is not null
+          and executed_at is not null and status in ('sent', 'done')
+        union all
+        select id, last_contacted_at from customers where merchant_id = ${merchantId} and last_contacted_at is not null
+      ) x group by customer_id`,
   ]);
 
   const lastReminder = new Map(reminders.map((r) => [r.customer_id, r.last_at]));

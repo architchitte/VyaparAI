@@ -47,6 +47,8 @@ const envSchema = z.object({
   // WhatsApp Cloud API
   WHATSAPP_TOKEN: optionalString,
   WHATSAPP_PHONE_ID: optionalString,
+  /** Undo grace period: approved messages wait this long in the queue before they are sent. */
+  SEND_DELAY_SECONDS: z.coerce.number().int().min(0).max(600).default(20),
 
   // Mock switches
   MOCK_PAYTM: boolFlag(true),

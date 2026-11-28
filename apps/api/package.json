@@ -17,7 +17,8 @@
     "seed": "tsx ../../scripts/seed.ts",
     "smoke": "tsx ../../scripts/smoke-api.ts",
     "smoke:voice": "tsx ../../scripts/smoke-voice.ts",
-    "smoke:payments": "tsx ../../scripts/smoke-payments.ts"
+    "smoke:payments": "tsx ../../scripts/smoke-payments.ts",
+    "smoke:p2": "tsx ../../scripts/smoke-p2.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -27,6 +28,7 @@
     "express": "^5.3.0",
     "ffmpeg-static": "^5.3.0",
     "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
     "paytmchecksum": "^1.5.1",
     "postgres": "^4.1.1",
     "qrcode": "^1.5.4",

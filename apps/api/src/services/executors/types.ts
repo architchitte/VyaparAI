@@ -1,3 +1,5 @@
+import type { Queryable } from "../../lib/db";
+
 export const PROPOSAL_TYPES = ["udhaar_reminder", "winback_offer", "restock_order", "loan_nudge"] as const;
 export type ProposalType = (typeof PROPOSAL_TYPES)[number];
 
@@ -25,11 +27,14 @@ export type ExecutionResult = {
   status: "sent" | "done";
   /** Saved into the audit row (and merged into payload.execution). */
   details: Record<string, unknown>;
+  /** Merged into proposals.payload (e.g. the final message text, the real offer amount). */
+  payloadPatch?: Record<string, unknown>;
 };
 
 export type UndoResult = { details: Record<string, unknown> };
 
 export interface Executor {
   execute(proposal: ProposalRecord): Promise<ExecutionResult>;
-  undo(proposal: ProposalRecord): Promise<UndoResult>;
+  /** Runs inside the undo transaction: use `db` so the undo commits together with status "undone". */
+  undo(proposal: ProposalRecord, db: Queryable): Promise<UndoResult>;
 }

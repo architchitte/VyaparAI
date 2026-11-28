@@ -3,7 +3,7 @@
 Base URL: `http://localhost:4000` (on a phone: the LAN URL the API prints at startup, e.g. `http://192.168.1.10:4000`).
 The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tunnel: the `https://….trycloudflare.com` URL works for REST and Socket.IO.
 
-**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints marked **STUB** already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
+**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints still marked **STUB** (restock, briefing, loan score) already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
 
 ## Contents
 
@@ -13,13 +13,15 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
 - [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
 - [Khata (udhaar)](#khata-udhaar): `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo`
-- [Udhaar reminders](#udhaar-reminders-stub) **STUB**: `POST /khata/:customerId/remind` · `POST /khata/remind-all`
+- [Udhaar reminders](#udhaar-reminders): `POST /khata/:customerId/remind` · `POST /khata/remind-all`
+- [WhatsApp messages](#whatsapp-messages): send queue, undo grace period (`SEND_DELAY_SECONDS`), allowlist
 - [Customers](#customers): `GET /customers/search` · `POST /customers`
-- [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo · `POST /dev/proposals/test`
-- [Regulars Radar](#regulars-radar-stub) **STUB**: `GET /regulars` · `POST /regulars/propose`
+- [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo
+- [Regulars Radar](#regulars-radar): `GET /regulars` · `POST /regulars/propose`
 - [Festival restock](#festival-restock-stub) **STUB**: `GET /restock` · `POST /restock/propose`
 - [Evening briefing](#evening-briefing-stub) **STUB**: `GET /briefing/today` · `GET /briefing/today/audio`
 - [Loan readiness](#loan-readiness-stub) **STUB**: `GET /loan-score`
+- [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test`
 - [Audit](#audit): `GET /audit`
 - [Stock](#stock): `GET /stock`
 - [Voice agent](#voice-agent): `POST /voice/command` · `POST /voice/tts`
@@ -44,7 +46,7 @@ Common error codes: `VALIDATION_ERROR` 400, `INVALID_CHECKSUM` 400 (webhook), `P
 
 ### `GET /health` (no merchant needed)
 
-`200` when the database answers, `503` otherwise.
+`200` when the database answers, `503` otherwise. `config.whatsapp` is `mock` · `live` · `unconfigured`; `whatsapp.allowlisted` = how many `DEMO_PHONES` numbers get real messages.
 
 ```json
 { "data": {
@@ -56,7 +58,8 @@ Common error codes: `VALIDATION_ERROR` 400, `INVALID_CHECKSUM` 400 (webhook), `P
   "mocks": { "MOCK_LLM": false, "MOCK_VOICE": false, "MOCK_PAYTM": true, "MOCK_WHATSAPP": true },
   "mocksOn": ["MOCK_PAYTM", "MOCK_WHATSAPP"],
   "demoMerchantId": "aa396511-2040-41b3-9b74-a4600f27856e",
-  "config": { "supabase": true, "llm": "live", "voice": "live", "paytm": "mock", "whatsapp": "mock" }
+  "config": { "supabase": true, "llm": "live", "voice": "live", "paytm": "mock", "whatsapp": "mock" },
+  "whatsapp": { "sendDelaySeconds": 20, "allowlisted": 2 }
 } }
 ```
 
@@ -227,7 +230,7 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | `payment:new` | a Paytm payment succeeded (webhook + status API) | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
 | `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
 | `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
-| `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status }` (e.g. `done` / `won_back` after a link is paid) |
+| `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, messageStatus?, reason? }`: queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
 
 ```json
 { "transaction": { "id": "…", "name": "Smoke Tester", "amount": 50, "ago": "just now", "status": "SUCCESS", "source": "payment_link", "…": "…" },
@@ -259,7 +262,7 @@ Only customers with balance > 0. `sort` default `oldest` (most overdue first); `
 } }
 ```
 
-`lastReminderAt` = latest executed `udhaar_reminder` proposal for that customer (or `null`).
+`lastReminderAt` = latest of: a queued/sent reminder message, an executed `udhaar_reminder` proposal, `customers.last_contacted_at` (any outreach). Cancelled messages and undone proposals don't count. `null` if never.
 
 ### `GET /khata/:customerId`
 
@@ -310,14 +313,21 @@ Errors: `409 ALREADY_UNDONE`, `409 UNDO_WINDOW_EXPIRED`, `404 NOT_FOUND`.
 
 ---
 
-## Udhaar reminders (STUB)
+## Udhaar reminders
 
-The merchant taps "Yaad dilao" on a khata row: **that tap is the merchant's approval**. The real version creates an
-`udhaar_reminder` proposal via `createProposal()` and approves it in the same request (proposals service → executor:
-WhatsApp message with a Paytm payment link), so it shows up in `/audit` and can be undone for 10 minutes with
-`POST /proposals/:id/undo`. Socket: `proposal:updated` later, when the link is paid (`done`).
+The merchant taps "Yaad dilao" on a khata row: **that tap is the merchant's approval**. The API creates an
+`udhaar_reminder` proposal (`createdBy: "merchant"`, or reuses this customer's pending one) and approves it through
+the same approve service as Suggestions. The executor then:
 
-**Stub now:** reads the real khata (names / amounts are real), sends nothing, stores nothing; `proposalId`s are random uuids.
+1. creates a Paytm payment link for the **current balance** (purpose `udhaar`, linked to the proposal);
+2. writes the message (Gemini template in the customer's language, facts filled in by code, fixed template as fallback; see [WhatsApp messages](#whatsapp-messages));
+3. **queues** the WhatsApp: it goes out after `SEND_DELAY_SECONDS` (default 20) unless undone;
+4. sets `customers.last_contacted_at`; the proposal becomes `sent`.
+
+When the customer pays the link, the Paytm webhook writes the khata payment and the proposal becomes `done`
+(socket `khata:updated` + `proposal:updated`). Undo (`POST /proposals/:id/undo`, 10 min) cancels the message if it
+hasn't gone yet and cancels the link. If Paytm can't create a link the reminder still goes, pointing to the shop's
+Paytm QR (`payload.execution.link_error` says why).
 
 ### `POST /khata/:customerId/remind`
 
@@ -327,23 +337,52 @@ No body.
 { "data": {
   "proposalId": "7c1f6f0e-3b8a-4f7e-9a51-2d7f0c9b6e10",
   "status": "sent",
-  "messagePreview": "नमस्ते Deepak Tiwari जी, Sharma Kirana Store पर आपका ₹2,100 उधार बाकी है। Paytm से भुगतान करें: https://paytm.me/demo-link"
-}, "meta": { "stub": true } }
+  "messagePreview": "Namaste Deepak Tiwari ji, Sharma Kirana Store se ek yaad: aapka ₹2,100 baaki hai. Jab suvidha ho, is link se bhej dijiye: https://…/mock-paytm/pay/1795882179080899 Dhanyavaad!"
+} }
 ```
 
-Errors: `400 INVALID_ID`, `404 NOT_FOUND` (not this shop's customer), `400 NO_DUES` (balance 0).
+`messagePreview` is the exact text that will be sent. `status: "sent"` means approved and queued: the message itself
+leaves after the grace period (socket `proposal:updated` with `messageStatus`).
+
+Errors: `400 INVALID_ID`, `404 NOT_FOUND` (not this shop's customer), `400 NO_DUES` (balance 0), `400 NO_PHONE`,
+`502 EXECUTION_FAILED` (proposal is then `failed`).
 
 ### `POST /khata/remind-all`
 
-No body. Reminds every customer with `isOld` (oldest unpaid credit > 15 days). On the demo data: Deepak Tiwari (21 d),
-Sunita Devi (18 d), Mohanlal Yadav (16 d).
+No body. Same as above for every customer with `daysOverdue > 15` and a phone (demo data: Deepak Tiwari 21 d,
+Sunita Devi 18 d, Mohanlal Yadav 16 d). One customer failing doesn't stop the others; `count` = reminders queued.
 
 ```json
-{ "data": {
-  "count": 3,
-  "proposalIds": ["0b6e…", "5d2a…", "c9f1…"]
-}, "meta": { "stub": true } }
+{ "data": { "count": 3, "proposalIds": ["0b6e…", "5d2a…", "c9f1…"] } }
 ```
+
+---
+
+## WhatsApp messages
+
+Approved reminders / offers never send immediately. The executor inserts a `messages` row with status `queued` and
+`send_at = now + SEND_DELAY_SECONDS` (env, default **20 s**). A dispatcher (every 5 s, plus a sweep at startup) sends due rows.
+
+```
+queued ──send_at──▶ sent | failed          queued ──undo before send_at──▶ cancelled (nothing sent)
+```
+
+- **Undo** inside the grace period → message `cancelled`, proposal `undone`, payment link cancelled (Paytm Expire Link
+  API; if Paytm refuses, cancelled on our side), `last_contacted_at` restored. Undo after sending → proposal still
+  `undone` and the link cancelled, but the reply says **"Message pehle hi chala gaya"** (`alreadySent: true`).
+- **Allowlist (safety):** real WhatsApp messages go **only** to numbers in `DEMO_PHONES`. Every other number is
+  "mock-sent" (logged, `status: sent`, `note: "not allowlisted"`, `mock: true`). `MOCK_WHATSAPP=true` → everything is mock-sent.
+- **Failures** never crash a request. The message becomes `failed` with a readable `error`; the proposal becomes `failed`
+  with `payload.delivery.reason`. Meta error 131047 (24-hour window) →
+  *"Customer ne 24 ghante mein message nahi kiya — pehle 'Hi' bhejna hoga"*. Others: 190 token expired, 131026 not on
+  WhatsApp, 130403 blocked, 130429 / 131048 / 131056 rate limits, 131030 test-number allowed list.
+- Sent via Graph API `POST https://graph.facebook.com/v27.0/{WHATSAPP_PHONE_ID}/messages` (text message, `preview_url: true`).
+- **Message text:** Gemini writes a short template (≤ 300 chars, respectful "ji", no pressure / threats / shaming) in the
+  customer's language: Hinglish (Roman) by default, Marathi if `customers.language = "mr"`, English for `"en"`. The model
+  uses placeholders `{{amount}} {{link}} {{offer}} {{code}} {{days}}`; code fills them. A template with a missing placeholder,
+  any digit, a URL or > 300 chars is replaced by a fixed template (also used when the LLM fails or `MOCK_LLM=true`).
+  The pending card's `payload.message` shows `[Paytm link]` until the link exists; if the merchant edits the message,
+  the edited text is sent (with the real link swapped in).
 
 ---
 
@@ -461,69 +500,76 @@ Errors: `409 PROPOSAL_NOT_PENDING`, `400 OFFER_TOO_HIGH`, `400 EDIT_NOT_ALLOWED`
 Only for `sent` / `done`, within 10 minutes of execution. Calls the executor's `undo()`.
 
 ```json
-{ "data": { "proposal": { "…": "…", "status": "undone" }, "undo": { "details": { "stub": true, "cancelled": "whatsapp_message" } } } }
+{ "data": { "proposal": { "…": "…", "status": "undone" }, "undo": { "details": {
+  "channel": "whatsapp", "messageCancelled": true, "alreadySent": false, "sentAt": null,
+  "notice": "Message roka gaya, kuch nahi bheja", "linksCancelled": 1
+} } } }
 ```
+
+For `udhaar_reminder` / `winback_offer`: `messageCancelled` = the queued WhatsApp was stopped in time; `alreadySent: true`
++ `notice: "Message pehle hi chala gaya"` = it had already gone (show that to the merchant). `linksCancelled` only on reminders.
 
 Errors: `409 ALREADY_UNDONE`, `409 NOT_UNDOABLE`, `409 UNDO_WINDOW_EXPIRED`.
 
-### `POST /dev/proposals/test` (only when `NODE_ENV != production`) → `201`
-
-Creates a pending test `winback_offer` (no customer, `payload.test = true`). Body optional: `{ "offerAmount": 10 }`.
-
 ---
 
-## Regulars Radar (STUB)
+## Regulars Radar
 
-Regular customers who stopped coming (`daysSince` well past their `usualGapDays`). **Stub now:** the 5 lapsed regulars
-from the seed with fixture `customerId`s (`00000000-0000-4000-8000-00000000c00N`, not database rows); dates are relative
-to today.
+Lapsed regulars (SQL `lapsed_regulars`: ≥ 6 visit days in 90, gone > 2× their usual gap and ≥ 7 days, opted in, has a
+phone, not contacted in 14 days) → win-back offers. A customer whose latest radar offer (last 30 days) is `pending`,
+`sent` or `won_back` stays on the list with that status even after leaving `lapsed_regulars` (contacted / came back).
 
 ### `GET /regulars`
 
 | field | meaning |
 | --- | --- |
-| `summary.regulars` | customers who visit at least weekly |
-| `summary.missing` | lapsed regulars listed below |
+| `summary.regulars` | customers with ≥ 6 visit days in the last 90 |
+| `summary.missing` | lapsed regulars right now |
 | `summary.moneyAtRisk` | sum of their `monthlySpend` (₹/month) |
-| `summary.winbackRate` | % of win-back offers in the last 90 days that brought the customer back (seed: 4 of 7) |
+| `summary.winbackRate` | % won back = `won_back` ÷ (`sent` + `won_back`) win-back offers created in the last 30 days |
 | `visitDays` | days with a visit in the last 90 days |
-| `visitTimeline` | visit dates (IST, `YYYY-MM-DD`), oldest first, last 60 days |
-| `priority` | `high` \| `medium` \| `low` (list is sorted by it) |
-| `suggestedOffer.amount` | ₹, never above the shop's `max_offer_amount` (30) |
-| `status` | `new` (no offer yet) · `pending` (proposal waiting in Suggestions) · `sent` · `won_back` (came back after the offer) |
+| `usualGapDays` | average days between visits |
+| `visitTimeline` | visit dates (IST, `YYYY-MM-DD`), oldest first, **last 30 days** |
+| `priority` | `high` (gone ≥ 5× the usual gap) · `medium` (≥ 3.5×) · `low`. List order: SQL priority (spend × how overdue) |
+| `suggestedOffer` | the proposal's offer + message if one exists, else what a new one would offer: 5% of the average bill rounded to ₹5 (min ₹5), never above `max_offer_amount` (₹30) |
+| `status` | from the latest win-back (30 days): `new` (none / rejected / undone) · `pending` · `sent` · `won_back` |
 
 ```json
 { "data": {
-  "summary": { "regulars": 30, "missing": 5, "moneyAtRisk": 10050, "winbackRate": 57 },
+  "summary": { "regulars": 30, "missing": 5, "moneyAtRisk": 8467, "winbackRate": 57 },
   "customers": [
-    { "customerId": "00000000-0000-4000-8000-00000000c001", "name": "Mehta ji",
-      "visitDays": 27, "usualGapDays": 3, "daysSince": 12, "monthlySpend": 1400, "priority": "high",
-      "suggestedOffer": { "amount": 20, "message": "नमस्ते Mehta ji, काफ़ी दिन से Sharma Kirana Store नहीं आए! अगली ख़रीद पर ₹20 की छूट आपके लिए।" },
-      "visitTimeline": ["2026-09-29", "2026-10-02", "2026-10-05", "…", "2026-11-13", "2026-11-16"],
-      "status": "new" },
-    { "customerId": "00000000-0000-4000-8000-00000000c002", "name": "Rohit Pawar", "visitDays": 24, "usualGapDays": 3, "daysSince": 20,
-      "monthlySpend": 1800, "priority": "high", "suggestedOffer": { "amount": 20, "message": "…" }, "visitTimeline": ["…"], "status": "new" },
-    { "customerId": "…c003", "name": "Anjali Deshmukh", "usualGapDays": 2, "daysSince": 10, "monthlySpend": 2300, "priority": "medium", "…": "…" },
-    { "customerId": "…c004", "name": "Farhan Shaikh", "usualGapDays": 4, "daysSince": 15, "monthlySpend": 2250, "priority": "medium", "…": "…" },
-    { "customerId": "…c005", "name": "Lakshmi Iyer", "usualGapDays": 5, "daysSince": 18, "monthlySpend": 2300, "priority": "low", "…": "…" }
+    { "customerId": "c278…", "name": "Anjali Deshmukh", "visitDays": 40, "usualGapDays": 2, "daysSince": 10, "monthlySpend": 2008,
+      "priority": "high", "suggestedOffer": { "amount": 10, "message": "Namaste Anjali Deshmukh ji, Sharma Kirana Store mein aapki kami mehsoos ho rahi hai! Agli khareed par ₹10 ki chhoot, code VYAPAR10 (7 din tak). Zaroor aaiye!" },
+      "visitTimeline": ["2026-10-31", "2026-11-02", "…", "2026-11-16", "2026-11-18"], "status": "new" },
+    { "customerId": "9105…", "name": "Rohit Pawar", "visitDays": 24, "usualGapDays": 3, "daysSince": 20, "monthlySpend": 1357, "priority": "high", "…": "…", "status": "new" },
+    { "customerId": "4c90…", "name": "Farhan Shaikh", "usualGapDays": 4, "daysSince": 15, "monthlySpend": 2041, "priority": "medium", "…": "…" },
+    { "customerId": "8b19…", "name": "Lakshmi Iyer", "usualGapDays": 5, "daysSince": 18, "monthlySpend": 1754, "priority": "medium", "…": "…" },
+    { "customerId": "da9e…", "name": "Mehta ji", "visitDays": 26, "usualGapDays": 3, "daysSince": 12, "monthlySpend": 1307, "priority": "medium",
+      "suggestedOffer": { "amount": 10, "message": "…" },
+      "visitTimeline": ["2026-11-01", "2026-11-04", "2026-11-07", "2026-11-10", "2026-11-13", "2026-11-16"], "status": "new" }
   ]
-}, "meta": { "stub": true } }
+} }
 ```
 
 ### `POST /regulars/propose` → `201`
 
 ```json
-{ "customerIds": ["00000000-0000-4000-8000-00000000c001", "00000000-0000-4000-8000-00000000c002"] }
+{ "customerIds": ["2c9a…", "6f1d…"] }
 ```
 
-1–20 ids. Creates one pending `winback_offer` proposal per customer (shown in Suggestions; nothing is sent until approved).
+1–20 ids. Creates one pending `winback_offer` per customer (shown in Suggestions; nothing is sent until approved).
+A customer that already has an active offer (pending, or sent in the last 30 days) gets **its existing proposal id**,
+so the call is idempotent. `proposalIds` is in the order of `customerIds`.
 
 ```json
-{ "data": { "proposalIds": ["3e0d…", "91ab…"] }, "meta": { "stub": true } }
+{ "data": { "proposalIds": ["3e0d…", "91ab…"] } }
 ```
 
-Errors: `400 VALIDATION_ERROR` (empty / not uuids), `400 UNKNOWN_CUSTOMER` (not a lapsed regular, `details.customerIds`).
-**Stub:** stores nothing; the ids are random.
+Errors: `400 VALIDATION_ERROR` (empty / not uuids), `400 UNKNOWN_CUSTOMER` (not a lapsed regular and no active offer, `details.customerIds`).
+
+Approving sends the offer: amount = min(offer, `max_offer_amount`), code `VYAPAR{amount}` valid 7 days
+(`payload.code`, `payload.valid_until`), queued WhatsApp. The customer's next SUCCESS payment within 30 days → `won_back`
+(audit `proposal_won_back`, socket `proposal:updated`).
 
 ---
 
@@ -652,6 +698,47 @@ the current month is month-to-date.
 
 ---
 
+## Detection jobs + dev tools
+
+Jobs only **propose** (pending); nothing is sent until the merchant approves. node-cron, Asia/Kolkata, every merchant.
+
+| job | when | does |
+| --- | --- | --- |
+| `udhaarScan` | daily 10:00 | balance > 0, `daysOverdue` > 15, opted in with a phone, not contacted in 7 days, no pending / recently sent reminder → `udhaar_reminder`. Priority = balance × daysOverdue. Reason "₹1,200 baaki, 18 din se" (+ " — sabse purana" only for the shop's oldest due); `payload.reasonEn` in English. |
+| `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (offer as in Regulars Radar). Reason "Har 3 din aate the, 12 din se nahi aaye". No duplicate while one is pending / sent (30 d). |
+
+Dev-only routes (mounted when `NODE_ENV != production`):
+
+### `POST /dev/jobs/:name/run` (`udhaarScan` | `regularsScan`)
+
+Runs the job now for this merchant.
+
+```json
+{ "data": { "job": "udhaarScan", "created": 3, "proposalIds": ["…", "…", "…"],
+            "customers": ["Deepak Tiwari", "Mohanlal Yadav", "Sunita Devi"], "skipped": [] } }
+```
+
+`regularsScan` returns `skipped` as a number (customers that already had an active offer). Error: `404 UNKNOWN_JOB`.
+
+### `POST /dev/simulate-visit` → `201`
+
+`{ "customerId": "<uuid>", "amount": 160 }` (amount default 150). Inserts a SUCCESS transaction (`source: "mock"`), emits
+`payment:new` and runs the won-back check.
+
+```json
+{ "data": { "transaction": { "id": "…", "name": "Mehta ji", "amount": 160, "ago": "just now", "…": "…" }, "wonBack": ["<proposalId>"] } }
+```
+
+### `POST /dev/messages/dispatch`
+
+Sends every **due** queued message now (the dispatcher also does this every 5 s) → `{ "data": { "handled": 1 } }`.
+
+### `POST /dev/proposals/test` → `201`
+
+Creates a pending test `winback_offer` (no customer, `payload.test = true`; approving it sends nothing). Body optional: `{ "offerAmount": 10 }`.
+
+---
+
 ## Audit
 
 ### `GET /audit?limit=50&before=<id>`
@@ -670,7 +757,7 @@ Newest first. `limit` 1–200. Page with `before` = last `id`.
 ```
 
 Actors: `agent` (badge "AI", violet), `merchant` ("आप", blue), `system` ("सिस्टम", gray).
-Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal_executed`, `proposal_execution_failed`, `proposal_undone`, `khata_entry_created`, `khata_entry_undone`, `customer_created`.
+Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal_executed`, `proposal_execution_failed`, `proposal_undone`, `khata_entry_created`, `khata_entry_undone`, `customer_created`, `proposal_won_back`, `message_queued`, `message_sent`, `message_failed`, `message_cancelled`, `payment_link_created`, `payment_link_cancelled`, `payment_received`. (`proposal_created` has actor `merchant` when the merchant tapped "Yaad dilao".)
 
 ---
 

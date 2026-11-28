@@ -14,6 +14,11 @@ export function createPaymentLink(input: CreateLinkInput): Promise<CreatedLink> 
   return env.MOCK_PAYTM ? mock.createPaymentLink(input) : real.createPaymentLink(input);
 }
 
+/** Expire a link with the provider that issued it (a "mock" link stays mock even if MOCK_PAYTM changed). */
+export function expirePaymentLink(linkId: string, provider: "paytm" | "mock"): Promise<void> {
+  return provider === "mock" ? mock.expirePaymentLink(linkId) : real.expirePaymentLink(linkId);
+}
+
 export function getTransactionStatus(orderId: string): Promise<TxnStatus> {
   return env.MOCK_PAYTM ? mock.getTransactionStatus(orderId) : real.getTransactionStatus(orderId);
 }

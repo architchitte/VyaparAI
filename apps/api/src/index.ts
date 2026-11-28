@@ -7,6 +7,8 @@ import { apiBaseUrl, isLocalBaseUrl } from "./lib/publicUrl";
 import { initRealtime } from "./lib/realtime";
 import { prewarmSpeech } from "./lib/sarvam";
 import { fixedSpeech } from "./services/agent/replies";
+import { startJobs } from "./services/jobs";
+import { startDispatcher } from "./services/messageQueue";
 
 const HOST = "0.0.0.0"; // reachable from a phone on the same Wi-Fi
 
@@ -33,7 +35,12 @@ server.listen(env.PORT, HOST, () => {
   if (!env.MOCK_PAYTM && isLocalBaseUrl()) {
     console.warn("  ⚠ MOCK_PAYTM=false but API_BASE_URL is localhost: Paytm cannot reach the webhook. Run cloudflared and set API_BASE_URL.");
   }
-  if (env.DATABASE_URL) keepDbWarm(); // no connection setup inside requests
+  if (env.DATABASE_URL) {
+    keepDbWarm(); // no connection setup inside requests
+    startDispatcher(); // queued WhatsApp messages go out after SEND_DELAY_SECONDS (undo grace period)
+    startJobs(); // udhaarScan 10:00, regularsScan 18:00 IST
+  }
+  console.log(`  WhatsApp: ${env.MOCK_WHATSAPP ? "MOCK (all mock-sent)" : "live for DEMO_PHONES only, others mock-sent"}, send delay ${env.SEND_DELAY_SECONDS}s`);
   prewarmSpeech(fixedSpeech()); // fixed voice replies become instant
   console.log(`  demo merchant: ${env.DEMO_MERCHANT_ID ?? "not set (run npm run seed)"}  ·  projector: http://localhost:${env.PORT}/demo/live`);
 });

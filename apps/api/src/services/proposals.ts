@@ -120,6 +120,8 @@ export type CreateProposalInput = {
   payload: Record<string, unknown>;
   reason: string;
   priority?: number;
+  /** "merchant" when the merchant's own tap creates it (e.g. "Yaad dilao"); default "agent". */
+  createdBy?: "agent" | "merchant";
 };
 
 /** The ONLY way AI / job code may create an action. Always starts as "pending". */
@@ -146,10 +148,10 @@ export async function createProposal(input: CreateProposalInput): Promise<Propos
     const [inserted] = await tx<{ id: string }[]>`
       insert into proposals (merchant_id, type, customer_id, supplier_id, payload, reason, priority, status, created_by)
       values (${input.merchantId}, ${input.type}, ${input.customerId ?? null}, ${input.supplierId ?? null},
-              ${tx.json(payload as never)}, ${input.reason}, ${input.priority ?? 0}, 'pending', 'agent')
+              ${tx.json(payload as never)}, ${input.reason}, ${input.priority ?? 0}, 'pending', ${input.createdBy ?? "agent"})
       returning id`;
     const id = inserted!.id;
-    await logAudit(input.merchantId, "agent", "proposal_created", "proposal", id, { type: input.type, reason: input.reason }, tx);
+    await logAudit(input.merchantId, input.createdBy ?? "agent", "proposal_created", "proposal", id, { type: input.type, reason: input.reason }, tx);
     return toView(await loadProposal(tx, input.merchantId, id));
   });
 }
@@ -202,7 +204,7 @@ export async function approveProposal(merchant: MerchantContext, id: string, edi
       await tx`
         update proposals
         set status = ${result.status}, executed_at = now(),
-            payload = payload || ${tx.json({ execution: result.details } as never)}
+            payload = payload || ${tx.json({ ...(result.payloadPatch ?? {}), execution: result.details } as never)}
         where merchant_id = ${merchant.id} and id = ${id}`;
       await logAudit(merchant.id, "system", "proposal_executed", "proposal", id, {
         type: approved.type, status: result.status, ...result.details,
@@ -245,7 +247,7 @@ export async function undoProposal(merchantId: string, id: string) {
       throw conflict("UNDO_WINDOW_EXPIRED", `Actions can only be undone within ${PROPOSAL_UNDO_WINDOW_MINUTES} minutes`);
     }
 
-    const result = await executors[row.type].undo(toRecord(row));
+    const result = await executors[row.type].undo(toRecord(row), tx);
     await tx`
       update proposals set status = 'undone', payload = payload || ${tx.json({ undo: result.details } as never)}
       where merchant_id = ${merchantId} and id = ${id}`;

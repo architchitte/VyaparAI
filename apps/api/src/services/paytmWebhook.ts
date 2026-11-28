@@ -15,6 +15,7 @@ import { getTransactionStatus, PaytmError, verifyChecksum, type TxnStatus } from
 import { emitToMerchant } from "../lib/realtime";
 import { minutesAgo } from "../lib/time";
 import { customerBalance } from "./khata";
+import { onTransactionCreated } from "./regulars";
 import { toPaymentView, type TransactionDbRow } from "./transactions";
 
 type LinkRow = {
@@ -153,6 +154,11 @@ export async function handleLinkWebhook(payload: Record<string, unknown>): Promi
     }
     if (outcome.proposalStatus && link.proposal_id) {
       emitToMerchant(link.merchant_id, "proposal:updated", { proposalId: link.proposal_id, status: outcome.proposalStatus });
+    }
+    // Every SUCCESS payment: a lapsed regular with a sent win-back offer who pays has come back.
+    if (status === "SUCCESS") {
+      await onTransactionCreated(link.merchant_id, { id: outcome.txn.id, customerId: outcome.txn.customer_id, status, amount }).catch((err: unknown) =>
+        console.error(`onTransactionCreated failed: ${err instanceof Error ? err.message : err}`));
     }
   }
 

@@ -78,7 +78,19 @@ npm run seed -- --reset
 
 This deletes **only** the demo merchant's rows ("Sharma Kirana Store"), regenerates 400 days of data ending right now (IST), and fails loudly if any check is off (today's sales ₹8,450, udhaar total ₹14,050, recovered this month ₹6,800, 5 lapsed regulars incl. Mehta ji, Priya Nair's ₹340 two minutes ago, ...). Run it a few minutes before the demo: "Paisa aaya kya?" looks for payments in the last 10 minutes. Then, with the API running, `npm run smoke` checks every endpoint end to end.
 
-Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543210,919812345678`) before seeding, so test messages to Mehta ji, Deepak Tiwari, ... reach your phones.
+Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543210,919812345678`) before seeding: the
+**1st number becomes Sunita Devi, the 2nd Mehta ji** (then Deepak Tiwari, Mohanlal Yadav, ...). `DEMO_PHONES` is also the
+WhatsApp **allowlist**: only those numbers ever get a real message; every other customer is "mock-sent" (logged only).
+
+### Demo checklist (WhatsApp)
+
+1. `apps/api/.env`: `MOCK_WHATSAPP=false`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `DEMO_PHONES=<Sunita's phone>,<Mehta ji's phone>`.
+2. `npm run seed -- --reset` (so those phones are on Sunita Devi and Mehta ji).
+3. **Morning of judging: from both demo phones, send "Hi" to the WhatsApp test number.** Meta only allows free-form
+   messages within 24 hours of the customer's last message; without it a reminder fails with
+   *"Customer ne 24 ghante mein message nahi kiya — pehle 'Hi' bhejna hoga"* (error 131047).
+4. Approved reminders / offers wait `SEND_DELAY_SECONDS` (default 20) before sending, so Undo really stops them.
+5. Rehearse in mock mode first: `npm run dev:api:mock` then `npm run smoke:p2` (re-seed afterwards).
 
 ## Testing with Paytm staging
 
@@ -116,6 +128,7 @@ To use the real **Paytm staging** gateway:
 | `npm run seed` | Create the demo shop (`-- --reset` to re-create it) |
 | `npm run smoke` | End-to-end API checks against the running API |
 | `npm run smoke:payments` | Paytm pipeline checks in MOCK mode (cleans up its rows) |
+| `npm run smoke:p2` | Reminders + Regulars Radar + WhatsApp queue (needs `dev:api:mock`, fresh seed; re-seed after) |
 | `npm run smoke:voice` | Voice agent checks (add `-- --pace=13` to stay under the Gemini free-tier limit) |
 | `npm run typecheck` | Type-check api, scripts and mobile |
 
@@ -165,8 +178,9 @@ If the rebase stops on a conflict, it is in a file you both touched: fix it, `gi
 | `SARVAM_API_KEY` | Speech-to-text / text-to-speech |
 | `PAYTM_MID`, `PAYTM_KEY`, `PAYTM_ENV` | Paytm PG (staging) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | WhatsApp Cloud API |
+| `SEND_DELAY_SECONDS` | Undo grace period before an approved WhatsApp is sent (default 20) |
 | `MOCK_PAYTM`, `MOCK_WHATSAPP`, `MOCK_VOICE`, `MOCK_LLM` | Mock switches |
 | `DEMO_DATE` | Optional fixed date for demos |
 | `DEMO_MERCHANT_ID` | Demo shop id (written by `npm run seed`) |
-| `DEMO_PHONES` | Optional real numbers for scenario customers |
+| `DEMO_PHONES` | Optional real numbers for scenario customers (1st Sunita Devi, 2nd Mehta ji); also the WhatsApp allowlist |
 | `API_BASE_URL` | Public URL of the API (webhooks) |

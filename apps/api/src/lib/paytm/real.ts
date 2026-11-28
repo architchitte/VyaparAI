@@ -78,6 +78,23 @@ export async function createPaymentLink(input: CreateLinkInput): Promise<Created
   };
 }
 
+/**
+ * Expire Link API (paytmpayments.com/docs/api/expire-link-api): POST {linkHost}/link/expire,
+ * body { mid, linkId }, head { tokenType: "AES", channelId, timestamp, signature }. After this the
+ * customer can no longer pay on the link. Throws PaytmError unless resultStatus is SUCCESS.
+ */
+export async function expirePaymentLink(linkId: string): Promise<void> {
+  const json = await postSigned(`${paytmHosts().linkHost}/link/expire`, { mid: merchantMid(), linkId: Number(linkId) }, {
+    tokenType: "AES",
+    channelId: "WEB",
+    timestamp: String(Date.now()),
+  });
+  const info = json.body?.resultInfo;
+  if (info?.resultStatus !== "SUCCESS") {
+    throw new PaytmError(`Paytm expire link failed: ${info?.resultCode ?? "?"} ${info?.resultMessage ?? info?.resultMsg ?? ""}`.trim(), info?.resultCode);
+  }
+}
+
 const STATUS_MAP: Record<string, TxnStatus["status"]> = {
   TXN_SUCCESS: "SUCCESS",
   TXN_FAILURE: "FAILED",

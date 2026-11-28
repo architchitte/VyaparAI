@@ -17,7 +17,8 @@ Read this before every task.
 - The AI only **proposes** actions. Nothing that spends money or messages a customer runs until the merchant approves.
 - Every executed action is written to `audit_log` and can be undone.
 - In code: AI / jobs / voice create actions **only** via `createProposal()` in `apps/api/src/services/proposals.ts` (status `pending`). Executors (`services/executors/`) run **only** from `approveProposal` / `undoProposal` in that file. `claimExecutors()` hands the registry out once (proposals.ts claims it), and `npm run smoke` fails if anything else imports executors. Never call an executor from a route, job or AI code.
-- Executors are stubs until Tasks 5/6; later tasks replace only their `execute()` / `undo()` bodies. Undo window: 10 min (proposals and khata entries).
+- Executors: `udhaar_reminder` and `winback_offer` are real (P2); `restock_order` and `loan_nudge` are still stubs (later tasks replace only their `execute()` / `undo()` bodies). `undo(proposal, db)` runs inside the undo transaction. Undo window: 10 min (proposals and khata entries).
+- Messaging executors **never send directly**: they queue a `messages` row (`queued`, `send_at = now + SEND_DELAY_SECONDS`, default 20 s, the undo grace period). `services/messageQueue.ts` (dispatcher every 5 s + sweep at startup) sends due rows via `lib/whatsapp.ts`; undo before then → `cancelled`, nothing sent (undo after → "Message pehle hi chala gaya").
 
 ## Features
 1. Voice khata (udhaar ledger)
@@ -41,7 +42,8 @@ Read this before every task.
   - Sarvam AI (`apps/api/src/lib/sarvam.ts`, plain fetch): STT `saaras:v4` mode `codemix` (≤30 s; normalise the upload type first: Sarvam rejects `audio/m4a` but accepts the same bytes as `audio/x-m4a`; unlisted formats or a 400 → ffmpeg-static to 16 kHz mono WAV via `lib/audio.ts`), TTS `bulbul:v3` speaker `ritu`, MP3, `enable_preprocessing`, in-memory cache by (text, language) pre-warmed with fixed Hindi replies at startup; timeouts STT 6 s / TTS 5 s (`MOCK_VOICE`: STT returns the client's `text`, TTS returns no audio).
   - **Gemini free tier is 5 requests/min and only 20 requests/day per model.** When it is out, slow or failing, the voice agent's rule parser answers (see Voice agent).
   - Paytm Payments STAGING (`apps/api/src/lib/paytm/`, see **Payments** below; `MOCK_PAYTM`)
-  - WhatsApp Cloud API (`MOCK_WHATSAPP`)
+  - WhatsApp Cloud API (`lib/whatsapp.ts`, Graph v27.0 text messages, `sendText` never throws; `MOCK_WHATSAPP`). **Allowlist: real messages only to `DEMO_PHONES`**, every other number is mock-sent (`note: "not allowlisted"`). Meta 131047 (24-hour window) → "Customer ne 24 ghante mein message nahi kiya — pehle 'Hi' bhejna hoga".
+  - Customer messages (`services/messages.ts`): Gemini `generateText` writes a template (≤ 300 chars, respectful "ji", no pressure) in the customer's language (Hinglish Roman default, Marathi for `mr`); the model only uses placeholders `{{amount}} {{link}} {{offer}} {{code}} {{days}}`, code fills them; invalid template / LLM error / `MOCK_LLM` → fixed template. After a rate-limit error Gemini is skipped for 60 s.
 - Forecasting is TypeScript only (moving average × festival boost). No Python.
 
 ## Dev machine: Windows
@@ -65,8 +67,8 @@ Read this before every task.
 - Udhaar total **₹14,050** (₹14,250 after the demo voice entry "Suresh ka 200 udhaar"): Mohanlal Yadav ₹3,450 (oldest credit 16 d), Deepak Tiwari ₹2,100 (21 d), Sunita Devi ₹1,200 (18 d), Kavita Joshi ₹890 (5 d), Suresh Patil ₹450 (9 d), plus newer dues (1–4 d, so the 5 above sort first by oldest: Deepak, Sunita, Mohanlal, Suresh, Kavita) Manoj Chauhan ₹1,350, Pooja Mishra ₹1,280, Rekha Pillai ₹1,240, Sanjay Kadam ₹1,150, Imran Qureshi ₹940. Recovered this month **₹6,800** (Nitin Bhosale, Geeta Rawat, Harish Menon, Swati Jadhav, Kiran Salunkhe).
 - Regulars Radar (lapsed): **Mehta ji** (every 3 days, last 12 days ago, ~₹1,400/month), Anjali Deshmukh, Rohit Pawar, Farhan Shaikh, Lakshmi Iyer. Never contacted.
 - Stock: til 3 kg, gud 5 kg, moongfali 2 kg, kite thread 4 rolls (low before Makar Sankranti 2027-01-14). Dead stock: Oats (500g) 18, Olive Oil (1L) 9, no sales in 35 days.
-- AI history: 20 proposals in the last 30 days (18 approved incl. 4 won_back, 2 rejected), each with audit_log rows. The seed creates **no pending proposals**; features generate those.
-- `DEMO_PHONES` (optional) replaces the fake numbers of the first opted-in scenario customers (Mehta ji, Deepak Tiwari, Sunita Devi, ...).
+- AI history: 20 proposals in the last 30 days (18 approved incl. 4 won_back, 2 rejected), each with audit_log rows. The seed creates **no pending proposals**; features generate those. The old reminders to Deepak / Sunita / Mohanlal are 8–10 days old, so today's `udhaarScan` proposes exactly those three (Suresh 9 d and Kavita 5 d are not overdue > 15 d).
+- `DEMO_PHONES` (optional) replaces the fake numbers of opted-in scenario customers: **1st → Sunita Devi, 2nd → Mehta ji**, then Deepak Tiwari, Mohanlal Yadav, ... (`DEMO_PHONE_ORDER` in scripts/seed.ts). It is also the WhatsApp allowlist.
 
 ## API (full request/response examples in docs/api.md)
 - Layout: `routes/` thin (zod-validate, call a service, `ok(res, data)`), `services/` logic, `lib/` (db, supabase, env, time, audit, errors, http, merchant, logger, llm).
@@ -75,8 +77,10 @@ Read this before every task.
 - Time: use lib/time.ts (`startOfToday`, `startOfMonth`, `daysAgo`, `formatAgo`), IST boundaries only.
 - Writes: every write calls `logAudit(...)` inside the same transaction.
 - DB: `getDb()` (postgres.js, numeric → number, pool of 5 warmed at startup by `keepDbWarm()`). **Supabase session pooler allows only 15 clients in total**: never leave extra API copies running (index.ts exits if the port is taken). SQL helpers: `find_recent_payment`, `lapsed_regulars`, `customer_balances`, `khata_balances(merchant)` (FIFO ageing, migration 003).
-- Stubs: `GET /regulars`, `POST /regulars/propose`, `POST /khata/:customerId/remind`, `POST /khata/remind-all`, `GET /restock`, `POST /restock/propose`, `GET /briefing/today`, `GET /briefing/today/audio`, `GET /loan-score` answer in their final shape with fixture data from `services/stubs/` and `meta: { stub: true }` (`okStub()` in lib/http.ts). They never write or send anything. A feature task replaces the stub service with real logic (via `createProposal()` for proposals) and switches the route to `ok()`; the contract schema stays.
-- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · `GET /demo/live` · stubs above · mock only: `GET /mock-paytm/pay/:linkId`, `POST /mock-paytm/pay/:linkId/complete` · dev only: `POST /dev/proposals/test`.
+- Real since P2: `GET /regulars`, `POST /regulars/propose` (services/regulars.ts), `POST /khata/:customerId/remind`, `POST /khata/remind-all` (services/reminders.ts: createProposal(createdBy "merchant") → approveProposal, the tap is the approval). `onTransactionCreated()` (services/regulars.ts) must be called after every SUCCESS transaction insert (webhook, dev simulate-visit): sent win-back (30 d) → `won_back`.
+- Jobs (`services/jobs/`, node-cron, Asia/Kolkata, all merchants): `udhaarScan` 10:00, `regularsScan` 18:00. They only call createProposal. Dev: `POST /dev/jobs/:name/run`, `POST /dev/simulate-visit`, `POST /dev/messages/dispatch`.
+- Stubs: `GET /restock`, `POST /restock/propose`, `GET /briefing/today`, `GET /briefing/today/audio`, `GET /loan-score` answer in their final shape with fixture data from `services/stubs/` and `meta: { stub: true }` (`okStub()` in lib/http.ts). They never write or send anything. A feature task replaces the stub service with real logic (via `createProposal()` for proposals) and switches the route to `ok()`; the contract schema stays.
+- Endpoints (see docs/api.md): `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · `GET /demo/live` · stubs above · mock only: `GET /mock-paytm/pay/:linkId`, `POST /mock-paytm/pay/:linkId/complete` · dev only: `POST /dev/proposals/test`, `POST /dev/jobs/:name/run`, `POST /dev/simulate-visit`, `POST /dev/messages/dispatch`.
 
 ## Payments (Paytm) — apps/api/src/lib/paytm/, services/paymentLinks.ts, services/paytmWebhook.ts
 - `lib/paytm/index.ts` picks `real.ts` (MOCK_PAYTM=false) or `mock.ts` (true); same signatures: `createPaymentLink`, `getTransactionStatus`, `verifyChecksum`. Merchant key server-side only.
@@ -104,6 +108,7 @@ Read this before every task.
 - `npm run seed` / `npm run seed -- --reset`: demo data (reset = demo morning)
 - `npm run smoke`: end-to-end checks against the running API (run on freshly seeded data)
 - `npm run smoke:payments [-- --keep]`: Paytm pipeline in MOCK mode (link → cashier → webhook → DB → socket, duplicate + tampered webhooks, udhaar auto-khata, proposal won_back); cleans up its rows
+- `npm run smoke:p2`: reminders + Regulars Radar + WhatsApp queue end to end (needs `npm run dev:api:mock` on freshly seeded data; changes demo data, re-seed after). Prints a pass/fail table.
 - `npm run smoke:voice [-- --pace=13]`: voice agent checks (10 phrases, TTS→STT audio loop, payment check); `--pace` keeps Gemini under 5 req/min
 - `npm run typecheck`: api + scripts + mobile (scripts/run-seq.mjs)
 

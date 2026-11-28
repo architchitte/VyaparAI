@@ -69,9 +69,10 @@ function plans(settledDays: Map<string, number>): Plan[] {
     settledReminder("Nitin Bhosale"),
     settledReminder("Geeta Rawat"),
     settledReminder("Harish Menon"),
-    { type: "udhaar_reminder", customer: "Deepak Tiwari", daysAgo: 4, status: "sent" },
-    { type: "udhaar_reminder", customer: "Sunita Devi", daysAgo: 3, status: "sent" },
-    { type: "udhaar_reminder", customer: "Mohanlal Yadav", daysAgo: 2, status: "sent" },
+    // Older than 7 days (RECONTACT_DAYS): today's udhaarScan proposes these three again.
+    { type: "udhaar_reminder", customer: "Deepak Tiwari", daysAgo: 10, status: "sent" },
+    { type: "udhaar_reminder", customer: "Sunita Devi", daysAgo: 9, status: "sent" },
+    { type: "udhaar_reminder", customer: "Mohanlal Yadav", daysAgo: 8, status: "sent" },
     { type: "udhaar_reminder", customer: "Suresh Patil", daysAgo: 6, status: "sent" },
     { type: "udhaar_reminder", customer: "Kavita Joshi", daysAgo: 1, status: "rejected" },
     { type: "winback_offer", customer: "Meena Agarwal", daysAgo: 26, status: "won_back", offer: 25 },

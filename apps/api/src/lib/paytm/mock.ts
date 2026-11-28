@@ -12,7 +12,7 @@ import { signParams } from "./checksum";
 import { merchantMid } from "./config";
 import type { CreateLinkInput, CreatedLink, LinkWebhookPayload, TxnStatus } from "./types";
 
-type MockLink = { linkId: string; orderId: string; amount: number; description: string; reference: string; customerId: string | null; paid: boolean };
+type MockLink = { linkId: string; orderId: string; amount: number; description: string; reference: string; customerId: string | null; paid: boolean; expired?: boolean };
 type MockTxn = { orderId: string; status: TxnStatus["status"]; amount: number; txnId: string; paymentMode: string; txnDate: string };
 
 // In-memory "Paytm side". Lost on restart (fine for a mock); our DB keeps the real record.
@@ -44,6 +44,12 @@ export async function getTransactionStatus(orderId: string): Promise<TxnStatus> 
   return { found: true, status: t.status, amount: t.amount, txnId: t.txnId, paymentMode: t.paymentMode, txnDate: t.txnDate, raw: { mock: true, ...t } };
 }
 
+/** Like Paytm's Expire Link API: the cashier refuses the link afterwards. */
+export async function expirePaymentLink(linkId: string): Promise<void> {
+  const link = links.get(linkId);
+  if (link) link.expired = true;
+}
+
 export function getMockLink(linkId: string): MockLink | undefined {
   return links.get(linkId);
 }
@@ -56,6 +62,7 @@ export async function completeMockPayment(
 ): Promise<{ orderId: string; webhookStatus: number; webhookResponse: unknown; webhookPayload: LinkWebhookPayload }> {
   const link = links.get(linkId);
   if (!link) throw new Error("Unknown or expired mock link (the mock store resets when the API restarts)");
+  if (link.expired) throw new Error("This link was cancelled by the shop");
   if (link.paid && outcome === "success") throw new Error("This link is already paid");
 
   const ok = outcome === "success";

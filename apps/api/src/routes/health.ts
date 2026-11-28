@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../lib/db";
 import { env } from "../lib/env";
+import { allowlist } from "../lib/whatsapp";
 import { ok } from "../lib/http";
 import { isSupabaseConfigured } from "../lib/supabase";
 
@@ -42,7 +43,8 @@ healthRouter.get("/health", async (_req, res) => {
       llm: env.MOCK_LLM ? "mock" : env.GEMINI_API_KEY && env.GEMINI_MODEL ? "live" : "unconfigured",
       voice: env.MOCK_VOICE ? "mock" : env.SARVAM_API_KEY ? "live" : "unconfigured",
       paytm: env.MOCK_PAYTM ? "mock" : env.PAYTM_ENV,
-      whatsapp: env.MOCK_WHATSAPP ? "mock" : "live",
+      whatsapp: env.MOCK_WHATSAPP ? "mock" : env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID ? "live" : "unconfigured",
     },
+    whatsapp: { sendDelaySeconds: env.SEND_DELAY_SECONDS, allowlisted: allowlist().size },
   }, database.ok ? 200 : 503);
 });

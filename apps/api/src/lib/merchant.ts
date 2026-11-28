@@ -15,7 +15,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CACHE_MS = 60_000;
 const cache = new Map<string, { merchant: MerchantContext; at: number }>();
 
-async function loadMerchant(id: string): Promise<MerchantContext | undefined> {
+/** Merchant by id (cached 60 s). Jobs use it to run per shop. */
+export async function loadMerchant(id: string): Promise<MerchantContext | undefined> {
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.merchant;
   const [row] = await getDb()<

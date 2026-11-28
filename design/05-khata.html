@@ -1,0 +1,428 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VyaparAI — Khata</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="87174c328b04a815===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas-primary': '#F7F5F0',
+        'canvas-alt': '#F2F0EA',
+        'accent-primary': '#BFDBFE',
+        'accent-action': '#93C5FD',
+        'accent-ink': '#1E40AF',
+        'accent-focus': '#60A5FA',
+        'accent-soft': '#EFF6FF',
+        'ink-primary': '#1C1917',
+        'ink-hover': '#44403C',
+        'ink-secondary': '#6E6763',
+        'ink-muted': '#A8A29E',
+        'border-default': '#E7E5E4',
+        'border-subtle': '#F5F5F4',
+        'border-strong': '#D6D3D1',
+        'semantic-success-ink': '#166534',
+        'semantic-success-bg': '#F0FDF4',
+        'semantic-success-border': '#BBF7D0',
+        'semantic-error-ink': '#991B1B',
+        'semantic-error-bg': '#FEF2F2',
+        'semantic-error-border': '#FECACA',
+        'semantic-warning-ink': '#92400E',
+        'semantic-warning-bg': '#FFFBEB',
+        'semantic-warning-border': '#FDE68A',
+        'light-primary': '#1C1917',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#BFDBFE',
+        'light-on-primary-container': '#1E40AF',
+        'light-secondary': '#1E40AF',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#EFF6FF',
+        'light-on-secondary-container': '#1E40AF',
+        'light-tertiary': '#78716C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#1C1917',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#F2F0EA',
+        'light-on-error-container': '#1C1917',
+        'light-success': '#1C1917',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#EFF6FF',
+        'light-on-success-container': '#1E40AF',
+        'light-background': '#F7F5F0',
+        'light-on-background': '#1C1917',
+        'light-surface': '#F7F5F0',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F0EA',
+        'light-surface-container': '#FAFAF9',
+        'light-surface-container-high': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-surface-variant': '#F2F0EA',
+        'light-on-surface-variant': '#736C68',
+        'light-outline': '#A8A29E',
+        'light-outline-variant': '#E7E5E4',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '4px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'serif': ['"Playfair Display"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+        'hindi': ['"Noto Sans Devanagari"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1.44px', fontWeight: '800' }],
+        'display-lg-mobile': ['36px', { lineHeight: '40px', letterSpacing: '-1.08px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.56px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'serif-accent': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'mono-label': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'hindi-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'hindi-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'hindi-sm': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.8px', fontWeight: '500' }],
+        'nav-label': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '200ms',
+        'surface-enter': '300ms',
+        'surface-exit': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 0.2, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;family=Playfair+Display:ital,wght@0,500;0,600;1,500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-canvas-primary text-ink-primary font-body antialiased">
+
+  <div class="min-h-screen max-w-md mx-auto bg-canvas-primary flex flex-col relative">
+
+    <!-- Tab Screen Header: Page title on left + Add entry top right -->
+    <header class="sticky top-0 z-20 bg-canvas-primary border-b border-border-default px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+      <div class="flex flex-col">
+        <h1 data-design-text-token="hindi-lg" class="font-hindi text-hindi-lg text-ink-primary">खाता</h1>
+        <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Khata (udhaar)</p>
+      </div>
+
+      <button id="addEntryBtn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-4 py-2 rounded-sm bg-ink-primary text-white font-label text-label-lg tracking-wide transition-colors duration-state-change ease-state-change hover:bg-ink-hover shrink-0">
+        <span data-design-text-token="label-lg">+ Add entry</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-gutter-md pt-gutter-md pb-28 flex flex-col gap-gutter-md">
+
+      <!-- Summary Card + Remind All Overdue CTA -->
+      <!-- COMPONENT: card-elevated -->
+      <section aria-label="Khata summary" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+        <div class="flex items-start justify-between gap-gutter-sm">
+          <div class="flex flex-col">
+            <h2 data-design-text-token="hindi-lg" class="font-hindi text-hindi-lg text-ink-primary">कुल बाकी</h2>
+            <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Total baaki / Total due</p>
+          </div>
+
+          <button id="remindAllBtn" type="button" class="min-h-11 px-3 py-2 rounded-sm bg-transparent border border-border-strong text-ink-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-canvas-alt shrink-0">
+            <span data-design-text-token="label-md">Remind all overdue</span>
+          </button>
+        </div>
+
+        <p data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile font-extrabold text-ink-primary tabular-nums">₹14,250</p>
+
+        <div class="pt-gutter-sm border-t border-border-subtle flex items-center justify-between gap-gutter-sm">
+          <span data-design-text-token="body-md" class="font-serif italic text-body-md text-ink-secondary">Recovered this month</span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-success-ink tabular-nums">₹6,800</span>
+        </div>
+      </section>
+
+      <!-- Search Bar -->
+      <div class="relative">
+        <label for="customerSearch" class="sr-only">Customer dhundho</label>
+        <svg class="w-5 h-5 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input id="customerSearch" type="search" placeholder="Customer dhundho" class="w-full min-h-11 pl-11 pr-gutter-md rounded bg-white border border-border-strong font-body text-body-md text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-accent-action focus:border-accent-action">
+      </div>
+
+      <!-- Segmented Control -->
+      <div role="tablist" aria-label="Sort customers" class="grid grid-cols-2 gap-1 p-1 rounded-lg bg-canvas-alt border border-border-default">
+        <button type="button" data-sort="oldest" aria-selected="true" class="sort-tab min-h-11 px-gutter-sm py-gutter-xs rounded-sm bg-ink-primary text-white font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">Sabse purana / Oldest</span>
+        </button>
+        <button type="button" data-sort="highest" aria-selected="false" class="sort-tab min-h-11 px-gutter-sm py-gutter-xs rounded-sm text-ink-secondary font-label text-label-md transition-colors duration-state-change ease-state-change hover:text-ink-primary">
+          <span data-design-text-token="label-md">Sabse zyada / Highest</span>
+        </button>
+      </div>
+
+      <!-- Customer Khata List (Tappable rows for customer history + WhatsApp reminder icon) -->
+      <section aria-label="Customer due list">
+        <!-- COMPONENT: list-two-line -->
+        <ul id="khataList" data-component-id="list-two-line" data-component-type="list" data-component-variant="two-line" class="rounded-lg border border-border-default shadow-sm bg-white divide-y divide-border-subtle">
+          <!-- Row 1: Deepak Tiwari (21 days) -->
+          <li data-name="Deepak Tiwari" data-days="21" data-amount="2100" class="khata-row px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <a href="#customer-deepak" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+              <div class="w-10 h-10 rounded bg-canvas-alt border border-border-default text-ink-primary flex items-center justify-center shrink-0" aria-hidden="true">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">DT</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <div class="flex flex-wrap items-center gap-gutter-xs">
+                  <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Deepak Tiwari</span>
+                  <span data-design-text-token="label-md" class="px-2 py-0.5 rounded-sm bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning-ink font-label text-label-md">Purana</span>
+                </div>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">21 din se / 21 days</span>
+              </div>
+            </a>
+
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-error-ink tabular-nums">₹2,100</span>
+              <button type="button" aria-label="Send WhatsApp reminder to Deepak Tiwari" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+                </svg>
+              </button>
+            </div>
+          </li>
+
+          <!-- Row 2: Sunita Devi (18 days) -->
+          <li data-name="Sunita Devi" data-days="18" data-amount="1200" class="khata-row px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <a href="#customer-sunita" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+              <div class="w-10 h-10 rounded bg-canvas-alt border border-border-default text-ink-primary flex items-center justify-center shrink-0" aria-hidden="true">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">SD</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <div class="flex flex-wrap items-center gap-gutter-xs">
+                  <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Sunita Devi</span>
+                  <span data-design-text-token="label-md" class="px-2 py-0.5 rounded-sm bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning-ink font-label text-label-md">Purana</span>
+                </div>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">18 din se / 18 days</span>
+              </div>
+            </a>
+
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-error-ink tabular-nums">₹1,200</span>
+              <button type="button" aria-label="Send WhatsApp reminder to Sunita Devi" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+                </svg>
+              </button>
+            </div>
+          </li>
+
+          <!-- Row 3: Mohanlal Gupta (16 days) -->
+          <li data-name="Mohanlal Gupta" data-days="16" data-amount="3450" class="khata-row px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <a href="#customer-mohanlal" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+              <div class="w-10 h-10 rounded bg-canvas-alt border border-border-default text-ink-primary flex items-center justify-center shrink-0" aria-hidden="true">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">MG</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <div class="flex flex-wrap items-center gap-gutter-xs">
+                  <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Mohanlal Gupta</span>
+                  <span data-design-text-token="label-md" class="px-2 py-0.5 rounded-sm bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning-ink font-label text-label-md">Purana</span>
+                </div>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">16 din se / 16 days</span>
+              </div>
+            </a>
+
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-error-ink tabular-nums">₹3,450</span>
+              <button type="button" aria-label="Send WhatsApp reminder to Mohanlal Gupta" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+                </svg>
+              </button>
+            </div>
+          </li>
+
+          <!-- Row 4: Ramesh Patil (9 days) -->
+          <li data-name="Ramesh Patil" data-days="9" data-amount="650" class="khata-row px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <a href="#customer-ramesh" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+              <div class="w-10 h-10 rounded bg-canvas-alt border border-border-default text-ink-primary flex items-center justify-center shrink-0" aria-hidden="true">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">RP</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Ramesh Patil</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">9 din se / 9 days</span>
+              </div>
+            </a>
+
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-error-ink tabular-nums">₹650</span>
+              <button type="button" aria-label="Send WhatsApp reminder to Ramesh Patil" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+                </svg>
+              </button>
+            </div>
+          </li>
+
+          <!-- Row 5: Kavita Joshi (5 days) -->
+          <li data-name="Kavita Joshi" data-days="5" data-amount="890" class="khata-row px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <a href="#customer-kavita" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+              <div class="w-10 h-10 rounded bg-canvas-alt border border-border-default text-ink-primary flex items-center justify-center shrink-0" aria-hidden="true">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">KJ</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Kavita Joshi</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">5 din se / 5 days</span>
+              </div>
+            </a>
+
+            <div class="flex items-center gap-gutter-sm shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-error-ink tabular-nums">₹890</span>
+              <button type="button" aria-label="Send WhatsApp reminder to Kavita Joshi" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+                </svg>
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation: [ Home ] [ Khata ] [ Speak ] [ Suggestions (3) ] [ Stock ] -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-20 bg-canvas-primary border-t border-border-default">
+      <ul data-component-id="list-interactive" data-component-type="list" data-component-variant="interactive" class="grid grid-cols-5 items-end h-16 pb-1">
+        <li>
+          <a href="../home/Home.html" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Home</span>
+          </a>
+        </li>
+        <li>
+          <a href="#khata" aria-current="page" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-primary font-semibold">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Khata</span>
+          </a>
+        </li>
+        <li class="flex flex-col items-center justify-end">
+          <a href="../voice-khata-entry/VoiceKhataEntry.html" aria-label="Speak — Boliye" class="-mt-5 flex flex-col items-center justify-center gap-0.5 text-ink-primary">
+            <span class="w-12 h-12 rounded bg-ink-primary text-white shadow-sm border-2 border-canvas-primary inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-ink-hover">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" x2="12" y1="19" y2="22"></line>
+              </svg>
+            </span>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label text-ink-primary">Speak</span>
+          </a>
+        </li>
+        <li>
+          <a href="../suggestions/Suggestions.html" class="relative min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <span class="relative inline-flex items-center justify-center">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path>
+                <path d="M9 18h6"></path>
+                <path d="M10 22h4"></path>
+              </svg>
+              <span data-design-text-token="nav-label" class="ml-1 px-1 rounded-sm bg-accent-primary text-accent-ink font-mono text-nav-label tabular-nums">3</span>
+            </span>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Suggestions</span>
+          </a>
+        </li>
+        <li>
+          <a href="../festival-restock/FestivalRestock.html" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m7.5 4.27 9 5.15"></path>
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+              <path d="m3.3 7 8.7 5 8.7-5"></path>
+              <path d="M12 22V12"></path>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Stock</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      var searchInput = document.getElementById('customerSearch');
+      var list = document.getElementById('khataList');
+      var rows = Array.prototype.slice.call(document.querySelectorAll('.khata-row'));
+      var sortTabs = document.querySelectorAll('.sort-tab');
+
+      if (searchInput) {
+        searchInput.addEventListener('input', function () {
+          var q = searchInput.value.trim().toLowerCase();
+          rows.forEach(function (row) {
+            var name = row.getAttribute('data-name').toLowerCase();
+            if (name.indexOf(q) !== -1) {
+              row.classList.remove('hidden');
+            } else {
+              row.classList.add('hidden');
+            }
+          });
+        });
+      }
+
+      sortTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var mode = tab.getAttribute('data-sort');
+          sortTabs.forEach(function (t) {
+            t.setAttribute('aria-selected', 'false');
+            t.className = 'sort-tab min-h-11 px-gutter-sm py-gutter-xs rounded-sm text-ink-secondary font-label text-label-md transition-colors duration-state-change ease-state-change hover:text-ink-primary';
+          });
+          tab.setAttribute('aria-selected', 'true');
+          tab.className = 'sort-tab min-h-11 px-gutter-sm py-gutter-xs rounded-sm bg-ink-primary text-white font-label text-label-md transition-colors duration-state-change ease-state-change';
+
+          rows.sort(function (a, b) {
+            if (mode === 'highest') {
+              return Number(b.getAttribute('data-amount')) - Number(a.getAttribute('data-amount'));
+            }
+            return Number(b.getAttribute('data-days')) - Number(a.getAttribute('data-days'));
+          });
+          rows.forEach(function (row) {
+            list.appendChild(row);
+          });
+        });
+      });
+    })();
+  </script>
+
+
+
+</body></html>

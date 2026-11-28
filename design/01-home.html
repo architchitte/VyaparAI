@@ -1,0 +1,427 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VyaparAI — Home</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="87174c328b04a815===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas-primary': '#F7F5F0',
+        'canvas-alt': '#F2F0EA',
+        'accent-primary': '#BFDBFE',
+        'accent-action': '#93C5FD',
+        'accent-ink': '#1E40AF',
+        'accent-focus': '#60A5FA',
+        'accent-soft': '#EFF6FF',
+        'ink-primary': '#1C1917',
+        'ink-hover': '#44403C',
+        'ink-secondary': '#6E6763',
+        'ink-muted': '#A8A29E',
+        'border-default': '#E7E5E4',
+        'border-subtle': '#F5F5F4',
+        'border-strong': '#D6D3D1',
+        'semantic-success-ink': '#166534',
+        'semantic-success-bg': '#F0FDF4',
+        'semantic-success-border': '#BBF7D0',
+        'semantic-error-ink': '#991B1B',
+        'semantic-error-bg': '#FEF2F2',
+        'semantic-error-border': '#FECACA',
+        'semantic-warning-ink': '#92400E',
+        'semantic-warning-bg': '#FFFBEB',
+        'semantic-warning-border': '#FDE68A',
+        'light-primary': '#1C1917',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#BFDBFE',
+        'light-on-primary-container': '#1E40AF',
+        'light-secondary': '#1E40AF',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#EFF6FF',
+        'light-on-secondary-container': '#1E40AF',
+        'light-tertiary': '#78716C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#1C1917',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#F2F0EA',
+        'light-on-error-container': '#1C1917',
+        'light-success': '#1C1917',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#EFF6FF',
+        'light-on-success-container': '#1E40AF',
+        'light-background': '#F7F5F0',
+        'light-on-background': '#1C1917',
+        'light-surface': '#F7F5F0',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F0EA',
+        'light-surface-container': '#FAFAF9',
+        'light-surface-container-high': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-surface-variant': '#F2F0EA',
+        'light-on-surface-variant': '#736C68',
+        'light-outline': '#A8A29E',
+        'light-outline-variant': '#E7E5E4',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '4px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'serif': ['"Playfair Display"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+        'hindi': ['"Noto Sans Devanagari"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1.44px', fontWeight: '800' }],
+        'display-lg-mobile': ['36px', { lineHeight: '40px', letterSpacing: '-1.08px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.56px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'serif-accent': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'mono-label': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'hindi-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'hindi-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'hindi-sm': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.8px', fontWeight: '500' }],
+        'nav-label': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '200ms',
+        'surface-enter': '300ms',
+        'surface-exit': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 0.2, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;family=Playfair+Display:ital,wght@0,500;0,600;1,500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-canvas-primary text-ink-primary font-body antialiased">
+
+  <div class="min-h-screen max-w-md mx-auto bg-canvas-primary flex flex-col relative">
+
+    <!-- Top Header (Greeting on Home only + Language Toggle + Bell + Profile Avatar) -->
+    <header class="sticky top-0 z-20 bg-canvas-primary border-b border-border-default px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+      <div class="flex flex-col min-w-0">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md font-bold tracking-tight text-ink-primary">Namaste, Ramesh ji</h1>
+        <p data-design-text-token="body-md" class="font-serif italic text-body-md text-ink-secondary">Sharma Kirana Store</p>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs shrink-0">
+        <!-- Language Toggle -->
+        <button id="langToggle" type="button" aria-label="Toggle language between Hindi and English" class="min-h-11 px-1 rounded bg-white border border-border-default flex items-center gap-1 transition-colors duration-state-change ease-state-change hover:bg-canvas-alt">
+          <span id="langHi" data-design-text-token="hindi-sm" class="font-hindi text-hindi-sm px-2 py-1 rounded-sm bg-ink-primary text-white">हिं</span>
+          <span id="langEn" data-design-text-token="label-md" class="font-label text-label-md px-1.5 text-ink-secondary">EN</span>
+        </button>
+
+        <!-- Bell Icon -->
+        <!-- COMPONENT: button-icon -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications" class="relative inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-action">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+          </svg>
+          <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-sm bg-accent-focus" aria-hidden="true"></span>
+        </button>
+
+        <!-- Profile Avatar -->
+        <a href="#profile" aria-label="Profile — Ramesh ji" class="w-11 h-11 rounded bg-canvas-alt text-ink-primary border border-border-default inline-flex items-center justify-center font-label text-label-lg font-semibold transition-colors duration-state-change ease-state-change hover:bg-white">
+          <span data-design-text-token="label-lg">RJ</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-gutter-md pt-gutter-md pb-28 flex flex-col gap-gutter-md">
+
+      <!-- Hero Card: Today's Sales -->
+      <!-- COMPONENT: card-elevated -->
+      <section aria-label="Today&#39;s sales" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+        <div class="flex flex-col">
+          <h2 data-design-text-token="hindi-lg" class="font-hindi text-hindi-lg text-ink-primary">आज की बिक्री</h2>
+          <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Today&#39;s sales</p>
+        </div>
+
+        <div class="flex items-end justify-between gap-gutter-md pt-gutter-xs">
+          <div class="flex flex-col gap-gutter-sm">
+            <p data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile font-extrabold text-ink-primary tabular-nums">₹8,450</p>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-semantic-success-bg border border-semantic-success-border text-semantic-success-ink font-label text-label-md tabular-nums w-fit">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+                <polyline points="16 7 22 7 22 13"></polyline>
+              </svg>
+              <span data-design-text-token="label-md">+12% vs last Monday</span>
+            </span>
+          </div>
+
+          <!-- Mini Line Sparkline -->
+          <div class="w-28 h-12 shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 112 48" fill="none" class="w-full h-full overflow-visible">
+              <path d="M4 38 L22 33 L40 35 L58 24 L76 26 L94 14 L108 8" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+              <circle cx="108" cy="8" r="3.5" fill="#60A5FA" stroke="#1C1917" stroke-width="1.5"></circle>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- Highlighted Card: 3 Suggestions Waiting -->
+      <!-- COMPONENT: card-action -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-lg bg-white border border-accent-action shadow-sm p-5 flex items-center justify-between gap-gutter-md">
+        <div class="flex items-start gap-gutter-sm">
+          <svg class="w-5 h-5 text-accent-ink shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
+          </svg>
+          <div class="flex flex-col">
+            <h2 data-design-text-token="hindi-md" class="font-hindi text-hindi-md text-ink-primary">3 सुझाव तैयार हैं</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">3 suggestions waiting for you</p>
+          </div>
+        </div>
+        <div class="shrink-0">
+          <!-- COMPONENT: button-primary -->
+          <a href="../suggestions/Suggestions.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-sm bg-ink-primary text-white font-label text-label-lg tracking-wide transition-colors duration-state-change ease-state-change hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-action">
+            <span data-design-text-token="label-lg">Review</span>
+          </a>
+        </div>
+      </article>
+
+      <!-- Live Payments Card -->
+      <section aria-label="Live payments" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-baseline justify-between">
+          <div>
+            <h2 data-design-text-token="hindi-md" class="font-hindi text-hindi-md text-ink-primary">लाइव पेमेंट</h2>
+            <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Live payments</p>
+          </div>
+          <a href="../payment-check-result/PaymentCheckResult.html" data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-wider text-ink-primary underline underline-offset-4 hover:text-accent-ink">UPI check</a>
+        </div>
+
+        <!-- COMPONENT: list-two-line -->
+        <ul data-component-id="list-two-line" data-component-type="list" data-component-variant="two-line" class="rounded-lg border border-border-default shadow-sm bg-white divide-y divide-border-subtle">
+          <li class="px-gutter-md py-gutter-sm min-h-14 flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded bg-semantic-success-bg border border-semantic-success-border text-semantic-success-ink inline-flex items-center justify-center shrink-0" aria-hidden="true">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 7 7 17"></path>
+                  <path d="M17 17H7V7"></path>
+                </svg>
+              </span>
+              <div class="flex flex-col">
+                <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Priya</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">2 min ago</span>
+              </div>
+            </div>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-success-ink tabular-nums">+₹340</span>
+          </li>
+
+          <li class="px-gutter-md py-gutter-sm min-h-14 flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded bg-semantic-success-bg border border-semantic-success-border text-semantic-success-ink inline-flex items-center justify-center shrink-0" aria-hidden="true">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 7 7 17"></path>
+                  <path d="M17 17H7V7"></path>
+                </svg>
+              </span>
+              <div class="flex flex-col">
+                <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Amit Verma</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">9 min ago</span>
+              </div>
+            </div>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-success-ink tabular-nums">+₹685</span>
+          </li>
+
+          <li class="px-gutter-md py-gutter-sm min-h-14 flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded bg-semantic-success-bg border border-semantic-success-border text-semantic-success-ink inline-flex items-center justify-center shrink-0" aria-hidden="true">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 7 7 17"></path>
+                  <path d="M17 17H7V7"></path>
+                </svg>
+              </span>
+              <div class="flex flex-col">
+                <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Sunita Devi</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">18 min ago</span>
+              </div>
+            </div>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md font-bold text-semantic-success-ink tabular-nums">+₹190</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 2x2 Quick Actions Grid -->
+      <section aria-label="Quick actions" class="flex flex-col gap-gutter-sm">
+        <div>
+          <h2 data-design-text-token="hindi-md" class="font-hindi text-hindi-md text-ink-primary">त्वरित कार्य</h2>
+          <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Quick actions</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-gutter-sm items-stretch">
+          <a href="../khata/Khata.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full min-h-24 rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container">
+            <svg class="w-6 h-6 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+            <div class="flex flex-col">
+              <span data-design-text-token="hindi-sm" class="font-hindi text-hindi-sm text-ink-primary">खाता (उधार)</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">Khata (udhaar)</span>
+            </div>
+          </a>
+
+          <a href="#regulars" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full min-h-24 rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container">
+            <svg class="w-6 h-6 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <div class="flex flex-col">
+              <span data-design-text-token="hindi-sm" class="font-hindi text-hindi-sm text-ink-primary">नियमित ग्राहक</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">Regulars</span>
+            </div>
+          </a>
+
+          <a href="../festival-restock/FestivalRestock.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full min-h-24 rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container">
+            <svg class="w-6 h-6 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m7.5 4.27 9 5.15"></path>
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+              <path d="m3.3 7 8.7 5 8.7-5"></path>
+              <path d="M12 22V12"></path>
+            </svg>
+            <div class="flex flex-col">
+              <span data-design-text-token="hindi-sm" class="font-hindi text-hindi-sm text-ink-primary">स्टॉक भरें</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">Restock</span>
+            </div>
+          </a>
+
+          <a href="../evening-briefing/EveningBriefing.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full min-h-24 rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container">
+            <svg class="w-6 h-6 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <div class="flex flex-col">
+              <span data-design-text-token="hindi-sm" class="font-hindi text-hindi-sm text-ink-primary">शाम की रिपोर्ट</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">Evening briefing</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation: [ Home ] [ Khata ] [ Speak ] [ Suggestions (3) ] [ Stock ] -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-20 bg-canvas-primary border-t border-border-default">
+      <ul data-component-id="list-interactive" data-component-type="list" data-component-variant="interactive" class="grid grid-cols-5 items-end h-16 pb-1">
+        <li>
+          <a href="#home" aria-current="page" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-primary font-semibold">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Home</span>
+          </a>
+        </li>
+        <li>
+          <a href="../khata/Khata.html" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Khata</span>
+          </a>
+        </li>
+        <li class="flex flex-col items-center justify-end">
+          <a href="../voice-khata-entry/VoiceKhataEntry.html" aria-label="Speak — Boliye" class="-mt-5 flex flex-col items-center justify-center gap-0.5 text-ink-primary">
+            <span class="w-12 h-12 rounded bg-ink-primary text-white shadow-sm border-2 border-canvas-primary inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-ink-hover">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" x2="12" y1="19" y2="22"></line>
+              </svg>
+            </span>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label text-ink-primary">Speak</span>
+          </a>
+        </li>
+        <li>
+          <a href="../suggestions/Suggestions.html" class="relative min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <span class="relative inline-flex items-center justify-center">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path>
+                <path d="M9 18h6"></path>
+                <path d="M10 22h4"></path>
+              </svg>
+              <span data-design-text-token="nav-label" class="ml-1 px-1 rounded-sm bg-accent-primary text-accent-ink font-mono text-nav-label tabular-nums">3</span>
+            </span>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Suggestions</span>
+          </a>
+        </li>
+        <li>
+          <a href="../festival-restock/FestivalRestock.html" class="min-h-14 flex flex-col items-center justify-center gap-gutter-xs text-ink-secondary hover:text-ink-primary">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m7.5 4.27 9 5.15"></path>
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+              <path d="m3.3 7 8.7 5 8.7-5"></path>
+              <path d="M12 22V12"></path>
+            </svg>
+            <span data-design-text-token="nav-label" class="font-label text-nav-label">Stock</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      var langToggle = document.getElementById('langToggle');
+      var langHi = document.getElementById('langHi');
+      var langEn = document.getElementById('langEn');
+      var isHindiPrimary = true;
+
+      if (langToggle) {
+        langToggle.addEventListener('click', function () {
+          isHindiPrimary = !isHindiPrimary;
+          if (isHindiPrimary) {
+            langHi.className = 'font-hindi text-hindi-sm px-2 py-1 rounded-sm bg-ink-primary text-white';
+            langEn.className = 'font-label text-label-md px-1.5 text-ink-secondary';
+          } else {
+            langEn.className = 'font-label text-label-md px-2 py-1 rounded-sm bg-ink-primary text-white';
+            langHi.className = 'font-hindi text-hindi-sm px-1.5 text-ink-secondary';
+          }
+        });
+      }
+    })();
+  </script>
+
+
+
+</body></html>

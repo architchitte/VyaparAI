@@ -25,11 +25,13 @@
       "expo-router",
       "expo-status-bar",
       [
-        "expo-av",
+        "expo-audio",
         {
           "microphonePermission": "VyaparAI को आपकी आवाज़ सुनने के लिए माइक्रोफ़ोन चाहिए।"
         }
-      ]
+      ],
+      "expo-font",
+      "expo-asset"
     ],
     "scheme": "vyaparai",
     "extra": {

@@ -1,0 +1,403 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VyaparAI — Festival Restock</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="87174c328b04a815===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas-primary': '#F7F5F0',
+        'canvas-alt': '#F2F0EA',
+        'accent-primary': '#BFDBFE',
+        'accent-action': '#93C5FD',
+        'accent-ink': '#1E40AF',
+        'accent-focus': '#60A5FA',
+        'accent-soft': '#EFF6FF',
+        'ink-primary': '#1C1917',
+        'ink-hover': '#44403C',
+        'ink-secondary': '#6E6763',
+        'ink-muted': '#A8A29E',
+        'border-default': '#E7E5E4',
+        'border-subtle': '#F5F5F4',
+        'border-strong': '#D6D3D1',
+        'semantic-success-ink': '#166534',
+        'semantic-success-bg': '#F0FDF4',
+        'semantic-success-border': '#BBF7D0',
+        'semantic-error-ink': '#991B1B',
+        'semantic-error-bg': '#FEF2F2',
+        'semantic-error-border': '#FECACA',
+        'semantic-warning-ink': '#92400E',
+        'semantic-warning-bg': '#FFFBEB',
+        'semantic-warning-border': '#FDE68A',
+        'light-primary': '#1C1917',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#BFDBFE',
+        'light-on-primary-container': '#1E40AF',
+        'light-secondary': '#1E40AF',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#EFF6FF',
+        'light-on-secondary-container': '#1E40AF',
+        'light-tertiary': '#78716C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#1C1917',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#F2F0EA',
+        'light-on-error-container': '#1C1917',
+        'light-success': '#1C1917',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#EFF6FF',
+        'light-on-success-container': '#1E40AF',
+        'light-background': '#F7F5F0',
+        'light-on-background': '#1C1917',
+        'light-surface': '#F7F5F0',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F0EA',
+        'light-surface-container': '#FAFAF9',
+        'light-surface-container-high': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-surface-variant': '#F2F0EA',
+        'light-on-surface-variant': '#736C68',
+        'light-outline': '#A8A29E',
+        'light-outline-variant': '#E7E5E4',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '4px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'serif': ['"Playfair Display"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+        'hindi': ['"Noto Sans Devanagari"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1.44px', fontWeight: '800' }],
+        'display-lg-mobile': ['36px', { lineHeight: '40px', letterSpacing: '-1.08px', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.56px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'serif-accent': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'mono-label': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'hindi-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'hindi-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'hindi-sm': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.8px', fontWeight: '500' }],
+        'nav-label': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '200ms',
+        'surface-enter': '300ms',
+        'surface-exit': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 0.2, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;family=Playfair+Display:ital,wght@0,500;0,600;1,500&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-canvas-primary text-ink-primary font-body antialiased">
+
+  <div class="min-h-screen max-w-md mx-auto bg-canvas-primary flex flex-col">
+
+    <!-- Sub-screen Header: Back arrow + Title only -->
+    <header class="sticky top-0 z-20 bg-canvas-primary border-b border-border-default px-gutter-md py-gutter-sm flex items-center gap-gutter-sm">
+      <!-- COMPONENT: button-icon -->
+      <a href="../suggestions/Suggestions.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Back to Suggestions" class="inline-flex items-center justify-center w-11 h-11 rounded bg-white text-ink-secondary border border-border-default transition-colors duration-state-change ease-state-change hover:text-ink-primary hover:bg-canvas-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-action shrink-0">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m12 19-7-7 7-7"></path>
+          <path d="M19 12H5"></path>
+        </svg>
+      </a>
+      <div class="flex flex-col">
+        <h1 data-design-text-token="hindi-md" class="font-hindi text-hindi-md text-ink-primary">त्योहार रीस्टॉक</h1>
+        <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Festival restock</p>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
+
+      <!-- Festival Banner with Editorial Accent & Kite Illustration -->
+      <section aria-label="Festival alert" class="rounded-lg bg-white border border-semantic-warning-border shadow-sm p-5 flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h2 data-design-text-token="hindi-lg" class="font-hindi text-hindi-lg text-ink-primary">मकर संक्रांति 10 दिन में</h2>
+          <p data-design-text-token="headline-md" class="font-serif italic text-headline-md text-semantic-warning-ink">Makar Sankranti in 10 days</p>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">4 high-demand items ready</p>
+        </div>
+
+        <svg viewBox="0 0 72 72" fill="none" class="w-16 h-16 shrink-0" aria-hidden="true">
+          <path d="M36 6 L60 28 L36 52 L12 28 Z" fill="#FFFBEB" stroke="#92400E" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M36 6 L36 52" stroke="#92400E" stroke-width="1.5"></path>
+          <path d="M12 28 Q36 20 60 28" stroke="#92400E" stroke-width="1.5" fill="none"></path>
+          <path d="M36 52 L30 62 L42 62 Z" fill="#FDE68A" stroke="#92400E" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M36 62 Q44 66 52 62" stroke="#92400E" stroke-width="1.5" stroke-linecap="round"></path>
+        </svg>
+      </section>
+
+      <!-- Supplier 1: Gupta Traders (Grocery) -->
+      <section aria-label="Gupta Traders items" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-xs">
+            <svg class="w-5 h-5 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path>
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path>
+              <path d="M2 7h20"></path>
+            </svg>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md font-bold tracking-tight text-ink-primary">Gupta Traders</h2>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-wider text-ink-secondary">Grocery · 3 items</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+
+          <!-- Item 1: Til -->
+          <article data-unit-price="140" data-qty="25" data-unit="kg" class="order-item rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <h3 data-design-text-token="headline-md" class="font-headline text-headline-md font-semibold text-ink-primary">Til (Sesame)</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">Daily 1.2 kg × 3 (festival) × 7 days = 25 kg</p>
+              </div>
+              <span data-design-text-token="body-md" class="font-mono text-body-md text-ink-secondary tabular-nums shrink-0">Stock: 3 kg</span>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+              <div class="flex flex-col">
+                <span data-design-text-token="headline-md" class="qty-label font-headline text-headline-md font-bold text-ink-primary tabular-nums">25 kg</span>
+                <span data-design-text-token="body-md" class="item-cost font-body text-body-md text-ink-secondary tabular-nums">₹140/kg · ₹3,500</span>
+              </div>
+
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" aria-label="Decrease Til quantity" class="qty-minus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">−</button>
+                <button type="button" aria-label="Increase Til quantity" class="qty-plus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">+</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Item 2: Gud -->
+          <article data-unit-price="80" data-qty="30" data-unit="kg" class="order-item rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <h3 data-design-text-token="headline-md" class="font-headline text-headline-md font-semibold text-ink-primary">Gud (Jaggery)</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">Daily 1.4 kg × 3 (festival) × 7 days = 30 kg</p>
+              </div>
+              <span data-design-text-token="body-md" class="font-mono text-body-md text-ink-secondary tabular-nums shrink-0">Stock: 5 kg</span>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+              <div class="flex flex-col">
+                <span data-design-text-token="headline-md" class="qty-label font-headline text-headline-md font-bold text-ink-primary tabular-nums">30 kg</span>
+                <span data-design-text-token="body-md" class="item-cost font-body text-body-md text-ink-secondary tabular-nums">₹80/kg · ₹2,400</span>
+              </div>
+
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" aria-label="Decrease Gud quantity" class="qty-minus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">−</button>
+                <button type="button" aria-label="Increase Gud quantity" class="qty-plus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">+</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Item 3: Moongfali -->
+          <article data-unit-price="105" data-qty="20" data-unit="kg" class="order-item rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <h3 data-design-text-token="headline-md" class="font-headline text-headline-md font-semibold text-ink-primary">Moongfali</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">Daily 0.95 kg × 3 (festival) × 7 days = 20 kg</p>
+              </div>
+              <span data-design-text-token="body-md" class="font-mono text-body-md text-ink-secondary tabular-nums shrink-0">Stock: 2 kg</span>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+              <div class="flex flex-col">
+                <span data-design-text-token="headline-md" class="qty-label font-headline text-headline-md font-bold text-ink-primary tabular-nums">20 kg</span>
+                <span data-design-text-token="body-md" class="item-cost font-body text-body-md text-ink-secondary tabular-nums">₹105/kg · ₹2,100</span>
+              </div>
+
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" aria-label="Decrease Moongfali quantity" class="qty-minus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">−</button>
+                <button type="button" aria-label="Increase Moongfali quantity" class="qty-plus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">+</button>
+              </div>
+            </div>
+          </article>
+
+        </div>
+      </section>
+
+      <!-- Supplier 2: Raju Patang Bhandar (Seasonal) -->
+      <section aria-label="Raju Patang Bhandar items" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-xs">
+            <svg class="w-5 h-5 text-ink-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path>
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path>
+              <path d="M2 7h20"></path>
+            </svg>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md font-bold tracking-tight text-ink-primary">Raju Patang Bhandar</h2>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-wider text-ink-secondary">Seasonal · 1 item</span>
+        </div>
+
+        <article data-unit-price="40" data-qty="10" data-unit="rolls" class="order-item rounded-lg bg-white border border-border-default shadow-sm p-5 flex flex-col gap-gutter-sm">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <h3 data-design-text-token="headline-md" class="font-headline text-headline-md font-semibold text-ink-primary">Kite thread</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary tabular-nums">Daily 0.5 roll × 3 (festival) × 7 days = 10 rolls</p>
+            </div>
+            <span data-design-text-token="body-md" class="font-mono text-body-md text-ink-secondary tabular-nums shrink-0">Stock: 4 rolls</span>
+          </div>
+
+          <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-border-subtle">
+            <div class="flex flex-col">
+              <span data-design-text-token="headline-md" class="qty-label font-headline text-headline-md font-bold text-ink-primary tabular-nums">10 rolls</span>
+              <span data-design-text-token="body-md" class="item-cost font-body text-body-md text-ink-secondary tabular-nums">₹40/roll · ₹400</span>
+            </div>
+
+            <div class="flex items-center gap-gutter-sm">
+              <button type="button" aria-label="Decrease Kite thread quantity" class="qty-minus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">−</button>
+              <button type="button" aria-label="Increase Kite thread quantity" class="qty-plus w-11 h-11 rounded-sm bg-white border border-border-strong text-ink-primary inline-flex items-center justify-center font-headline text-headline-md hover:bg-canvas-alt">+</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Don't Reorder Section with Offer lagao CTA -->
+      <section aria-label="Dead stock do not reorder" class="flex flex-col gap-gutter-sm">
+        <div>
+          <h2 data-design-text-token="hindi-md" class="font-hindi text-hindi-md text-ink-secondary">मत मंगवाओ</h2>
+          <p data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-widest text-ink-secondary">Mat mangwao / Don&#39;t reorder</p>
+        </div>
+
+        <ul class="rounded-lg bg-canvas-alt border border-border-default divide-y divide-border-default">
+          <li class="px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Oats (500g)</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">No sale in 30 days</span>
+            </div>
+            <button type="button" class="min-h-11 px-3 py-2 rounded-sm bg-white border border-border-strong text-ink-primary font-label text-label-md hover:bg-canvas-alt shrink-0">
+              <span data-design-text-token="label-md">Offer lagao</span>
+            </button>
+          </li>
+          <li class="px-gutter-md py-gutter-sm min-h-16 flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-ink-primary">Olive Oil (1L)</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-ink-secondary">No sale in 30 days</span>
+            </div>
+            <button type="button" class="min-h-11 px-3 py-2 rounded-sm bg-white border border-border-strong text-ink-primary font-label text-label-md hover:bg-canvas-alt shrink-0">
+              <span data-design-text-token="label-md">Offer lagao</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+    </main>
+
+    <!-- Summary Footer -->
+    <footer class="mt-auto bg-canvas-primary border-t border-border-default p-gutter-md flex flex-col gap-gutter-sm">
+      <!-- Cash Check -->
+      <div class="rounded bg-semantic-success-bg border border-semantic-success-border text-semantic-success-ink px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+        <span data-design-text-token="label-md" id="cashCheckText" class="font-label text-label-md tabular-nums">Order ₹8,400 · Cash available ₹12,000</span>
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+          <polyline points="22 4 12 14.01 9 11.01"></polyline>
+        </svg>
+      </div>
+
+      <!-- Save for later text link above primary CTA -->
+      <div class="flex justify-center">
+        <button type="button" class="min-h-10 px-gutter-md font-label text-label-md text-ink-secondary underline underline-offset-4 hover:text-ink-primary">
+          <span data-design-text-token="label-md">Save for later</span>
+        </button>
+      </div>
+
+      <!-- Full-width Primary CTA -->
+      <!-- COMPONENT: button-primary -->
+      <button id="sendOrderBtn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 rounded-sm bg-ink-primary text-white font-label text-label-lg tracking-wide transition-colors duration-state-change ease-state-change hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-action">
+        <span data-design-text-token="label-lg">Approve &amp; send</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      var items = document.querySelectorAll('.order-item');
+      var cashCheckEl = document.getElementById('cashCheckText');
+
+      function updateTotal() {
+        var total = 0;
+        items.forEach(function (item) {
+          var qty = Number(item.getAttribute('data-qty'));
+          var price = Number(item.getAttribute('data-unit-price'));
+          var unit = item.getAttribute('data-unit') === 'rolls' ? 'roll' : 'kg';
+          var costEl = item.querySelector('.item-cost');
+          var lineTotal = qty * price;
+          total += lineTotal;
+          if (costEl) {
+            costEl.textContent = '₹' + price + '/' + unit + ' · ₹' + lineTotal.toLocaleString('en-IN');
+          }
+        });
+        if (cashCheckEl) {
+          cashCheckEl.textContent = 'Order ₹' + total.toLocaleString('en-IN') + ' · Cash available ₹12,000';
+        }
+      }
+
+      items.forEach(function (item) {
+        var minus = item.querySelector('.qty-minus');
+        var plus = item.querySelector('.qty-plus');
+        var label = item.querySelector('.qty-label');
+        var unit = item.getAttribute('data-unit');
+
+        minus.addEventListener('click', function () {
+          var qty = Math.max(0, Number(item.getAttribute('data-qty')) - 1);
+          item.setAttribute('data-qty', String(qty));
+          label.textContent = qty + ' ' + unit;
+          updateTotal();
+        });
+
+        plus.addEventListener('click', function () {
+          var qty = Number(item.getAttribute('data-qty')) + 1;
+          item.setAttribute('data-qty', String(qty));
+          label.textContent = qty + ' ' + unit;
+          updateTotal();
+        });
+      });
+    })();
+  </script>
+
+
+
+</body></html>

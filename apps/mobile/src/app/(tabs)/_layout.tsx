@@ -1,42 +1,191 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
+import React from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tabs } from "expo-router";
-import type { ComponentProps } from "react";
-import type { ColorValue } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BookIcon, BoxIcon, BulbIcon, HomeIcon, MicIcon } from "@/components/Icons";
+import { useApp } from "@/context/AppContext";
+import { CARD_SHADOW, COLORS, FONTS, RADII } from "@/theme/tokens";
 
-type IconName = ComponentProps<typeof Ionicons>["name"];
+type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
-const PAYTM_BLUE = "#00BAF2";
-const PAYTM_NAVY = "#002E6E";
+const TAB_META: Record<string, { label: string }> = {
+  index: { label: "Home" },
+  khata: { label: "Khata" },
+  speak: { label: "Speak" },
+  suggestions: { label: "Suggestions" },
+  stock: { label: "Stock" },
+};
 
-function tabIcon(name: IconName) {
-  return ({ color, size }: { color: ColorValue; size: number }) => (
-    <Ionicons name={name} color={color as string} size={size} />
+function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
+  const insets = useSafeAreaInsets();
+  const { pendingSuggestions } = useApp();
+
+  return (
+    <View
+      style={[
+        styles.barOuter,
+        { paddingBottom: Math.max(insets.bottom, 6) },
+      ]}
+    >
+      <View style={styles.barInner}>
+        {state.routes.map((route, index) => {
+          const isFocused = state.index === index;
+          const meta = TAB_META[route.name] ?? { label: route.name };
+          const color = isFocused ? COLORS.inkPrimary : COLORS.inkSecondary;
+
+          const onPress = () => {
+            const event = emitter.emit({
+              type: "tabPress",
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigateToTab(route.key);
+            }
+          };
+
+          if (route.name === "speak") {
+            return (
+              <Pressable
+                key={route.key}
+                onPress={onPress}
+                accessibilityRole="button"
+                accessibilityLabel="Speak — Boliye"
+                style={styles.speakSlot}
+              >
+                <View style={[styles.speakButton, CARD_SHADOW, isFocused && styles.speakButtonActive]}>
+                  <MicIcon size={20} color={COLORS.white} />
+                </View>
+                <Text style={[styles.navLabel, styles.speakLabel]}>{meta.label}</Text>
+              </Pressable>
+            );
+          }
+
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              accessibilityRole="button"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              style={styles.tabSlot}
+            >
+              <View style={styles.iconWrap}>
+                {route.name === "index" && <HomeIcon size={20} color={color} />}
+                {route.name === "khata" && <BookIcon size={20} color={color} />}
+                {route.name === "suggestions" && (
+                  <View style={styles.suggestionIconRow}>
+                    <BulbIcon size={20} color={color} />
+                    {pendingSuggestions > 0 && (
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>{pendingSuggestions}</Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+                {route.name === "stock" && <BoxIcon size={20} color={color} />}
+              </View>
+              <Text
+                style={[
+                  styles.navLabel,
+                  { color, fontFamily: isFocused ? FONTS.semibold : FONTS.medium },
+                ]}
+                numberOfLines={1}
+              >
+                {meta.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
 export default function TabsLayout() {
   return (
     <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: PAYTM_BLUE,
-        tabBarInactiveTintColor: "#6B7280",
-        headerTitleStyle: { color: PAYTM_NAVY },
-      }}
+      tabBar={(props) => <EditorialTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
-      <Tabs.Screen name="index" options={{ title: "होम", tabBarIcon: tabIcon("home-outline") }} />
-      <Tabs.Screen name="khata" options={{ title: "खाता", tabBarIcon: tabIcon("book-outline") }} />
-      <Tabs.Screen
-        name="speak"
-        options={{
-          title: "बोलो",
-          tabBarIcon: ({ size }) => <Ionicons name="mic-circle" color={PAYTM_BLUE} size={size + 14} />,
-        }}
-      />
-      <Tabs.Screen
-        name="suggestions"
-        options={{ title: "सुझाव", tabBarIcon: tabIcon("bulb-outline") }}
-      />
-      <Tabs.Screen name="stock" options={{ title: "स्टॉक", tabBarIcon: tabIcon("cube-outline") }} />
+      <Tabs.Screen name="index" options={{ title: "Home" }} />
+      <Tabs.Screen name="khata" options={{ title: "Khata" }} />
+      <Tabs.Screen name="speak" options={{ title: "Speak" }} />
+      <Tabs.Screen name="suggestions" options={{ title: "Suggestions" }} />
+      <Tabs.Screen name="stock" options={{ title: "Stock" }} />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  barOuter: {
+    backgroundColor: COLORS.canvasPrimary,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderDefault,
+    paddingTop: 4,
+  },
+  barInner: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    height: 60,
+  },
+  tabSlot: {
+    flex: 1,
+    minHeight: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  speakSlot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingBottom: 2,
+    gap: 2,
+    marginTop: Platform.OS === "web" ? -18 : -20,
+  },
+  speakButton: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.inkPrimary,
+    borderWidth: 2,
+    borderColor: COLORS.canvasPrimary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  speakButtonActive: {
+    borderColor: COLORS.accentAction,
+  },
+  speakLabel: {
+    color: COLORS.inkPrimary,
+    fontFamily: FONTS.semibold,
+  },
+  iconWrap: {
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  suggestionIconRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  badge: {
+    marginLeft: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.accentPrimary,
+  },
+  badgeText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 13,
+    color: COLORS.accentInk,
+  },
+  navLabel: {
+    fontFamily: FONTS.medium,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.3,
+  },
+});

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { ok, parseBody, parseQuery, uuidParam } from "../lib/http";
 import { currentMerchant } from "../lib/merchant";
+import { emitToMerchant } from "../lib/realtime";
 import { createKhataEntry, getCustomerKhata, getKhataOverview, undoKhataEntry } from "../services/khata";
 
 export const khataRouter = Router();
@@ -28,9 +29,19 @@ const entryBody = z.object({
 });
 
 khataRouter.post("/khata/entries", async (req, res) => {
-  ok(res, await createKhataEntry(currentMerchant(res).id, parseBody(req, entryBody)), 201);
+  const merchantId = currentMerchant(res).id;
+  const result = await createKhataEntry(merchantId, parseBody(req, entryBody));
+  emitToMerchant(merchantId, "khata:updated", {
+    customerId: result.entry.customerId, customerName: result.customerName, balance: result.newBalance, entryId: result.entry.id, source: result.entry.source,
+  });
+  ok(res, result, 201);
 });
 
 khataRouter.post("/khata/entries/:id/undo", async (req, res) => {
-  ok(res, await undoKhataEntry(currentMerchant(res).id, uuidParam(req, "id")));
+  const merchantId = currentMerchant(res).id;
+  const result = await undoKhataEntry(merchantId, uuidParam(req, "id"));
+  emitToMerchant(merchantId, "khata:updated", {
+    customerId: result.entry.customerId, balance: result.newBalance, entryId: result.entry.id, undone: true,
+  });
+  ok(res, result);
 });

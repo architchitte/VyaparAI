@@ -15,7 +15,8 @@
     "migrate": "npm run migrate --prefix apps/api",
     "seed": "npm run seed --prefix apps/api --",
     "smoke": "npm run smoke --prefix apps/api --",
-    "smoke:voice": "npm run smoke:voice --prefix apps/api --"
+    "smoke:voice": "npm run smoke:voice --prefix apps/api --",
+    "smoke:payments": "npm run smoke:payments --prefix apps/api --"
   },
   "engines": {
     "node": ">=20"

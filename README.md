@@ -80,6 +80,29 @@ This deletes **only** the demo merchant's rows ("Sharma Kirana Store"), regenera
 
 Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543210,919812345678`) before seeding, so test messages to Mehta ji, Deepak Tiwari, ... reach your phones.
 
+## Testing with Paytm staging
+
+The default is `MOCK_PAYTM=true`: payment links open a local "test cashier" (Pay / Fail) that sends the same signed webhook Paytm
+would, so everything works offline. `npm run smoke:payments` tests that whole pipeline.
+
+To use the real **Paytm staging** gateway:
+
+1. In `apps/api/.env` set `MOCK_PAYTM=false`, `PAYTM_ENV=staging`, your staging `PAYTM_MID` and `PAYTM_KEY`
+   (dashboard → API keys). **Quote the key** if it contains `#`: `PAYTM_KEY='abc#…'` (otherwise dotenv cuts it).
+   Payment Links must be enabled on the staging MID; if Create Link answers `5023 Merchant Id is invalid`, ask Paytm to enable it.
+2. Start a public tunnel so Paytm can reach the webhook (PowerShell; install once with
+   `winget install --id Cloudflare.cloudflared`):
+   ```powershell
+   cloudflared tunnel --url http://localhost:4000
+   ```
+   Copy the `https://….trycloudflare.com` URL into `API_BASE_URL` (the webhook is `$API_BASE_URL/paytm/webhook/link`), then restart the API.
+3. `npm run dev:api` and open `http://localhost:4000/demo/live` on the projector (it creates a ₹50 demo link and shows its QR).
+   Or create one yourself: `Invoke-RestMethod -Method Post http://localhost:4000/payments/demo-link -ContentType application/json -Body '{"amount":50}'`.
+4. Pay with Paytm's staging test instruments: **UPI** VPA `7777777777@paytm` and the **Paytm UPI Test App** (enter any mPIN = success;
+   Decline = failure); **cards**: any Visa/Mastercard, future expiry, CVV `123`, OTP `489871`; net banking: pick success/failure on Paytm's page.
+5. Watch `/demo/live`: the payment appears with "✓ Verified by Paytm" once the webhook has been checked against the Transaction Status API.
+   "Paisa aaya kya?" (voice or `GET /payments/check?amount=50`) answers "Haan, ₹50 aaya, Paytm se confirm hai."
+
 ## Scripts
 
 | Command | What it does |
@@ -92,6 +115,7 @@ Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543
 | `npm run migrate` | Run `supabase/migrations/*.sql` (idempotent) |
 | `npm run seed` | Create the demo shop (`-- --reset` to re-create it) |
 | `npm run smoke` | End-to-end API checks against the running API |
+| `npm run smoke:payments` | Paytm pipeline checks in MOCK mode (cleans up its rows) |
 | `npm run smoke:voice` | Voice agent checks (add `-- --pace=13` to stay under the Gemini free-tier limit) |
 | `npm run typecheck` | Type-check api, scripts and mobile |
 

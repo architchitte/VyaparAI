@@ -13,6 +13,8 @@ export type PaymentView = {
   paymentMode: string | null;
   source: string;
   status: string;
+  /** Set for Paytm payment-link payments; null for seed / walk-in UPI rows. */
+  paytmOrderId: string | null;
 };
 
 export type TransactionDbRow = {
@@ -25,6 +27,7 @@ export type TransactionDbRow = {
   payment_mode: string | null;
   source: string;
   status: string;
+  paytm_order_id?: string | null;
 };
 
 export function toPaymentView(row: TransactionDbRow, now = new Date()): PaymentView {
@@ -41,6 +44,7 @@ export function toPaymentView(row: TransactionDbRow, now = new Date()): PaymentV
     paymentMode: row.payment_mode,
     source: row.source,
     status: row.status,
+    paytmOrderId: row.paytm_order_id ?? null,
   };
 }
 
@@ -52,7 +56,7 @@ export async function listPayments(
   const db = getDb();
   const rows = await db<TransactionDbRow[]>`
     select t.id, t.customer_id, c.name as customer_name, t.payer_name, t.amount, t.paid_at,
-           t.payment_mode, t.source, t.status
+           t.payment_mode, t.source, t.status, t.paytm_order_id
     from transactions t
     left join customers c on c.id = t.customer_id and c.merchant_id = t.merchant_id
     where t.merchant_id = ${merchantId}

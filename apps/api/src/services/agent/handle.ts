@@ -97,12 +97,15 @@ async function handlePaymentCheck(merchant: MerchantContext, intent: Intent): Pr
   if (!intent.amount) return { result: { kind: "needs_input", missing: "amount" }, reply: r.askAmount() };
   const check = await checkPayment(merchant.id, intent.amount, PAYMENT_WINDOW_MINUTES);
   const match = check.matches[0];
-  return {
-    result: { kind: "payment_check", ...check },
-    reply: match
-      ? r.paymentReceived({ amount: match.amount, name: match.isWalkIn ? "walk-in customer" : match.name, minutesAgo: match.minutesAgo })
-      : r.paymentNotReceived(),
-  };
+  let reply: Reply;
+  if (check.status === "received" && match) {
+    reply = check.verified
+      ? r.paymentVerified({ amount: match.amount })
+      : r.paymentReceived({ amount: match.amount, name: match.isWalkIn ? "walk-in customer" : match.name, minutesAgo: match.minutesAgo });
+  } else if (check.status === "pending") reply = r.paymentPending();
+  else if (check.status === "failed") reply = r.paymentFailed();
+  else reply = r.paymentNotReceived();
+  return { result: { kind: "payment_check", ...check }, reply };
 }
 
 async function handleKhataQuery(merchant: MerchantContext, intent: Intent): Promise<AgentOutcome> {

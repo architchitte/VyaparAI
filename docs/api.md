@@ -14,7 +14,7 @@ The server listens on `0.0.0.0` with CORS enabled.
 | Time | ISO 8601 UTC strings (`"2026-11-28T09:45:49.535Z"`). "Today" / "this month" use **Asia/Kolkata** boundaries. Many rows also carry `minutesAgo` and `ago` ("2 min ago", "3 hr ago", "yesterday", "5 days ago"). |
 | Validation | Every body / query is checked with zod → `400 VALIDATION_ERROR` |
 
-Common error codes: `VALIDATION_ERROR` 400, `INVALID_JSON` 400, `INVALID_ID` 400, `INVALID_MERCHANT_ID` 400,
+Common error codes: `VALIDATION_ERROR` 400, `INVALID_CHECKSUM` 400 (webhook), `PAYTM_ERROR` 502, `INVALID_JSON` 400, `INVALID_ID` 400, `INVALID_MERCHANT_ID` 400,
 `MERCHANT_REQUIRED` 400, `MERCHANT_NOT_FOUND` 404, `NOT_FOUND` 404, `ROUTE_NOT_FOUND` 404, `INTERNAL_ERROR` 500.
 
 ---
@@ -96,24 +96,107 @@ Successful payments, newest first. `limit` 1–100 (default 20). For the next pa
 } }
 ```
 
-### `GET /payments/check?amount=340&minutes=10`
+### `GET /payments/check?amount=50&minutes=10`
 
-"Paisa aaya kya?" Uses SQL `find_recent_payment`. `amount` > 0 (required), `minutes` 1–180 (default 10).
-`recent` is always the last 4 payments.
+"Paisa aaya kya?" Uses SQL `find_recent_payment` (all statuses), then `verifyWithPaytm()`: every match that has a
+Paytm order id is confirmed with the Transaction Status API (the mock store when `MOCK_PAYTM=true`).
+`amount` > 0 (required), `minutes` 1–180 (default 10). `recent` is always the last 4 successful payments.
 
 ```json
 { "data": {
   "status": "received",
-  "amount": 340,
+  "verified": true,
+  "amount": 50,
   "minutes": 10,
-  "matches": [ { "id": "34d3…", "name": "Priya Nair", "amount": 340, "minutesAgo": 2, "ago": "2 min ago",
-                 "verifiedWithPaytm": null, "…": "same fields as /transactions" } ],
+  "matches": [ { "id": "…", "name": "Smoke Tester", "amount": 50, "minutesAgo": 0, "ago": "just now", "status": "SUCCESS",
+                 "paytmOrderId": "MOCK17958647413538249", "verifiedWithPaytm": true, "…": "same fields as /transactions" } ],
   "recent": [ "…4 payments…" ]
 } }
 ```
 
-`status` is `"not_received"` with `matches: []` when nothing matched.
-`verifiedWithPaytm` is `null` until Task 5 fills `verifyWithPaytm()` (Paytm Transaction Status API).
+| `status` | meaning | voice reply (hi) |
+| --- | --- | --- |
+| `received` + `verified: true` | a SUCCESS payment, confirmed by Paytm | "Haan, ₹50 aaya, Paytm se confirm hai." |
+| `received` + `verified: false` | a SUCCESS payment without a Paytm order (seed / walk-in UPI) | "Haan, ₹340 aaya, Priya Nair se, 2 minute pehle." |
+| `pending` | only PENDING matches | "Payment pending hai, thoda ruko." |
+| `failed` | only FAILED matches | "Payment fail hua." |
+| `not_received` | nothing in the window | "Nahi aaya. Saaman mat dena." |
+
+`verifiedWithPaytm` per match: `true` / `false` (Paytm says otherwise or the amount differs) / `null` (no Paytm order id).
+
+### `POST /payments/links` → `201`
+
+```json
+{ "amount": 1200, "purpose": "udhaar", "customerId": "<uuid>", "description": "Udhaar Sunita Devi", "proposalId"?: "<uuid>" }
+```
+
+`purpose` `udhaar` | `offer` | `other`; `description` 3–30 chars. Creating a link sends nothing to anyone; sending it to a
+customer is an executor's job (after approval).
+
+```json
+{ "data": {
+  "id": "<payment_links.id>", "paytmLinkId": "1795864741353613", "shortUrl": "https://…/mock-paytm/pay/1795864741353613",
+  "orderId": "MOCK17958647413538249", "amount": 1200, "purpose": "udhaar", "description": "Udhaar Sunita Devi",
+  "customerId": "…", "proposalId": null, "provider": "mock", "status": "issued",
+  "qrDataUrl": "data:image/png;base64,…"
+} }
+```
+
+`provider` is `mock` (MOCK_PAYTM=true: `shortUrl` opens the test cashier, with localhost swapped for your Wi-Fi IP so a phone
+can open it) or `paytm` (real staging `shortUrl`). Error: `502 PAYTM_ERROR` (Paytm's result code and message).
+
+### `POST /payments/demo-link` → `201`
+
+`{ "amount": 50 }` (default 50) → same response as above with `purpose: "other"`, `description: "VyaparAI demo"`.
+
+### `POST /paytm/webhook/link` (Paytm → us; no merchant header)
+
+Link Payment Status webhook, form-urlencoded key/value pairs (JSON also accepted): `MID, ORDERID, TXNID, TXNAMOUNT, STATUS,
+RESPCODE, RESPMSG, PAYMENTMODE, TXNDATE, MERC_UNQ_REF (link id), LINKNOTES (our payment_links.id), …, CHECKSUMHASH`.
+
+1. `CHECKSUMHASH` verified with the merchant key (official `paytmchecksum`) → else `400 INVALID_CHECKSUM`
+2. the link is found by `MERC_UNQ_REF` / `LINKNOTES` → else `404 LINK_NOT_FOUND`
+3. **always** confirmed with the Transaction Status API (`/v3/order/status`); its status and amount win → `502 STATUS_CHECK_FAILED` if it can't be reached (Paytm retries), `409 ORDER_NOT_FOUND` if Paytm has no record
+4. idempotent on `transactions.paytm_order_id`: a repeated webhook returns `duplicate: true` and changes nothing
+5. SUCCESS → `transactions` row (`source: "payment_link"`, `raw` = webhook + status API), link `paid`; `udhaar` link → khata
+   `payment` entry (`entry_source: "auto"`); link with `proposal_id` → proposal `done` (udhaar) / `won_back` (offer); audit rows.
+   FAILED → `transactions` row with status FAILED, nothing else. PENDING → row with status PENDING.
+6. Socket.IO events after commit.
+
+```json
+{ "data": { "received": true, "orderId": "MOCK…", "status": "SUCCESS", "duplicate": false, "transactionId": "…",
+            "khataEntryId": null, "proposalStatus": null } }
+```
+
+### Mock Paytm (only when `MOCK_PAYTM=true`)
+
+- `GET /mock-paytm/pay/:linkId` → mobile "test cashier" page: shop, amount, payer name, **Pay (Success)** / **Fail**.
+- `POST /mock-paytm/pay/:linkId/complete` `{ "outcome": "success" | "failure", "payerName"?: "Rahul" }` → plays Paytm: records the
+  order in the mock store and POSTs a signed, Paytm-shaped webhook to `/paytm/webhook/link`. Returns
+  `{ orderId, webhookStatus, webhookResponse, webhookPayload }` (tests replay `webhookPayload`). `PAYERNAME` is a mock-only field.
+  The mock store is in memory: links created before an API restart can't be paid in mock mode.
+
+### `GET /demo/live` (no merchant header; `?merchantId=` optional)
+
+Projector page: big ₹50 QR (creates a demo link on load and after each payment), live feed animating on `payment:new`
+with a "✓ Verified by Paytm" badge, failed payments in red. Light theme, teal `#0F766E`.
+
+### Real-time (Socket.IO, same port)
+
+```js
+import { io } from "socket.io-client";
+const socket = io(API_BASE_URL, { query: { merchantId } }); // joins room merchant:<id> (default DEMO_MERCHANT_ID)
+socket.on("payment:new", (e) => …);
+```
+
+| event | payload |
+| --- | --- |
+| `payment:new` | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
+| `payment:failed` / `payment:pending` | same shape |
+| `khata:updated` | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` (also after POST /khata/entries and undo) |
+| `proposal:updated` | `{ proposalId, status }` (e.g. `won_back` after an offer link is paid) |
+
+We use Socket.IO instead of Supabase Realtime because the app has no login, so RLS would block it.
 
 ---
 

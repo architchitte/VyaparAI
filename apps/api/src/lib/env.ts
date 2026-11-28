@@ -40,6 +40,9 @@ const envSchema = z.object({
   PAYTM_MID: optionalString,
   PAYTM_KEY: optionalString,
   PAYTM_ENV: z.enum(["staging", "production"]).default("staging"),
+  // Optional host overrides (required for production: the docs read in Task 5 only show staging hosts)
+  PAYTM_LINK_HOST: z.url().optional().or(z.literal("").transform(() => undefined)),
+  PAYTM_STATUS_HOST: z.url().optional().or(z.literal("").transform(() => undefined)),
 
   // WhatsApp Cloud API
   WHATSAPP_TOKEN: optionalString,

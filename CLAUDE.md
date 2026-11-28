@@ -33,7 +33,7 @@ Read this before every task.
   - LLM: **Google Gemini**, a Flash-class model whose ID comes from `GEMINI_MODEL` (never hardcode a model name), via `@google/genai` (`MOCK_LLM`). Wrapped in `apps/api/src/lib/llm.ts`: `generateText(prompt, systemInstruction?)` and `generateJson<T>(prompt, zodSchema, systemInstruction?, { thinking?, timeoutMs? })` (structured output + zod validation, default 15 s timeout, one retry; errors are `LlmError` with `kind`). Thinking level for voice parsing from `GEMINI_THINKING` (default low; `minimal` is ~4× faster on flash-lite). **All other code must call these helpers, never the SDK directly.**
   - Sarvam AI (`apps/api/src/lib/sarvam.ts`, plain fetch): STT `saaras:v4` mode `codemix` (≤30 s; normalise the upload type first: Sarvam rejects `audio/m4a` but accepts the same bytes as `audio/x-m4a`; unlisted formats or a 400 → ffmpeg-static to 16 kHz mono WAV via `lib/audio.ts`), TTS `bulbul:v3` speaker `ritu`, MP3, `enable_preprocessing`, in-memory cache by (text, language) pre-warmed with fixed Hindi replies at startup; timeouts STT 6 s / TTS 5 s (`MOCK_VOICE`: STT returns the client's `text`, TTS returns no audio).
   - **Gemini free tier is 5 requests/min and only 20 requests/day per model.** When it is out, slow or failing, the voice agent's rule parser answers (see Voice agent).
-  - Paytm Payment Gateway STAGING: payment links, webhook, Transaction Status API (`MOCK_PAYTM`)
+  - Paytm Payments STAGING (`apps/api/src/lib/paytm/`, see **Payments** below; `MOCK_PAYTM`)
   - WhatsApp Cloud API (`MOCK_WHATSAPP`)
 - Forecasting is TypeScript only (moving average × festival boost). No Python.
 
@@ -68,7 +68,18 @@ Read this before every task.
 - Time: use lib/time.ts (`startOfToday`, `startOfMonth`, `daysAgo`, `formatAgo`), IST boundaries only.
 - Writes: every write calls `logAudit(...)` inside the same transaction.
 - DB: `getDb()` (postgres.js, numeric → number, pool of 5 warmed at startup by `keepDbWarm()`). **Supabase session pooler allows only 15 clients in total**: never leave extra API copies running (index.ts exits if the port is taken). SQL helpers: `find_recent_payment`, `lapsed_regulars`, `customer_balances`, `khata_balances(merchant)` (FIFO ageing, migration 003).
-- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · dev only: `POST /dev/proposals/test`.
+- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · `GET /demo/live` · mock only: `GET /mock-paytm/pay/:linkId`, `POST /mock-paytm/pay/:linkId/complete` · dev only: `POST /dev/proposals/test`.
+
+## Payments (Paytm) — apps/api/src/lib/paytm/, services/paymentLinks.ts, services/paytmWebhook.ts
+- `lib/paytm/index.ts` picks `real.ts` (MOCK_PAYTM=false) or `mock.ts` (true); same signatures: `createPaymentLink`, `getTransactionStatus`, `verifyChecksum`. Merchant key server-side only.
+- Hosts (docs read in Task 5, keyed by PAYTM_ENV in `config.ts`): staging links `https://securestage.paytmpayments.com` (/link/create), staging status `https://securegw-stage.paytmpayments.in` (/v3/order/status) — two different hosts. Production hosts were not in the docs: set PAYTM_LINK_HOST / PAYTM_STATUS_HOST.
+- Checksum = official `paytmchecksum` (generateSignature → Promise, verifySignature → sync bool, mutates its input; JSON APIs sign the exact body string sent). Key must be 16 bytes: **quote PAYTM_KEY in .env** (it can contain `#`).
+- Staging quirks seen: linkName must be letters/digits only (a space → 5007); unknown order on the status API → TXN_FAILURE 501 "System Error"; our staging MID returns 5023 "Merchant Id is invalid" on /link/create (Payment Links not enabled on it yet).
+- Webhook `POST /paytm/webhook/link` (form or JSON): verify CHECKSUMHASH → find link (MERC_UNQ_REF / LINKNOTES) → **always** confirm with the status API → idempotent on transactions.paytm_order_id → SUCCESS: txn (source payment_link, raw) + link paid + udhaar → auto khata payment + proposal done/won_back (payment_links.proposal_id, migration 004) → Socket.IO events. FAILED: txn with status FAILED only.
+- Mock: links open `/mock-paytm/pay/:linkId` (test cashier, LAN-reachable); "Pay (Success)"/"Fail" plays Paytm and POSTs a signed, Paytm-shaped webhook to our own endpoint. Mock store is in memory.
+- Real-time: Socket.IO on the API port, room `merchant:<id>`; events payment:new, payment:failed, payment:pending, khata:updated, proposal:updated (`lib/realtime.ts`, `emitToMerchant`). Not Supabase Realtime (no login → RLS).
+- "Paisa aaya kya?" = received (verified or not) / pending / failed / not_received, with matching voice replies.
+- Staging needs a public URL for the webhook: `cloudflared tunnel --url http://localhost:4000` → API_BASE_URL. Projector: `/demo/live`.
 
 ## Voice agent (apps/api/src/services/agent/)
 - `POST /voice/command` (multipart `audio` or JSON `{ text }`) → STT → `intent.ts` → `handle.ts` → `replies.ts` → TTS. `POST /voice/tts`. Timings logged per request; target < 4 s (measured avg 2.0 s, max 2.9 s). Speech over 90 chars is not synthesised (`ttsSkipped`).
@@ -84,6 +95,7 @@ Read this before every task.
 - `npm run migrate`: run supabase/migrations (idempotent)
 - `npm run seed` / `npm run seed -- --reset`: demo data (reset = demo morning)
 - `npm run smoke`: end-to-end checks against the running API (run on freshly seeded data)
+- `npm run smoke:payments [-- --keep]`: Paytm pipeline in MOCK mode (link → cashier → webhook → DB → socket, duplicate + tampered webhooks, udhaar auto-khata, proposal won_back); cleans up its rows
 - `npm run smoke:voice [-- --pace=13]`: voice agent checks (10 phrases, TTS→STT audio loop, payment check); `--pace` keeps Gemini under 5 req/min
 - `npm run typecheck`: api + scripts + mobile
 

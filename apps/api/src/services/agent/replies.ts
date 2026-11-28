@@ -38,6 +38,9 @@ type Templates = {
   newCustomer(): Reply;
   paymentReceived(p: { amount: number; name: string; minutesAgo: number }): Reply;
   paymentNotReceived(): Reply;
+  paymentVerified(p: { amount: number }): Reply;
+  paymentPending(): Reply;
+  paymentFailed(): Reply;
   khataBalance(p: { name: string; amount: number; days: number }): Reply;
   khataClear(p: { name: string }): Reply;
   khataTotal(p: { amount: number; count: number }): Reply;
@@ -71,6 +74,12 @@ const hi: Templates = {
     speech: `हाँ, ${spoken(amount, "hi")} आया, ${name} से, ${minutesAgo < 1 ? "अभी अभी" : `${minutesAgo} मिनट पहले`}।`,
   }),
   paymentNotReceived: () => ({ text: "Nahi aaya. Saaman mat dena.", speech: "नहीं आया। सामान मत देना।" }),
+  paymentVerified: ({ amount }) => ({
+    text: `Haan, ${formatRupees(amount)} aaya, Paytm se confirm hai.`,
+    speech: `हाँ, ${spoken(amount, "hi")} आया, Paytm से कन्फ़र्म है।`,
+  }),
+  paymentPending: () => ({ text: "Payment pending hai, thoda ruko.", speech: "पेमेंट पेंडिंग है, थोड़ा रुको।" }),
+  paymentFailed: () => ({ text: "Payment fail hua.", speech: "पेमेंट फ़ेल हुआ।" }),
   khataBalance: ({ name, amount, days }) => ({
     text: `${name} ka ${formatRupees(amount)} baaki hai${days > 0 ? `, ${days} din se` : ""}.`,
     speech: `${name} का ${spoken(amount, "hi")} बाकी है${days > 0 ? `, ${days} दिन से` : ""}।`,
@@ -123,6 +132,12 @@ const mr: Templates = {
     speech: `हो, ${spoken(amount, "mr")} आले, ${name} कडून, ${minutesAgo < 1 ? "आत्ताच" : `${minutesAgo} मिनिटांपूर्वी`}।`,
   }),
   paymentNotReceived: () => ({ text: "Nahi aale. Saaman deu naka.", speech: "नाही आले. सामान देऊ नका।" }),
+  paymentVerified: ({ amount }) => ({
+    text: `Ho, ${formatRupees(amount)} aale, Paytm kadun confirm aahe.`,
+    speech: `हो, ${spoken(amount, "mr")} आले, Paytm कडून कन्फर्म आहे।`,
+  }),
+  paymentPending: () => ({ text: "Payment pending aahe, thoda thamba.", speech: "पेमेंट पेंडिंग आहे, थोडा थांबा।" }),
+  paymentFailed: () => ({ text: "Payment fail jhale.", speech: "पेमेंट फेल झाले।" }),
   khataBalance: ({ name, amount, days }) => ({
     text: `${name} yanche ${formatRupees(amount)} baaki aahet${days > 0 ? `, ${days} divasanpasun` : ""}.`,
     speech: `${name} यांचे ${spoken(amount, "mr")} बाकी आहेत${days > 0 ? `, ${days} दिवसांपासून` : ""}।`,
@@ -176,6 +191,12 @@ const en: Templates = {
     speech: `Yes, ${spoken(amount, "en")} received from ${name}, ${minutesAgo < 1 ? "just now" : `${minutesAgo} minutes ago`}.`,
   }),
   paymentNotReceived: () => same("Not received. Don't hand over the goods."),
+  paymentVerified: ({ amount }) => ({
+    text: `Yes, ${formatRupees(amount)} received, confirmed by Paytm.`,
+    speech: `Yes, ${spoken(amount, "en")} received, confirmed by Paytm.`,
+  }),
+  paymentPending: () => same("The payment is pending, please wait a moment."),
+  paymentFailed: () => same("The payment failed."),
   khataBalance: ({ name, amount, days }) => ({
     text: `${name} owes ${formatRupees(amount)}${days > 0 ? `, for ${days} days` : ""}.`,
     speech: `${name} owes ${spoken(amount, "en")}${days > 0 ? `, for ${days} days` : ""}.`,
@@ -210,7 +231,7 @@ export function fixedSpeech(languages: readonly ReplyLanguage[] = ["hi"]): Array
   const out: Array<{ text: string; language: ReplyLanguage }> = [];
   for (const language of languages) {
     const r = TEMPLATES[language];
-    for (const reply of [r.paymentNotReceived(), r.askAmount(), r.askName(), r.newCustomer(), r.unknown(), r.restock(), r.regulars(), r.briefing()]) {
+    for (const reply of [r.paymentNotReceived(), r.paymentPending(), r.paymentFailed(), r.askAmount(), r.askName(), r.newCustomer(), r.unknown(), r.restock(), r.regulars(), r.briefing()]) {
       out.push({ text: reply.speech, language });
     }
   }

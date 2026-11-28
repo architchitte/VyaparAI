@@ -23,23 +23,25 @@ import {
 } from "@/components/EditorialUI";
 import { BoxIcon, CheckCircleIcon, HeartIcon, SparkleIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, minutesRemaining } from "@/utils/format";
 
 type FilterKey = "all" | "udhaar" | "regulars" | "restock";
-
-const FILTERS: { key: FilterKey; label: string; type?: ProposalType }[] = [
-  { key: "all", label: "All" },
-  { key: "udhaar", label: "Udhaar", type: "udhaar_reminder" },
-  { key: "regulars", label: "Regulars", type: "winback_offer" },
-  { key: "restock", label: "Restock", type: "restock_order" },
-];
 
 export default function SuggestionsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ filter?: string }>();
   const insets = useSafeAreaInsets();
   const { setPendingSuggestions, dataVersion, bumpDataVersion } = useApp();
+  const { t, isHindi } = useTranslation();
+
+  const filters: { key: FilterKey; label: string; type?: ProposalType }[] = [
+    { key: "all", label: t.suggestions.filterAll },
+    { key: "udhaar", label: t.suggestions.filterUdhaar, type: "udhaar_reminder" },
+    { key: "regulars", label: t.suggestions.filterRegulars, type: "winback_offer" },
+    { key: "restock", label: t.suggestions.filterRestock, type: "restock_order" },
+  ];
 
   const [filter, setFilter] = useState<FilterKey>(() =>
     params.filter === "udhaar" || params.filter === "regulars" || params.filter === "restock"
@@ -83,12 +85,12 @@ export default function SuggestionsScreen() {
       setPendingSuggestions(sorted.filter((p) => p.status === "pending").length);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load suggestions");
+      setError(err instanceof Error ? err.message : t.suggestions.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [setPendingSuggestions]);
+  }, [setPendingSuggestions, t.suggestions.loadError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -126,13 +128,13 @@ export default function SuggestionsScreen() {
       setEditing(null);
       setSnackbar({
         proposalId: res.proposal.id,
-        message: `${res.proposal.typeLabel} executed`,
+        message: t.suggestions.executedSnackbar(res.proposal.typeLabel),
         canUndo: Boolean(res.proposal.undoableUntil),
       });
       bumpDataVersion();
       await load();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not approve suggestion";
+      const msg = err instanceof Error ? err.message : t.suggestions.approveError;
       if (editing) setEditError(msg);
       else setError(msg);
     } finally {
@@ -145,11 +147,15 @@ export default function SuggestionsScreen() {
     setError(null);
     try {
       await api.rejectProposal(p.id);
-      setSnackbar({ proposalId: p.id, message: `Rejected: ${p.typeLabel}`, canUndo: false });
+      setSnackbar({
+        proposalId: p.id,
+        message: t.suggestions.rejectedSnackbar(p.typeLabel),
+        canUndo: false,
+      });
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reject suggestion");
+      setError(err instanceof Error ? err.message : t.suggestions.rejectError);
     } finally {
       setBusyId(null);
     }
@@ -160,11 +166,15 @@ export default function SuggestionsScreen() {
     setError(null);
     try {
       const res = await api.undoProposal(proposalId);
-      setSnackbar({ proposalId, message: `Undone: ${res.proposal.typeLabel}`, canUndo: false });
+      setSnackbar({
+        proposalId,
+        message: t.suggestions.undoneSnackbar(res.proposal.typeLabel),
+        canUndo: false,
+      });
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Undo failed");
+      setError(err instanceof Error ? err.message : t.common.undoFailed);
     } finally {
       setUndoing(false);
     }
@@ -177,7 +187,7 @@ export default function SuggestionsScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create sample proposal");
+      setError(err instanceof Error ? err.message : t.suggestions.sampleError);
     } finally {
       setBusyId(null);
     }
@@ -190,26 +200,26 @@ export default function SuggestionsScreen() {
     setEditing(p);
   };
 
-  const activeType = FILTERS.find((f) => f.key === filter)?.type;
+  const activeType = filters.find((f) => f.key === filter)?.type;
   const visible = activeType ? proposals.filter((p) => p.type === activeType) : proposals;
   const pendingCount = visible.filter((p) => p.status === "pending").length;
 
   const statusBadge = (p: ProposalView) => {
     switch (p.status) {
       case "pending":
-        return <EditorialBadge label="Pending" tone="accent" />;
+        return <EditorialBadge label={t.suggestions.statusPending} tone="accent" />;
       case "sent":
-        return <EditorialBadge label="Sent ✓" tone="success" />;
+        return <EditorialBadge label={t.suggestions.statusSent} tone="success" />;
       case "done":
-        return <EditorialBadge label="Done ✓" tone="success" />;
+        return <EditorialBadge label={t.suggestions.statusDone} tone="success" />;
       case "won_back":
-        return <EditorialBadge label="Won back ✓" tone="success" />;
+        return <EditorialBadge label={t.suggestions.statusWonBack} tone="success" />;
       case "rejected":
-        return <EditorialBadge label="Rejected" tone="neutral" />;
+        return <EditorialBadge label={t.suggestions.statusRejected} tone="neutral" />;
       case "undone":
-        return <EditorialBadge label="Undone" tone="warning" />;
+        return <EditorialBadge label={t.suggestions.statusUndone} tone="warning" />;
       case "failed":
-        return <EditorialBadge label="Failed" tone="error" />;
+        return <EditorialBadge label={t.suggestions.statusFailed} tone="error" />;
       default:
         return <EditorialBadge label={p.status} tone="neutral" />;
     }
@@ -246,7 +256,7 @@ export default function SuggestionsScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TabHeader hindi="सुझाव" english="SUJHAV / SUGGESTIONS" />
+      <TabHeader title={t.suggestions.title} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -266,12 +276,12 @@ export default function SuggestionsScreen() {
         <View style={{ gap: 10 }}>
           <EditorialBadge
             tone="accent"
-            label="AI suggests, you decide"
+            label={t.suggestions.aiTrustBadge}
             icon={<SparkleIcon size={15} color={COLORS.accentInk} />}
           />
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-            {FILTERS.map((f) => {
+            {filters.map((f) => {
               const active = filter === f.key;
               return (
                 <Pressable
@@ -299,11 +309,18 @@ export default function SuggestionsScreen() {
         {pendingCount === 0 && !loading && (
           <EditorialCard borderColor={COLORS.borderDefault} style={styles.emptyPendingCard}>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.emptyHindi}>कोई लंबित सुझाव नहीं है</Text>
-              <Text style={styles.emptySub}>0 pending approvals · Past AI actions shown below</Text>
+              <Text
+                style={[
+                  styles.emptyTitle,
+                  { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                ]}
+              >
+                {t.suggestions.noPending}
+              </Text>
+              <Text style={styles.emptySub}>{t.suggestions.pastActionsSub}</Text>
             </View>
             <EditorialButton
-              title="Test proposal"
+              title={t.suggestions.testProposal}
               variant="secondary"
               loading={busyId === "dev-sample"}
               onPress={handleCreateSample}
@@ -331,7 +348,9 @@ export default function SuggestionsScreen() {
                     {iconFor(p)}
                     <View style={{ flex: 1, gap: 4 }}>
                       <Text style={styles.cardTitle}>{p.title}</Text>
-                      <Text style={styles.whyText}>Kyun? / Why?: {p.reason}</Text>
+                      <Text style={styles.whyText}>
+                        {t.suggestions.whyPrefix}: {p.reason}
+                      </Text>
                     </View>
                   </View>
                   {statusBadge(p)}
@@ -339,14 +358,16 @@ export default function SuggestionsScreen() {
 
                 {!!p.preview.message && (
                   <View style={styles.previewBox}>
-                    <Text style={styles.previewLabel}>WHATSAPP PREVIEW</Text>
+                    <Text style={styles.previewLabel}>{t.suggestions.whatsappPreview}</Text>
                     <Text style={styles.previewText}>“{p.preview.message}”</Text>
                   </View>
                 )}
 
                 {p.preview.items && p.preview.items.length > 0 && (
                   <View style={styles.previewBox}>
-                    <Text style={styles.previewLabel}>ORDER ITEMS ({p.preview.items.length})</Text>
+                    <Text style={styles.previewLabel}>
+                      {t.suggestions.orderItems(p.preview.items.length)}
+                    </Text>
                     {p.preview.items.map((item) => (
                       <Text key={item.item_id} style={styles.itemLine}>
                         • {item.name} × {item.qty} {item.unit ?? ""}
@@ -359,7 +380,7 @@ export default function SuggestionsScreen() {
                 {isPending && (
                   <View style={styles.actionRow}>
                     <EditorialButton
-                      title="Approve"
+                      title={t.suggestions.approve}
                       loading={busyId === p.id}
                       onPress={() => {
                         if (p.type === "restock_order") {
@@ -370,13 +391,13 @@ export default function SuggestionsScreen() {
                       }}
                     />
                     <EditorialButton
-                      title="Edit"
+                      title={t.suggestions.edit}
                       variant="secondary"
                       disabled={busyId === p.id}
                       onPress={() => openEdit(p)}
                     />
                     <EditorialButton
-                      title="Reject"
+                      title={t.suggestions.reject}
                       variant="ghost"
                       disabled={busyId === p.id}
                       onPress={() => void handleReject(p)}
@@ -386,9 +407,9 @@ export default function SuggestionsScreen() {
 
                 {!isPending && undoMins > 0 && (
                   <View style={styles.undoInlineRow}>
-                    <Text style={styles.undoWindowText}>Undo available ({undoMins}m left)</Text>
+                    <Text style={styles.undoWindowText}>{t.suggestions.undoAvailable(undoMins)}</Text>
                     <Pressable onPress={() => void handleUndo(p.id)} disabled={undoing}>
-                      <Text style={styles.undoLinkText}>{undoing ? "..." : "Undo"}</Text>
+                      <Text style={styles.undoLinkText}>{undoing ? "..." : t.common.undo}</Text>
                     </Pressable>
                   </View>
                 )}
@@ -398,7 +419,9 @@ export default function SuggestionsScreen() {
 
           {visible.length === 0 && (
             <EditorialCard>
-              <Text style={styles.whyText}>{loading ? "Loading suggestions..." : "No suggestions in this category."}</Text>
+              <Text style={styles.whyText}>
+                {loading ? t.suggestions.loading : t.suggestions.empty}
+              </Text>
             </EditorialCard>
           )}
         </View>
@@ -417,8 +440,10 @@ export default function SuggestionsScreen() {
         <View style={styles.modalBackdrop}>
           <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>सुझाव बदलें · Edit before approving</Text>
-              <Pressable onPress={() => setEditing(null)}>
+              <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.suggestions.editModalTitle}
+              </Text>
+              <Pressable onPress={() => setEditing(null)} accessibilityLabel={t.common.close}>
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
@@ -427,7 +452,7 @@ export default function SuggestionsScreen() {
 
             {editing?.type === "winback_offer" && (
               <View style={{ gap: 6 }}>
-                <Text style={styles.previewLabel}>OFFER AMOUNT (₹)</Text>
+                <Text style={styles.previewLabel}>{t.suggestions.offerAmountLabel}</Text>
                 <TextInput
                   value={editOffer}
                   onChangeText={setEditOffer}
@@ -439,7 +464,7 @@ export default function SuggestionsScreen() {
 
             {editing?.type !== "restock_order" && (
               <View style={{ gap: 6 }}>
-                <Text style={styles.previewLabel}>MESSAGE</Text>
+                <Text style={styles.previewLabel}>{t.suggestions.messageLabel}</Text>
                 <TextInput
                   value={editMessage}
                   onChangeText={setEditMessage}
@@ -451,9 +476,9 @@ export default function SuggestionsScreen() {
             )}
 
             <View style={styles.actionRow}>
-              <EditorialButton title="Cancel" variant="secondary" onPress={() => setEditing(null)} />
+              <EditorialButton title={t.common.cancel} variant="secondary" onPress={() => setEditing(null)} />
               <EditorialButton
-                title="Save & Approve"
+                title={t.suggestions.saveAndApprove}
                 loading={busyId === editing?.id}
                 onPress={() => {
                   if (!editing) return;
@@ -521,7 +546,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
-  emptyHindi: {
+  emptyTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 15,
     color: COLORS.inkPrimary,

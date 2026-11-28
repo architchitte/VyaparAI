@@ -29,6 +29,7 @@ import {
   XCircleIcon,
 } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
 import { formatINR } from "@/utils/format";
@@ -38,37 +39,45 @@ const QUICK_AMOUNTS = [50, 340, 500, 685];
 export default function PaymentCheckScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { paymentHandoff, setPaymentHandoff, dataVersion, uiLanguage } = useApp();
+  const { paymentHandoff, setPaymentHandoff, dataVersion } = useApp();
+  const { t, uiLanguage, isHindi } = useTranslation();
 
   const [initialHandoff] = useState(() => paymentHandoff);
   const [amountInput, setAmountInput] = useState<string>(
     initialHandoff ? String(initialHandoff.check.amount) : "500",
   );
   const [check, setCheck] = useState<PaymentCheckResponse | null>(initialHandoff?.check ?? null);
-  const [spokenBubble, setSpokenBubble] = useState<string>(
-    initialHandoff?.transcript ? `“${initialHandoff.transcript}”` : `“₹${initialHandoff?.check.amount ?? 500} aaya kya?”`,
+  const [checkedAmount, setCheckedAmount] = useState<number>(initialHandoff?.check.amount ?? 500);
+  const [hasVoiceTranscript, setHasVoiceTranscript] = useState<boolean>(
+    Boolean(initialHandoff?.transcript),
   );
+  const spokenBubble =
+    hasVoiceTranscript && initialHandoff?.transcript
+      ? `“${initialHandoff.transcript}”`
+      : t.paymentCheck.defaultSpokenBubble(checkedAmount);
+
   const [loading, setLoading] = useState(!initialHandoff);
   const [error, setError] = useState<string | null>(null);
 
   const runCheck = useCallback(async (amtValue?: number) => {
     const amt = amtValue ?? Number(amountInput);
     if (!Number.isFinite(amt) || amt <= 0) {
-      setError("Enter a valid amount greater than ₹0.");
+      setError(t.common.invalidPositiveAmount);
       return;
     }
     setLoading(true);
     setError(null);
-    setSpokenBubble(`“₹${amt} aaya kya?”`);
+    setHasVoiceTranscript(false);
+    setCheckedAmount(amt);
     try {
       const res = await api.checkPayment(amt, 10);
       setCheck(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check payment");
+      setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
     } finally {
       setLoading(false);
     }
-  }, [amountInput]);
+  }, [amountInput, t.common.invalidPositiveAmount, t.paymentCheck.loadError]);
 
   useEffect(() => {
     if (initialHandoff) {
@@ -85,7 +94,7 @@ export default function PaymentCheckScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not check payment");
+        setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -93,7 +102,7 @@ export default function PaymentCheckScreen() {
     return () => {
       active = false;
     };
-  }, [initialHandoff, setPaymentHandoff]);
+  }, [initialHandoff, setPaymentHandoff, t.paymentCheck.loadError]);
 
   useEffect(() => {
     if (dataVersion === 0) return;
@@ -116,15 +125,15 @@ export default function PaymentCheckScreen() {
   const replayAnswer = async () => {
     if (!check) return;
     const match = check.matches[0];
-    let text = "Nahi aaya. Saaman mat dena.";
+    let text = t.paymentCheck.speechNotReceived;
     if (check.status === "received" && match) {
       text = check.verified
-        ? `Haan, ${match.amount} rupaye aaya, Paytm se confirm hai.`
-        : `Haan, ${match.amount} rupaye aaya, ${match.name} se.`;
+        ? t.paymentCheck.speechReceivedVerified(match.amount)
+        : t.paymentCheck.speechReceived(match.amount, match.name);
     } else if (check.status === "pending") {
-      text = "Payment pending hai, thoda ruko.";
+      text = t.paymentCheck.speechPending;
     } else if (check.status === "failed") {
-      text = "Payment fail hua.";
+      text = t.paymentCheck.speechFailed;
     }
 
     try {
@@ -146,9 +155,8 @@ export default function PaymentCheckScreen() {
         border: COLORS.borderDefault,
         iconBg: COLORS.inkPrimary,
         ink: COLORS.inkPrimary,
-        hindi: "जाँच रहा हूँ...",
-        english: "Checking Paytm",
-        detail: "Looking up the last 10 minutes...",
+        title: t.paymentCheck.statusCheckingTitle,
+        detail: t.paymentCheck.statusCheckingDetail,
       };
     }
     const match = check.matches[0];
@@ -157,11 +165,15 @@ export default function PaymentCheckScreen() {
         border: COLORS.successInk,
         iconBg: COLORS.successInk,
         ink: COLORS.successInk,
-        hindi: "हाँ, पैसा आ गया",
-        english: check.verified ? "Received & Verified" : "Received",
-        detail: `${formatINR(match.amount)} from ${match.name} · ${match.ago}${
-          match.paymentMode ? ` (${match.paymentMode})` : ""
-        }.`,
+        title: check.verified
+          ? t.paymentCheck.statusReceivedVerifiedTitle
+          : t.paymentCheck.statusReceivedTitle,
+        detail: t.paymentCheck.statusReceivedDetail(
+          formatINR(match.amount),
+          match.name,
+          match.ago,
+          match.paymentMode,
+        ),
       };
     }
     if (check.status === "pending") {
@@ -169,9 +181,8 @@ export default function PaymentCheckScreen() {
         border: COLORS.warningInk,
         iconBg: COLORS.warningInk,
         ink: COLORS.warningInk,
-        hindi: "पेमेंट पेंडिंग है",
-        english: "Pending",
-        detail: `Payment of ${formatINR(check.amount)} is pending. Thoda ruko.`,
+        title: t.paymentCheck.statusPendingTitle,
+        detail: t.paymentCheck.statusPendingDetail(formatINR(check.amount)),
       };
     }
     if (check.status === "failed") {
@@ -179,26 +190,24 @@ export default function PaymentCheckScreen() {
         border: COLORS.errorInk,
         iconBg: COLORS.errorInk,
         ink: COLORS.errorInk,
-        hindi: "पेमेंट फेल हुआ",
-        english: "Payment failed",
-        detail: `The ${formatINR(check.amount)} attempt failed. Saaman mat dena.`,
+        title: t.paymentCheck.statusFailedTitle,
+        detail: t.paymentCheck.statusFailedDetail(formatINR(check.amount)),
       };
     }
     return {
       border: COLORS.errorInk,
       iconBg: COLORS.errorInk,
       ink: COLORS.errorInk,
-      hindi: "नहीं आया",
-      english: "Not received",
-      detail: `No ${formatINR(check.amount)} payment in the last ${check.minutes} minutes. Saaman mat dena.`,
+      title: t.paymentCheck.statusNotReceivedTitle,
+      detail: t.paymentCheck.statusNotReceivedDetail(formatINR(check.amount), check.minutes),
     };
   })();
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <SubScreenHeader
-        hindi="पैसा आया क्या?"
-        english="PAISA AAYA KYA?"
+        title={t.paymentCheck.title}
+        subtitle={t.paymentCheck.subtitle}
         onBack={() => router.back()}
       />
 
@@ -222,7 +231,7 @@ export default function PaymentCheckScreen() {
             onChangeText={setAmountInput}
             keyboardType="numeric"
             onSubmitEditing={() => void runCheck()}
-            placeholder="Amount"
+            placeholder={t.paymentCheck.amountPlaceholder}
             style={styles.amountInput}
           />
           {QUICK_AMOUNTS.map((amt) => (
@@ -266,15 +275,21 @@ export default function PaymentCheckScreen() {
                   <XCircleIcon size={24} color={COLORS.white} />
                 )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.statusHindi, { color: statusMeta.ink }]}>{statusMeta.hindi}</Text>
-                <Text style={[styles.statusEnglish, { color: statusMeta.ink }]}>{statusMeta.english}</Text>
+              <View style={{ flex: 1, justifyContent: "center" }}>
+                <Text
+                  style={[
+                    styles.statusTitle,
+                    { color: statusMeta.ink, fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                  ]}
+                >
+                  {statusMeta.title}
+                </Text>
               </View>
             </View>
 
             <Pressable
               onPress={() => void replayAnswer()}
-              accessibilityLabel="Replay voice answer"
+              accessibilityLabel={t.paymentCheck.replayAccessibility}
               style={styles.speakerBtn}
             >
               <VolumeIcon size={20} color={statusMeta.ink} />
@@ -283,7 +298,7 @@ export default function PaymentCheckScreen() {
 
           <EditorialBadge
             tone="accent"
-            label={check?.verified ? "Paytm verified ✓" : "Paytm status checked ✓"}
+            label={check?.verified ? t.paymentCheck.badgeVerified : t.paymentCheck.badgeChecked}
             icon={<ShieldCheckIcon size={15} color={COLORS.accentInk} />}
           />
 
@@ -293,8 +308,14 @@ export default function PaymentCheckScreen() {
             <View style={styles.warningBanner}>
               <AlertTriangleIcon size={20} color={COLORS.warningInk} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.warningHindi}>स्क्रीनशॉट फेक हो सकता है</Text>
-                <Text style={styles.warningSub}>Screenshot may be fake</Text>
+                <Text
+                  style={[
+                    styles.warningTitle,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                >
+                  {t.paymentCheck.fakeScreenshotWarning}
+                </Text>
               </View>
             </View>
           )}
@@ -303,9 +324,8 @@ export default function PaymentCheckScreen() {
         {/* Recent Payments List */}
         <View style={{ gap: 8 }}>
           <SectionTitle
-            hindi="हाल के पेमेंट"
-            english="RECENT PAYMENTS"
-            right={<Text style={styles.lastFour}>Last 4</Text>}
+            title={t.paymentCheck.recentPayments}
+            right={<Text style={styles.lastFour}>{t.paymentCheck.lastFour}</Text>}
           />
 
           <View style={[styles.listCard, CARD_SHADOW]}>
@@ -328,7 +348,9 @@ export default function PaymentCheckScreen() {
               ))
             ) : (
               <View style={{ padding: 16 }}>
-                <Text style={styles.recentAgo}>{loading ? "Checking recent payments..." : "No recent payments."}</Text>
+                <Text style={styles.recentAgo}>
+                  {loading ? t.paymentCheck.checkingRecent : t.paymentCheck.noRecentPayments}
+                </Text>
               </View>
             )}
           </View>
@@ -337,13 +359,13 @@ export default function PaymentCheckScreen() {
         {/* Bottom Actions */}
         <View style={styles.bottomActions}>
           <EditorialButton
-            title="Ask new amount"
+            title={t.paymentCheck.askNewAmount}
             variant="secondary"
             onPress={() => router.push("/(tabs)/speak")}
             icon={<MicIcon size={18} color={COLORS.inkSecondary} />}
           />
           <EditorialButton
-            title="Dobara check karo / Check again"
+            title={t.paymentCheck.checkAgain}
             loading={loading}
             onPress={() => void runCheck()}
             style={{ width: "100%" }}
@@ -440,15 +462,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  statusHindi: {
+  statusTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 20,
     lineHeight: 26,
-  },
-  statusEnglish: {
-    fontFamily: FONTS.bold,
-    fontSize: 20,
-    lineHeight: 25,
   },
   speakerBtn: {
     width: 44,
@@ -477,14 +494,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  warningHindi: {
+  warningTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 14,
-    color: COLORS.warningInk,
-  },
-  warningSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
     color: COLORS.warningInk,
   },
   lastFour: {

@@ -23,6 +23,7 @@ import {
 import { QrCodeIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, formatShortTime, isWithinMinutes } from "@/utils/format";
 
@@ -31,6 +32,7 @@ export default function CustomerKhataDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { dataVersion, bumpDataVersion } = useApp();
+  const { t, uiLanguage, isHindi } = useTranslation();
 
   const [detail, setDetail] = useState<CustomerKhataDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,12 +55,12 @@ export default function CustomerKhataDetailScreen() {
       setDetail(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load customer ledger");
+      setError(err instanceof Error ? err.message : t.khataDetail.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [customerId]);
+  }, [customerId, t.khataDetail.loadError]);
 
   useEffect(() => {
     if (!customerId) return;
@@ -72,7 +74,7 @@ export default function CustomerKhataDetailScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load customer ledger");
+        setError(err instanceof Error ? err.message : t.khataDetail.loadError);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -80,13 +82,13 @@ export default function CustomerKhataDetailScreen() {
     return () => {
       active = false;
     };
-  }, [customerId, dataVersion]);
+  }, [customerId, dataVersion, t.khataDetail.loadError]);
 
   const handleCreateEntry = async () => {
     if (!customerId || !entryModal) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) {
-      setError("Enter a valid positive amount.");
+      setError(t.khataDetail.invalidAmount);
       return;
     }
     setSaving(true);
@@ -104,7 +106,7 @@ export default function CustomerKhataDetailScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save entry");
+      setError(err instanceof Error ? err.message : t.khataDetail.saveError);
     } finally {
       setSaving(false);
     }
@@ -117,7 +119,7 @@ export default function CustomerKhataDetailScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not undo entry");
+      setError(err instanceof Error ? err.message : t.khataDetail.undoError);
     } finally {
       setUndoingId(null);
     }
@@ -135,7 +137,7 @@ export default function CustomerKhataDetailScreen() {
       });
       setLinkModal(link);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create Paytm link");
+      setError(err instanceof Error ? err.message : t.khataDetail.linkError);
     } finally {
       setCreatingLink(false);
     }
@@ -144,8 +146,12 @@ export default function CustomerKhataDetailScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <SubScreenHeader
-        hindi={detail?.customer.name ?? "खाता विवरण"}
-        english={detail?.customer.phone ? `PHONE · ${detail.customer.phone}` : "CUSTOMER LEDGER"}
+        title={detail?.customer.name ?? t.khataDetail.fallbackTitle}
+        subtitle={
+          detail?.customer.phone
+            ? t.khataDetail.phoneLabel(detail.customer.phone)
+            : t.khataDetail.subtitle
+        }
         onBack={() => router.back()}
       />
 
@@ -177,22 +183,22 @@ export default function CustomerKhataDetailScreen() {
             <EditorialCard>
               <View style={styles.balanceHeader}>
                 <View>
-                  <Text style={styles.uppercaseLabel}>CURRENT BALANCE</Text>
+                  <Text style={styles.uppercaseLabel}>{t.khataDetail.currentBalance}</Text>
                   <Text style={styles.balanceAmount}>{formatINR(detail.balance)}</Text>
                 </View>
                 {detail.balance > 0 ? (
                   <EditorialBadge
                     tone={detail.isOld ? "warning" : "neutral"}
-                    label={`${detail.daysOverdue} days overdue`}
+                    label={t.khataDetail.daysOverdue(detail.daysOverdue)}
                   />
                 ) : (
-                  <EditorialBadge tone="success" label="Clear ✓" />
+                  <EditorialBadge tone="success" label={t.khataDetail.clear} />
                 )}
               </View>
 
               <View style={styles.actionRow}>
                 <EditorialButton
-                  title="+ Udhaar"
+                  title={t.khataDetail.addUdhaar}
                   variant="secondary"
                   onPress={() => {
                     setAmount("");
@@ -202,12 +208,12 @@ export default function CustomerKhataDetailScreen() {
                   style={{ flex: 1 }}
                 />
                 <EditorialButton
-                  title="✓ Payment"
+                  title={t.khataDetail.recordPayment}
                   variant="secondary"
                   disabled={detail.balance <= 0}
                   onPress={() => {
                     setAmount(String(detail.balance));
-                    setNote("Cash / UPI jama");
+                    setNote(t.khataDetail.defaultPaymentNote);
                     setEntryModal("payment");
                   }}
                   style={{ flex: 1 }}
@@ -216,7 +222,7 @@ export default function CustomerKhataDetailScreen() {
 
               {detail.balance > 0 && (
                 <EditorialButton
-                  title="Create Paytm Payment Link & QR"
+                  title={t.khataDetail.createPaytmLink}
                   loading={creatingLink}
                   onPress={handlePaytmLink}
                   icon={<QrCodeIcon size={18} color={COLORS.white} />}
@@ -226,25 +232,35 @@ export default function CustomerKhataDetailScreen() {
             </EditorialCard>
 
             <View style={{ gap: 8 }}>
-              <Text style={styles.uppercaseLabel}>HISTORY ({detail.entries.length} ENTRIES)</Text>
+              <Text style={styles.uppercaseLabel}>
+                {t.khataDetail.historyCount(detail.entries.length)}
+              </Text>
               <View style={[styles.listCard, CARD_SHADOW]}>
                 {detail.entries.map((entry, idx) => {
                   const canUndo = !entry.undone && isWithinMinutes(entry.createdAt, 10);
                   const isCredit = entry.type === "credit";
+                  const sourceLabel =
+                    entry.source === "voice"
+                      ? t.khataDetail.sourceVoice
+                      : entry.source === "manual"
+                        ? t.khataDetail.sourceManual
+                        : entry.source;
                   return (
                     <View key={entry.id} style={[styles.entryRow, idx > 0 && styles.divider]}>
                       <View style={{ flex: 1, gap: 3 }}>
                         <View style={styles.entryTop}>
                           <Text style={[styles.entryType, entry.undone && styles.struck]}>
-                            {isCredit ? "Udhaar / Credit" : "Jama / Payment"}
+                            {isCredit ? t.common.creditType : t.common.paymentType}
                           </Text>
-                          <EditorialBadge label={entry.source} tone="neutral" />
-                          {entry.undone && <EditorialBadge label="Undone" tone="error" />}
+                          <EditorialBadge label={sourceLabel} tone="neutral" />
+                          {entry.undone && <EditorialBadge label={t.common.undone} tone="error" />}
                         </View>
                         {!!entry.note && (
                           <Text style={[styles.entryNote, entry.undone && styles.struck]}>{entry.note}</Text>
                         )}
-                        <Text style={styles.entryTime}>{formatShortTime(entry.createdAt)}</Text>
+                        <Text style={styles.entryTime}>
+                          {formatShortTime(entry.createdAt, uiLanguage)}
+                        </Text>
                       </View>
 
                       <View style={{ alignItems: "flex-end", gap: 6 }}>
@@ -263,7 +279,9 @@ export default function CustomerKhataDetailScreen() {
                             onPress={() => void handleUndo(entry.id)}
                             disabled={undoingId === entry.id}
                           >
-                            <Text style={styles.undoText}>{undoingId === entry.id ? "..." : "Undo"}</Text>
+                            <Text style={styles.undoText}>
+                              {undoingId === entry.id ? "..." : t.common.undo}
+                            </Text>
                           </Pressable>
                         )}
                       </View>
@@ -272,7 +290,7 @@ export default function CustomerKhataDetailScreen() {
                 })}
                 {detail.entries.length === 0 && (
                   <View style={styles.emptyBox}>
-                    <Text style={styles.entryNote}>No khata entries yet.</Text>
+                    <Text style={styles.entryNote}>{t.khataDetail.empty}</Text>
                   </View>
                 )}
               </View>
@@ -282,7 +300,7 @@ export default function CustomerKhataDetailScreen() {
 
         {loading && !detail && (
           <View style={styles.emptyBox}>
-            <Text style={styles.entryNote}>Loading customer ledger...</Text>
+            <Text style={styles.entryNote}>{t.khataDetail.loading}</Text>
           </View>
         )}
       </ScrollView>
@@ -292,10 +310,10 @@ export default function CustomerKhataDetailScreen() {
         <View style={styles.modalBackdrop}>
           <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
             <View style={styles.balanceHeader}>
-              <Text style={styles.modalTitle}>
-                {entryModal === "credit" ? "उधार जोड़ें · Add Udhaar" : "जमा लिखें · Record Payment"}
+              <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {entryModal === "credit" ? t.khataDetail.modalAddUdhaar : t.khataDetail.modalRecordPayment}
               </Text>
-              <Pressable onPress={() => setEntryModal(null)}>
+              <Pressable onPress={() => setEntryModal(null)} accessibilityLabel={t.common.close}>
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
@@ -303,17 +321,17 @@ export default function CustomerKhataDetailScreen() {
               value={amount}
               onChangeText={setAmount}
               keyboardType="numeric"
-              placeholder="Amount in ₹"
+              placeholder={t.common.amountInRupees}
               style={styles.input}
             />
             <TextInput
               value={note}
               onChangeText={setNote}
-              placeholder="Note (optional)"
+              placeholder={t.common.noteOptional}
               style={styles.input}
             />
             <EditorialButton
-              title={saving ? "Saving..." : "Confirm & Save"}
+              title={saving ? t.common.saving : t.khataDetail.confirmAndSave}
               loading={saving}
               onPress={handleCreateEntry}
             />

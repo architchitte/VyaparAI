@@ -21,7 +21,7 @@ import {
   PlayIcon,
   StarIcon,
 } from "@/components/Icons";
-import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
 import { formatINR } from "@/utils/format";
@@ -31,7 +31,7 @@ const WAVE_HEIGHTS = [14, 24, 18, 32, 20, 28, 16, 30, 24, 14, 28, 22, 24, 18, 20
 export default function EveningBriefingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { uiLanguage } = useApp();
+  const { t, uiLanguage, isHindi } = useTranslation();
 
   const [home, setHome] = useState<HomeSummary | null>(null);
   const [khata, setKhata] = useState<KhataOverview | null>(null);
@@ -58,12 +58,12 @@ export default function EveningBriefingScreen() {
       setAudit(a.entries);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load evening briefing");
+      setError(err instanceof Error ? err.message : t.briefing.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t.briefing.loadError]);
 
   useEffect(() => {
     let active = true;
@@ -78,7 +78,7 @@ export default function EveningBriefingScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load evening briefing");
+        setError(err instanceof Error ? err.message : t.briefing.loadError);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -87,7 +87,7 @@ export default function EveningBriefingScreen() {
       active = false;
       stopAllSpeech();
     };
-  }, []);
+  }, [t.briefing.loadError]);
 
   const topItem = stock?.items.slice().sort((a, b) => b.avgDailySales - a.avgDailySales)[0];
   const urgentRestock = stock?.items
@@ -131,11 +131,7 @@ export default function EveningBriefingScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <SubScreenHeader
-        hindi="शाम की रिपोर्ट"
-        english="EVENING BRIEFING"
-        onBack={() => router.back()}
-      />
+      <SubScreenHeader title={t.briefing.title} onBack={() => router.back()} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -166,16 +162,23 @@ export default function EveningBriefingScreen() {
           <View style={styles.playerTop}>
             <Pressable
               onPress={() => void handleTogglePlay()}
-              accessibilityLabel={playing ? "Pause summary audio" : "Play summary audio"}
+              accessibilityLabel={playing ? t.briefing.pauseAccessibility : t.briefing.playAccessibility}
               style={({ pressed }) => [styles.playBtn, pressed && { opacity: 0.9 }]}
             >
               {playing ? <PauseIcon size={20} color={COLORS.white} /> : <PlayIcon size={20} color={COLORS.white} />}
             </Pressable>
 
             <View style={{ flex: 1 }}>
-              <Text style={styles.playerHindi}>आज का सारांश · 30 सेकंड</Text>
+              <Text
+                style={[
+                  styles.playerTitle,
+                  { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                ]}
+              >
+                {t.briefing.summaryDuration}
+              </Text>
               <Text style={styles.playerSub}>
-                {playing ? "Speaking live summary..." : "Tap play to listen in Hindi"}
+                {playing ? t.briefing.speakingSummary : t.briefing.tapToListen}
               </Text>
             </View>
           </View>
@@ -195,13 +198,13 @@ export default function EveningBriefingScreen() {
                 />
               ))}
             </View>
-            <Text style={styles.durationText}>{playing ? "Playing" : "0:30"}</Text>
+            <Text style={styles.durationText}>{playing ? t.briefing.playing : "0:30"}</Text>
           </View>
         </EditorialCard>
 
-        {/* 4 Bilingual Summary Points */}
+        {/* 4 Summary Points */}
         <View style={{ gap: 8 }}>
-          <SectionTitle hindi="मुख्य बातें" english="KEY HIGHLIGHTS" />
+          <SectionTitle title={t.briefing.keyHighlights} />
 
           <View style={[styles.listCard, CARD_SHADOW]}>
             <View style={styles.highlightRow}>
@@ -210,12 +213,21 @@ export default function EveningBriefingScreen() {
                   <CashNoteIcon size={18} color={COLORS.successInk} />
                 </View>
                 <View>
-                  <Text style={styles.pointHindi}>आज की बिक्री</Text>
-                  <Text style={styles.pointSub}>Today&apos;s sales ({home?.todayPaymentsCount ?? 0} txns)</Text>
+                  <Text
+                    style={[
+                      styles.pointTitle,
+                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                    ]}
+                  >
+                    {t.briefing.todaysSales}
+                  </Text>
+                  <Text style={styles.pointSub}>
+                    {t.briefing.txnsCount(home?.todayPaymentsCount ?? 0)}
+                  </Text>
                 </View>
               </View>
               <Text style={[styles.pointValue, { color: COLORS.successInk }]}>
-                {loading && !home ? "₹..." : formatINR(home?.todaySales ?? 0)}
+                {loading && !home ? t.common.loadingAmount : formatINR(home?.todaySales ?? 0)}
               </Text>
             </View>
 
@@ -225,12 +237,21 @@ export default function EveningBriefingScreen() {
                   <StarIcon size={18} color={COLORS.inkSecondary} />
                 </View>
                 <View>
-                  <Text style={styles.pointHindi}>सबसे ज़्यादा बिका</Text>
-                  <Text style={styles.pointSub}>Top item ({topItem ? `${topItem.avgDailySales}/day` : "—"})</Text>
+                  <Text
+                    style={[
+                      styles.pointTitle,
+                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                    ]}
+                  >
+                    {t.briefing.topItem}
+                  </Text>
+                  <Text style={styles.pointSub}>
+                    {t.briefing.perDay(topItem ? String(topItem.avgDailySales) : null)}
+                  </Text>
                 </View>
               </View>
               <Text style={styles.serifValue} numberOfLines={1}>
-                {topItem ? topItem.name.split(" (")[0] : "Doodh"}
+                {topItem ? topItem.name.split(" (")[0] : t.briefing.fallbackTopItem}
               </Text>
             </View>
 
@@ -240,8 +261,17 @@ export default function EveningBriefingScreen() {
                   <BookIcon size={18} color={COLORS.warningInk} />
                 </View>
                 <View>
-                  <Text style={styles.pointHindi}>बाकी उधार</Text>
-                  <Text style={styles.pointSub}>Udhaar to collect ({khata?.customersWithDues ?? 0})</Text>
+                  <Text
+                    style={[
+                      styles.pointTitle,
+                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                    ]}
+                  >
+                    {t.briefing.udhaarToCollect}
+                  </Text>
+                  <Text style={styles.pointSub}>
+                    {t.briefing.customersCount(khata?.customersWithDues ?? 0)}
+                  </Text>
                 </View>
               </View>
               <Text style={styles.pointValue}>{formatINR(khata?.totalDue ?? 0)}</Text>
@@ -256,13 +286,22 @@ export default function EveningBriefingScreen() {
                   <BoxIcon size={18} color={COLORS.accentInk} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.pointHindi}>कल का काम</Text>
-                  <Text style={styles.pointSub}>Tomorrow&apos;s action</Text>
+                  <Text
+                    style={[
+                      styles.pointTitle,
+                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                    ]}
+                  >
+                    {t.briefing.tomorrowsAction}
+                  </Text>
+                  <Text style={styles.pointSub}>{t.briefing.tomorrowsActionSub}</Text>
                 </View>
               </View>
               <View style={styles.actionRight}>
                 <Text style={styles.actionLink}>
-                  Order {urgentRestock ? urgentRestock.name.split(" (")[0] : "Restock"}
+                  {t.briefing.orderItem(
+                    urgentRestock ? urgentRestock.name.split(" (")[0] : t.briefing.fallbackOrder,
+                  )}
                 </Text>
                 <ChevronRightIcon size={16} color={COLORS.accentInk} />
               </View>
@@ -276,17 +315,20 @@ export default function EveningBriefingScreen() {
           style={styles.fullReportLink}
         >
           <Text style={styles.fullReportText}>
-            {showFullReport ? "Hide full report" : "View full report"}
+            {showFullReport ? t.briefing.hideFullReport : t.briefing.viewFullReport}
           </Text>
           <ArrowRightIcon size={16} color={COLORS.inkPrimary} />
         </Pressable>
 
         {showFullReport && (
           <EditorialCard style={{ gap: 10 }}>
-            <Text style={styles.uppercaseLabel}>RECENT SHOP AUDIT LOG</Text>
+            <Text style={styles.uppercaseLabel}>{t.briefing.recentAuditLog}</Text>
             {audit.map((a, i) => (
               <View key={a.id} style={[styles.auditRow, i > 0 && styles.divider]}>
-                <EditorialBadge label={a.actorBadge.labelHi} tone="neutral" />
+                <EditorialBadge
+                  label={uiLanguage === "en" ? a.actorBadge.label : a.actorBadge.labelHi}
+                  tone="neutral"
+                />
                 <Text style={styles.auditText} numberOfLines={2}>
                   {a.text}
                 </Text>
@@ -323,7 +365,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  playerHindi: {
+  playerTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 19,
     color: COLORS.inkPrimary,
@@ -394,7 +436,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pointHindi: {
+  pointTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 15,
     color: COLORS.inkPrimary,

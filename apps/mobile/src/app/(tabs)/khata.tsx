@@ -30,6 +30,7 @@ import {
 import { ChatBubbleIcon, SearchIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 
@@ -37,6 +38,7 @@ export default function KhataScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { dataVersion, bumpDataVersion } = useApp();
+  const { t, isHindi } = useTranslation();
 
   const [overview, setOverview] = useState<KhataOverview | null>(null);
   const [sort, setSort] = useState<"oldest" | "highest">("oldest");
@@ -77,12 +79,12 @@ export default function KhataScreen() {
       setOverview(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load khata");
+      setError(err instanceof Error ? err.message : t.khata.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [sort, search]);
+  }, [sort, search, t.khata.loadError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -122,7 +124,7 @@ export default function KhataScreen() {
       setOverdueOpen(false);
       setActiveLink({ link, name: customer.name });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create payment link");
+      setError(err instanceof Error ? err.message : t.khata.linkError);
     } finally {
       setCreatingLinkFor(null);
     }
@@ -145,7 +147,7 @@ export default function KhataScreen() {
     setFormError(null);
     const amt = Number(entryAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
-      setFormError("Enter a valid amount greater than ₹0.");
+      setFormError(t.common.invalidPositiveAmount);
       return;
     }
 
@@ -156,7 +158,7 @@ export default function KhataScreen() {
 
       if (newCustMode) {
         if (!newCustName.trim()) {
-          setFormError("Enter the customer's name.");
+          setFormError(t.khata.enterCustomerName);
           setSavingEntry(false);
           return;
         }
@@ -170,7 +172,7 @@ export default function KhataScreen() {
       }
 
       if (!customerId) {
-        setFormError("Select a customer or tap + New customer.");
+        setFormError(t.khata.selectCustomer);
         setSavingEntry(false);
         return;
       }
@@ -187,12 +189,12 @@ export default function KhataScreen() {
       resetAddForm();
       setUndoBanner({
         entryId: res.entry.id,
-        message: `${entryType === "credit" ? "Added" : "Recorded"} ${formatINR(amt)} for ${customerName || res.customerName}`,
+        message: t.khata.entrySnackbar(entryType, formatINR(amt), customerName || res.customerName),
       });
       bumpDataVersion();
       await load(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not save khata entry");
+      setFormError(err instanceof Error ? err.message : t.khata.saveError);
     } finally {
       setSavingEntry(false);
     }
@@ -207,7 +209,7 @@ export default function KhataScreen() {
       bumpDataVersion();
       await load(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Undo failed");
+      setError(err instanceof Error ? err.message : t.common.undoFailed);
     } finally {
       setUndoing(false);
     }
@@ -218,11 +220,10 @@ export default function KhataScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TabHeader
-        hindi="खाता"
-        english="KHATA (UDHAAR)"
+        title={t.khata.title}
         right={
           <EditorialButton
-            title="+ Add entry"
+            title={t.khata.addEntry}
             onPress={() => {
               resetAddForm();
               setAddOpen(true);
@@ -250,23 +251,25 @@ export default function KhataScreen() {
         <EditorialCard>
           <View style={styles.summaryTopRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.hindiTitle}>कुल बाकी</Text>
-              <Text style={styles.uppercaseLabel}>TOTAL BAAKI / TOTAL DUE</Text>
+              <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.khata.totalDueTitle}
+              </Text>
+              <Text style={styles.uppercaseLabel}>{t.khata.totalDueSubtitle}</Text>
             </View>
             <Pressable
               onPress={() => setOverdueOpen(true)}
               style={({ pressed }) => [styles.remindAllBtn, pressed && styles.pressedSurface]}
             >
-              <Text style={styles.remindAllText}>Remind all overdue</Text>
+              <Text style={styles.remindAllText}>{t.khata.remindAllOverdue}</Text>
             </Pressable>
           </View>
 
           <Text style={styles.totalDueValue}>
-            {loading && !overview ? "₹..." : formatINR(overview?.totalDue ?? 0)}
+            {loading && !overview ? t.common.loadingAmount : formatINR(overview?.totalDue ?? 0)}
           </Text>
 
           <View style={styles.recoveredRow}>
-            <Text style={styles.recoveredLabel}>Recovered this month</Text>
+            <Text style={styles.recoveredLabel}>{t.khata.recoveredThisMonth}</Text>
             <Text style={styles.recoveredValue}>{formatINR(overview?.recoveredThisMonth ?? 0)}</Text>
           </View>
         </EditorialCard>
@@ -279,7 +282,7 @@ export default function KhataScreen() {
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Customer dhundho"
+            placeholder={t.khata.searchPlaceholder}
             placeholderTextColor={COLORS.inkMuted}
             style={styles.searchInput}
           />
@@ -292,7 +295,7 @@ export default function KhataScreen() {
             style={[styles.segmentBtn, sort === "oldest" && styles.segmentBtnActive]}
           >
             <Text style={[styles.segmentText, sort === "oldest" && styles.segmentTextActive]}>
-              Sabse purana / Oldest
+              {t.khata.sortOldest}
             </Text>
           </Pressable>
           <Pressable
@@ -300,7 +303,7 @@ export default function KhataScreen() {
             style={[styles.segmentBtn, sort === "highest" && styles.segmentBtnActive]}
           >
             <Text style={[styles.segmentText, sort === "highest" && styles.segmentTextActive]}>
-              Sabse zyada / Highest
+              {t.khata.sortHighest}
             </Text>
           </Pressable>
         </View>
@@ -322,11 +325,9 @@ export default function KhataScreen() {
                       <Text style={styles.customerName} numberOfLines={1}>
                         {c.name}
                       </Text>
-                      {c.isOld && <EditorialBadge label="Purana" tone="warning" />}
+                      {c.isOld && <EditorialBadge label={t.khata.oldBadge} tone="warning" />}
                     </View>
-                    <Text style={styles.daysText}>
-                      {c.daysOverdue} din se / {c.daysOverdue} days
-                    </Text>
+                    <Text style={styles.daysText}>{t.khata.daysSince(c.daysOverdue)}</Text>
                   </View>
                 </Pressable>
 
@@ -335,7 +336,7 @@ export default function KhataScreen() {
                   <Pressable
                     onPress={() => void handleSendReminderLink(c)}
                     disabled={creatingLinkFor === c.customerId}
-                    accessibilityLabel={`Send WhatsApp reminder to ${c.name}`}
+                    accessibilityLabel={t.khata.sendWaReminder(c.name)}
                     style={({ pressed }) => [styles.waBtn, pressed && styles.pressedSurface]}
                   >
                     {creatingLinkFor === c.customerId ? (
@@ -350,7 +351,11 @@ export default function KhataScreen() {
           ) : (
             <View style={styles.emptyBox}>
               <Text style={styles.daysText}>
-                {loading ? "Loading khata..." : search ? "No matching customers with due balance." : "All accounts clear."}
+                {loading
+                  ? t.khata.loading
+                  : search
+                    ? t.khata.noMatchingCustomers
+                    : t.khata.allAccountsClear}
               </Text>
             </View>
           )}
@@ -363,16 +368,22 @@ export default function KhataScreen() {
           <EditorialCard style={styles.modalSheet} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.hindiTitle}>पुराना उधार ({overdueCustomers.length})</Text>
-                <Text style={styles.uppercaseLabel}>OVERDUE &gt; 15 DAYS · TAP TO CREATE PAYTM LINK</Text>
+                <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                  {t.khata.overdueTitle(overdueCustomers.length)}
+                </Text>
+                <Text style={styles.uppercaseLabel}>{t.khata.overdueSubtitle}</Text>
               </View>
-              <Pressable onPress={() => setOverdueOpen(false)} style={styles.closeBtn}>
+              <Pressable
+                onPress={() => setOverdueOpen(false)}
+                accessibilityLabel={t.common.close}
+                style={styles.closeBtn}
+              >
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
 
             {overdueCustomers.length === 0 ? (
-              <Text style={styles.daysText}>No dues older than 15 days.</Text>
+              <Text style={styles.daysText}>{t.khata.noOverdue}</Text>
             ) : (
               <ScrollView style={{ maxHeight: 300 }}>
                 {overdueCustomers.map((c, i) => (
@@ -380,11 +391,11 @@ export default function KhataScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.customerName}>{c.name}</Text>
                       <Text style={styles.daysText}>
-                        {formatINR(c.balance)} · {c.daysOverdue} days
+                        {t.khata.overdueRowSub(formatINR(c.balance), c.daysOverdue)}
                       </Text>
                     </View>
                     <EditorialButton
-                      title="Link & Remind"
+                      title={t.khata.linkAndRemind}
                       loading={creatingLinkFor === c.customerId}
                       onPress={() => void handleSendReminderLink(c)}
                       style={{ paddingHorizontal: 12 }}
@@ -403,10 +414,16 @@ export default function KhataScreen() {
           <EditorialCard style={styles.modalSheet} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.hindiTitle}>नई खाता एंट्री</Text>
-                <Text style={styles.uppercaseLabel}>ADD KHATA ENTRY</Text>
+                <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                  {t.khata.addModalTitle}
+                </Text>
+                <Text style={styles.uppercaseLabel}>{t.khata.addModalSubtitle}</Text>
               </View>
-              <Pressable onPress={() => setAddOpen(false)} style={styles.closeBtn}>
+              <Pressable
+                onPress={() => setAddOpen(false)}
+                accessibilityLabel={t.common.close}
+                style={styles.closeBtn}
+              >
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
@@ -420,7 +437,7 @@ export default function KhataScreen() {
                 style={[styles.segmentBtn, entryType === "credit" && styles.segmentBtnActive]}
               >
                 <Text style={[styles.segmentText, entryType === "credit" && styles.segmentTextActive]}>
-                  Udhaar diya (Credit)
+                  {t.khata.creditOption}
                 </Text>
               </Pressable>
               <Pressable
@@ -428,7 +445,7 @@ export default function KhataScreen() {
                 style={[styles.segmentBtn, entryType === "payment" && styles.segmentBtnActive]}
               >
                 <Text style={[styles.segmentText, entryType === "payment" && styles.segmentTextActive]}>
-                  Jama hua (Payment)
+                  {t.khata.paymentOption}
                 </Text>
               </Pressable>
             </View>
@@ -437,9 +454,9 @@ export default function KhataScreen() {
             {!newCustMode ? (
               <View style={{ gap: 8 }}>
                 <View style={styles.custHeaderRow}>
-                  <Text style={styles.uppercaseLabel}>CUSTOMER</Text>
+                  <Text style={styles.uppercaseLabel}>{t.khata.customerLabel}</Text>
                   <Pressable onPress={() => { setNewCustMode(true); setSelectedCust(null); }}>
-                    <Text style={styles.linkAction}>+ New customer</Text>
+                    <Text style={styles.linkAction}>{t.khata.newCustomerBtn}</Text>
                   </Pressable>
                 </View>
 
@@ -447,10 +464,12 @@ export default function KhataScreen() {
                   <View style={styles.selectedCustBox}>
                     <View>
                       <Text style={styles.customerName}>{selectedCust.name}</Text>
-                      <Text style={styles.daysText}>Current baaki: {formatINR(selectedCust.balance)}</Text>
+                      <Text style={styles.daysText}>
+                        {t.khata.currentBalance(formatINR(selectedCust.balance))}
+                      </Text>
                     </View>
                     <Pressable onPress={() => setSelectedCust(null)}>
-                      <Text style={styles.linkAction}>Change</Text>
+                      <Text style={styles.linkAction}>{t.common.change}</Text>
                     </Pressable>
                   </View>
                 ) : (
@@ -461,7 +480,7 @@ export default function KhataScreen() {
                         setCustQuery(text);
                         if (!text.trim()) setCandidates([]);
                       }}
-                      placeholder="Type name (e.g. Suresh, Deepak)"
+                      placeholder={t.khata.typeCustomerName}
                       placeholderTextColor={COLORS.inkMuted}
                       style={styles.input}
                     />
@@ -488,22 +507,22 @@ export default function KhataScreen() {
             ) : (
               <View style={{ gap: 8 }}>
                 <View style={styles.custHeaderRow}>
-                  <Text style={styles.uppercaseLabel}>NEW CUSTOMER</Text>
+                  <Text style={styles.uppercaseLabel}>{t.khata.newCustomerLabel}</Text>
                   <Pressable onPress={() => setNewCustMode(false)}>
-                    <Text style={styles.linkAction}>Search existing</Text>
+                    <Text style={styles.linkAction}>{t.khata.searchExisting}</Text>
                   </Pressable>
                 </View>
                 <TextInput
                   value={newCustName}
                   onChangeText={setNewCustName}
-                  placeholder="Customer name"
+                  placeholder={t.khata.customerNamePlaceholder}
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.input}
                 />
                 <TextInput
                   value={newCustPhone}
                   onChangeText={setNewCustPhone}
-                  placeholder="10-digit WhatsApp phone (optional)"
+                  placeholder={t.khata.phonePlaceholder}
                   keyboardType="phone-pad"
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.input}
@@ -512,7 +531,7 @@ export default function KhataScreen() {
             )}
 
             <View style={{ gap: 6 }}>
-              <Text style={styles.uppercaseLabel}>AMOUNT (₹)</Text>
+              <Text style={styles.uppercaseLabel}>{t.khata.amountLabel}</Text>
               <TextInput
                 value={entryAmount}
                 onChangeText={setEntryAmount}
@@ -524,18 +543,18 @@ export default function KhataScreen() {
             </View>
 
             <View style={{ gap: 6 }}>
-              <Text style={styles.uppercaseLabel}>NOTE (OPTIONAL)</Text>
+              <Text style={styles.uppercaseLabel}>{t.khata.noteLabel}</Text>
               <TextInput
                 value={entryNote}
                 onChangeText={setEntryNote}
-                placeholder="Atta, dal, chawal..."
+                placeholder={t.khata.notePlaceholder}
                 placeholderTextColor={COLORS.inkMuted}
                 style={styles.input}
               />
             </View>
 
             <EditorialButton
-              title={savingEntry ? "Saving..." : "Save entry"}
+              title={savingEntry ? t.common.saving : t.khata.saveEntry}
               loading={savingEntry}
               onPress={handleSaveEntry}
             />
@@ -571,7 +590,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  hindiTitle: {
+  cardTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 20,
     lineHeight: 28,

@@ -36,37 +36,30 @@ import {
 } from "@/components/EditorialUI";
 import { MicIcon, VolumeIcon, WaveActivityIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
 import { formatINR, getInitials } from "@/utils/format";
 
 type Step = "listening" | "processing" | "confirm";
 
-const SAMPLE_PHRASES = [
-  "Suresh ka 200 udhaar likh do",
-  "500 aaya kya?",
-  "340 aaya kya?",
-  "Deepak ka kitna baaki hai?",
-  "Aaj kitna bika?",
-  "Kal ke liye kya mangwana hai?",
-  "Aaj ka hisaab sunao",
-];
-
 export default function SpeakScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { uiLanguage, bumpDataVersion, setPaymentHandoff, setLastVoiceResponse } = useApp();
+  const { bumpDataVersion, setPaymentHandoff, setLastVoiceResponse } = useApp();
+  const { t, uiLanguage, isHindi } = useTranslation();
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
 
   const [step, setStep] = useState<Step>("listening");
   const [typedText, setTypedText] = useState("");
-  const [livePreview, setLivePreview] = useState("“Suresh ka 200 udhaar likh do”");
+  const [customPreview, setCustomPreview] = useState<string | null>(null);
+  const livePreview = customPreview ?? t.speak.defaultPreview;
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<VoiceCommandResponse | null>(null);
 
-  // Editable draft overrides (before merchant clicks "Haan, save karo")
+  // Editable draft overrides (before merchant clicks save)
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerCandidate | null>(null);
   const [draftAmount, setDraftAmount] = useState<number>(0);
   const [draftType, setDraftType] = useState<"credit" | "payment">("credit");
@@ -146,18 +139,18 @@ export default function SpeakScreen() {
     setStep("confirm");
   };
 
-  const runTextCommand = async (phrase: string) => {
+  const runTextCommand = async (phrase: string, displayLabel?: string) => {
     const clean = phrase.trim();
     if (!clean) return;
     setError(null);
-    setLivePreview(`“${clean}”`);
+    setCustomPreview(`“${displayLabel ?? clean}”`);
     setStep("processing");
     try {
       const res = await api.voiceTextCommand(clean, uiLanguage, true);
       setTypedText("");
       await handleOutcome(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Voice command failed");
+      setError(err instanceof Error ? err.message : t.speak.voiceCommandError);
       setStep("listening");
     }
   };
@@ -171,12 +164,12 @@ export default function SpeakScreen() {
         await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
         const uri = recorder.uri;
         if (!uri) {
-          throw new Error("No recording file was captured.");
+          throw new Error(t.speak.noAudioError);
         }
         const res = await api.voiceAudioCommand(uri, { language: uiLanguage, tts: true });
         await handleOutcome(res);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not process audio");
+        setError(err instanceof Error ? err.message : t.speak.audioProcessError);
         setStep("listening");
       }
       return;
@@ -186,7 +179,7 @@ export default function SpeakScreen() {
       stopAllSpeech();
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        setError("Microphone permission denied. You can still type or tap a phrase below.");
+        setError(t.speak.micDeniedError);
         return;
       }
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
@@ -194,7 +187,7 @@ export default function SpeakScreen() {
       recorder.record();
       setStep("listening");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start recording");
+      setError(err instanceof Error ? err.message : t.speak.startRecordingError);
     }
   };
 
@@ -212,11 +205,11 @@ export default function SpeakScreen() {
       });
       setUndoBanner({
         entryId: saved.entry.id,
-        message: `Saved ${formatINR(draftAmount)} to ${saved.customerName}`,
+        message: t.speak.savedSnackbar(formatINR(draftAmount), saved.customerName),
       });
       bumpDataVersion();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save entry");
+      setError(err instanceof Error ? err.message : t.speak.saveEntryError);
     } finally {
       setSaving(false);
     }
@@ -230,7 +223,7 @@ export default function SpeakScreen() {
       setUndoBanner(null);
       bumpDataVersion();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Undo failed");
+      setError(err instanceof Error ? err.message : t.common.undoFailed);
     } finally {
       setUndoing(false);
     }
@@ -265,8 +258,8 @@ export default function SpeakScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TabHeader
-        hindi="वॉइस खाता"
-        english="VOICE KHATA & ASSISTANT"
+        title={t.speak.title}
+        subtitle={t.speak.subtitle}
         right={
           response ? (
             <Pressable
@@ -279,7 +272,7 @@ export default function SpeakScreen() {
                 })
               }
               style={styles.iconBtn}
-              accessibilityLabel="Replay voice answer"
+              accessibilityLabel={t.speak.replayAccessibility}
             >
               <VolumeIcon size={18} color={COLORS.inkPrimary} />
             </Pressable>
@@ -296,9 +289,9 @@ export default function SpeakScreen() {
         <View style={styles.stepper}>
           {(
             [
-              ["listening", "1. Listen"],
-              ["processing", "2. Process"],
-              ["confirm", "3. Confirm"],
+              ["listening", t.speak.stepListen],
+              ["processing", t.speak.stepProcess],
+              ["confirm", t.speak.stepConfirm],
             ] as const
           ).map(([key, label]) => {
             const active = step === key;
@@ -325,7 +318,7 @@ export default function SpeakScreen() {
             <EditorialCard style={styles.listenCard}>
               <EditorialBadge
                 tone="accent"
-                label={recorderState.isRecording ? "सुन रहा हूँ · Listening" : "बोलिए · Tap mic to speak"}
+                label={recorderState.isRecording ? t.speak.badgeListening : t.speak.badgeTapToSpeak}
               />
 
               <View style={styles.micStage}>
@@ -339,7 +332,11 @@ export default function SpeakScreen() {
                 )}
                 <Pressable
                   onPress={() => void toggleRecording()}
-                  accessibilityLabel={recorderState.isRecording ? "Stop recording" : "Start voice recording"}
+                  accessibilityLabel={
+                    recorderState.isRecording
+                      ? t.speak.stopRecordingAccessibility
+                      : t.speak.startRecordingAccessibility
+                  }
                   style={({ pressed }) => [
                     styles.bigMicBtn,
                     recorderState.isRecording && styles.bigMicRecording,
@@ -352,8 +349,8 @@ export default function SpeakScreen() {
 
               <Text style={styles.micHint}>
                 {recorderState.isRecording
-                  ? `Recording ${Math.round(recorderState.durationMillis / 1000)}s — Tap again to send`
-                  : "Tap mic & speak in Hindi, Hinglish, or Marathi"}
+                  ? t.speak.recordingDurationHint(Math.round(recorderState.durationMillis / 1000))
+                  : t.speak.micHint}
               </Text>
 
               <View style={styles.quoteBox}>
@@ -363,18 +360,18 @@ export default function SpeakScreen() {
 
             {/* Typed / Demo Fallback Input */}
             <EditorialCard style={{ gap: 10 }}>
-              <Text style={styles.uppercaseLabel}>OR TYPE / TAP A DEMO COMMAND</Text>
+              <Text style={styles.uppercaseLabel}>{t.speak.typeOrTapLabel}</Text>
               <View style={styles.typeRow}>
                 <TextInput
                   value={typedText}
                   onChangeText={setTypedText}
                   onSubmitEditing={() => void runTextCommand(typedText)}
-                  placeholder="e.g. Suresh ka 200 udhaar likh do"
+                  placeholder={t.speak.typePlaceholder}
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.typeInput}
                 />
                 <EditorialButton
-                  title="Ask"
+                  title={t.speak.askBtn}
                   disabled={!typedText.trim()}
                   onPress={() => void runTextCommand(typedText)}
                   style={{ paddingHorizontal: 16 }}
@@ -382,13 +379,13 @@ export default function SpeakScreen() {
               </View>
 
               <View style={styles.chipsWrap}>
-                {SAMPLE_PHRASES.map((phrase) => (
+                {t.speak.samplePhrases.map((phrase) => (
                   <Pressable
-                    key={phrase}
-                    onPress={() => void runTextCommand(phrase)}
+                    key={phrase.command}
+                    onPress={() => void runTextCommand(phrase.command, phrase.label)}
                     style={({ pressed }) => [styles.sampleChip, pressed && styles.pressedChip]}
                   >
-                    <Text style={styles.sampleChipText}>{phrase}</Text>
+                    <Text style={styles.sampleChipText}>{phrase.label}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -402,8 +399,15 @@ export default function SpeakScreen() {
             <View style={styles.waveBox}>
               <WaveActivityIcon size={28} color={COLORS.accentInk} />
             </View>
-            <Text style={styles.processingHindi}>समझ रहा हूँ...</Text>
-            <Text style={styles.processingSub}>Matching customer, intent & live data</Text>
+            <Text
+              style={[
+                styles.processingTitle,
+                { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+              ]}
+            >
+              {t.speak.processingTitle}
+            </Text>
+            <Text style={styles.processingSub}>{t.speak.processingSub}</Text>
             <ActivityIndicator size="small" color={COLORS.inkPrimary} style={{ marginTop: 8 }} />
           </EditorialCard>
         )}
@@ -420,7 +424,7 @@ export default function SpeakScreen() {
                 </Text>
               </View>
               <Pressable onPress={() => setStep("listening")} hitSlop={8}>
-                <Text style={styles.reRecordText}>Re-record</Text>
+                <Text style={styles.reRecordText}>{t.speak.reRecord}</Text>
               </Pressable>
             </View>
 
@@ -429,8 +433,15 @@ export default function SpeakScreen() {
               <>
                 <EditorialCard borderColor={COLORS.inkPrimary} style={{ gap: 14 }}>
                   <View style={styles.cardHeaderBorder}>
-                    <Text style={styles.hindiTitle}>क्या यह सही है?</Text>
-                    <Text style={styles.uppercaseLabel}>IS THIS CORRECT?</Text>
+                    <Text
+                      style={[
+                        styles.cardTitle,
+                        { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                      ]}
+                    >
+                      {t.speak.confirmCardTitle}
+                    </Text>
+                    <Text style={styles.uppercaseLabel}>{t.speak.confirmCardSub}</Text>
                   </View>
 
                   <View style={styles.custRow}>
@@ -445,7 +456,7 @@ export default function SpeakScreen() {
                         {response.result.candidates.length > 0 && (
                           <Pressable onPress={() => setPickerOpen(!pickerOpen)}>
                             <Text style={styles.changeCustLink}>
-                              Not this {selectedCustomer.name.split(" ")[0]}? Change
+                              {t.speak.notThisCustomer(selectedCustomer.name.split(" ")[0])}
                             </Text>
                           </Pressable>
                         )}
@@ -454,7 +465,7 @@ export default function SpeakScreen() {
 
                     <EditorialBadge
                       tone={draftType === "credit" ? "warning" : "success"}
-                      label={draftType === "credit" ? "Udhaar diya / Credit" : "Jama hua / Payment"}
+                      label={draftType === "credit" ? t.common.creditType : t.common.paymentType}
                     />
                   </View>
 
@@ -480,12 +491,14 @@ export default function SpeakScreen() {
                   {/* Amount & New Balance Box */}
                   <View style={styles.amountBox}>
                     <View>
-                      <Text style={styles.uppercaseLabel}>AMOUNT</Text>
+                      <Text style={styles.uppercaseLabel}>{t.common.amount}</Text>
                       <Text style={styles.draftAmount}>{formatINR(draftAmount)}</Text>
                     </View>
                     <View style={{ alignItems: "flex-end" }}>
-                      <Text style={styles.uppercaseLabel}>NEW BALANCE</Text>
-                      <Text style={styles.newBalText}>Total baaki: {formatINR(previewBal)}</Text>
+                      <Text style={styles.uppercaseLabel}>{t.speak.newBalance}</Text>
+                      <Text style={styles.newBalText}>
+                        {t.speak.totalDueInline(formatINR(previewBal))}
+                      </Text>
                     </View>
                   </View>
 
@@ -504,12 +517,12 @@ export default function SpeakScreen() {
                   <View style={{ gap: 8 }}>
                     <View style={styles.bottomBtnRow}>
                       <EditorialButton
-                        title="Badlo / Edit"
+                        title={t.speak.editBtn}
                         variant="secondary"
                         onPress={openEditModal}
                       />
                       <EditorialButton
-                        title="Haan, save karo / Yes, save"
+                        title={t.speak.confirmSaveBtn}
                         loading={saving}
                         disabled={paymentExceeds}
                         onPress={() => void handleSaveDraft()}
@@ -523,14 +536,14 @@ export default function SpeakScreen() {
                       }}
                       style={styles.cancelLinkWrap}
                     >
-                      <Text style={styles.cancelLinkText}>Galat hai? Cancel</Text>
+                      <Text style={styles.cancelLinkText}>{t.speak.wrongCancel}</Text>
                     </Pressable>
                   </View>
                 )}
 
                 {undoBanner && (
                   <EditorialButton
-                    title="Speak another command"
+                    title={t.speak.speakAnother}
                     variant="secondary"
                     onPress={() => {
                       setUndoBanner(null);
@@ -545,7 +558,10 @@ export default function SpeakScreen() {
             {response.result.kind !== "khata_draft" && (
               <EditorialCard borderColor={COLORS.inkPrimary} style={{ gap: 12 }}>
                 <View style={styles.replyHeader}>
-                  <EditorialBadge tone="accent" label={response.intent.intent.replace("_", " ")} />
+                  <EditorialBadge
+                    tone="accent"
+                    label={t.speak.intentLabels[response.intent.intent]}
+                  />
                   <Text style={styles.timingLabel}>
                     {response.intentSource} · {(response.timings.totalMs / 1000).toFixed(1)}s
                   </Text>
@@ -556,11 +572,11 @@ export default function SpeakScreen() {
                 {response.result.kind === "sales" && (
                   <View style={styles.amountBox}>
                     <View>
-                      <Text style={styles.uppercaseLabel}>TODAY&apos;S SALES</Text>
+                      <Text style={styles.uppercaseLabel}>{t.speak.todaysSalesLabel}</Text>
                       <Text style={styles.draftAmount}>{formatINR(response.result.todaySales)}</Text>
                     </View>
                     <View style={{ alignItems: "flex-end" }}>
-                      <Text style={styles.uppercaseLabel}>PAYMENTS</Text>
+                      <Text style={styles.uppercaseLabel}>{t.speak.paymentsLabel}</Text>
                       <Text style={styles.newBalText}>{response.result.todayPaymentsCount}</Text>
                     </View>
                   </View>
@@ -573,7 +589,7 @@ export default function SpeakScreen() {
                       <Text style={styles.draftAmount}>{formatINR(response.result.balance)}</Text>
                     </View>
                     <EditorialButton
-                      title="Open Ledger"
+                      title={t.speak.openLedger}
                       variant="secondary"
                       onPress={() => {
                         if (response.result.kind === "khata_balance") {
@@ -588,12 +604,12 @@ export default function SpeakScreen() {
                   <View style={styles.amountBox}>
                     <View>
                       <Text style={styles.uppercaseLabel}>
-                        TOTAL DUE ({response.result.customersWithDues} CUSTOMERS)
+                        {t.speak.totalDueCustomers(response.result.customersWithDues)}
                       </Text>
                       <Text style={styles.draftAmount}>{formatINR(response.result.totalDue)}</Text>
                     </View>
                     <EditorialButton
-                      title="Open Khata"
+                      title={t.speak.openKhata}
                       variant="secondary"
                       onPress={() => router.push("/(tabs)/khata")}
                     />
@@ -606,11 +622,11 @@ export default function SpeakScreen() {
                       value={missingInput}
                       onChangeText={setMissingInput}
                       keyboardType="numeric"
-                      placeholder="Enter amount (₹)"
+                      placeholder={t.speak.enterAmountPlaceholder}
                       style={styles.typeInput}
                     />
                     <EditorialButton
-                      title="Send"
+                      title={t.common.send}
                       onPress={() => {
                         const prefix =
                           response.result.kind === "needs_input" && response.result.customerName
@@ -627,7 +643,7 @@ export default function SpeakScreen() {
 
                 {response.navigateTo && (
                   <EditorialButton
-                    title={`Open ${response.navigateTo}`}
+                    title={t.speak.openScreen(response.navigateTo)}
                     onPress={() => {
                       if (response.navigateTo === "restock") router.push("/(tabs)/stock");
                       else if (response.navigateTo === "regulars") {
@@ -639,7 +655,7 @@ export default function SpeakScreen() {
                 )}
 
                 <EditorialButton
-                  title="Ask something else"
+                  title={t.speak.askSomethingElse}
                   variant="secondary"
                   onPress={() => setStep("listening")}
                 />
@@ -653,7 +669,14 @@ export default function SpeakScreen() {
       <Modal visible={editOpen} transparent animationType="fade" onRequestClose={() => setEditOpen(false)}>
         <View style={styles.modalBackdrop}>
           <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
-            <Text style={styles.hindiTitle}>एंट्री बदलें · Edit Entry</Text>
+            <Text
+              style={[
+                styles.cardTitle,
+                { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+              ]}
+            >
+              {t.speak.editModalTitle}
+            </Text>
 
             <View style={styles.stepper}>
               <Pressable
@@ -661,7 +684,7 @@ export default function SpeakScreen() {
                 style={[styles.stepBtn, editTypeVal === "credit" && styles.stepBtnActive]}
               >
                 <Text style={[styles.stepText, editTypeVal === "credit" && styles.stepTextActive]}>
-                  Udhaar (Credit)
+                  {t.common.creditType}
                 </Text>
               </Pressable>
               <Pressable
@@ -669,7 +692,7 @@ export default function SpeakScreen() {
                 style={[styles.stepBtn, editTypeVal === "payment" && styles.stepBtnActive]}
               >
                 <Text style={[styles.stepText, editTypeVal === "payment" && styles.stepTextActive]}>
-                  Jama (Payment)
+                  {t.common.paymentType}
                 </Text>
               </Pressable>
             </View>
@@ -678,19 +701,19 @@ export default function SpeakScreen() {
               value={editAmtText}
               onChangeText={setEditAmtText}
               keyboardType="numeric"
-              placeholder="Amount in ₹"
+              placeholder={t.common.amountInRupees}
               style={styles.typeInput}
             />
             <TextInput
               value={editNoteText}
               onChangeText={setEditNoteText}
-              placeholder="Note"
+              placeholder={t.speak.notePlaceholder}
               style={styles.typeInput}
             />
 
             <View style={styles.bottomBtnRow}>
-              <EditorialButton title="Cancel" variant="secondary" onPress={() => setEditOpen(false)} />
-              <EditorialButton title="Apply" onPress={applyEditModal} style={{ flex: 1 }} />
+              <EditorialButton title={t.common.cancel} variant="secondary" onPress={() => setEditOpen(false)} />
+              <EditorialButton title={t.common.apply} onPress={applyEditModal} style={{ flex: 1 }} />
             </View>
           </EditorialCard>
         </View>
@@ -860,7 +883,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  processingHindi: {
+  processingTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 20,
     color: COLORS.inkPrimary,
@@ -905,7 +928,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderSubtle,
   },
-  hindiTitle: {
+  cardTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 18,
     color: COLORS.inkPrimary,

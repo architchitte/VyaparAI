@@ -1,3 +1,5 @@
+import type { UiLanguage } from "@/context/AppContext";
+
 /** Format an amount in Indian Rupee grouping (e.g. ₹14,050). */
 export function formatINR(amount: number, opts?: { signed?: boolean }): string {
   const abs = Math.abs(Math.round(amount * 100) / 100);
@@ -19,10 +21,10 @@ export function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function formatShortTime(iso: string): string {
+export function formatShortTime(iso: string, lang: UiLanguage = "en"): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-IN", {
+  return d.toLocaleString(lang === "hi" ? "hi-IN" : "en-IN", {
     day: "numeric",
     month: "short",
     hour: "numeric",
@@ -44,6 +46,6 @@ export function minutesRemaining(untilIso: string | null | undefined): number {
   return Math.max(0, Math.ceil(diff / 60_000));
 }
 
-export function sameWeekdayLabel(date = new Date()): string {
-  return date.toLocaleDateString("en-US", { weekday: "long" });
+export function sameWeekdayLabel(date = new Date(), lang: UiLanguage = "en"): string {
+  return date.toLocaleDateString(lang === "hi" ? "hi-IN" : "en-US", { weekday: "long" });
 }

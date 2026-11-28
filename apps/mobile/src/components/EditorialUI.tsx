@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { ArrowLeftIcon } from "./Icons";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 
 export function EditorialCard({
@@ -29,19 +30,36 @@ export function EditorialCard({
 }
 
 export function SectionTitle({
-  hindi,
-  english,
+  title,
+  subtitle,
   right,
 }: {
-  hindi: string;
-  english: string;
+  title: string;
+  subtitle?: string;
   right?: React.ReactNode;
 }) {
+  const { isHindi } = useTranslation();
   return (
     <View style={styles.sectionHeaderRow}>
-      <View>
-        <Text style={styles.hindiSectionTitle}>{hindi}</Text>
-        <Text style={styles.englishLabel}>{english}</Text>
+      <View style={{ flex: 1 }}>
+        <Text
+          style={[
+            styles.sectionTitle,
+            { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+          ]}
+        >
+          {title}
+        </Text>
+        {!!subtitle && (
+          <Text
+            style={[
+              styles.subtitleLabel,
+              { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.medium },
+            ]}
+          >
+            {subtitle}
+          </Text>
+        )}
       </View>
       {right}
     </View>
@@ -49,19 +67,36 @@ export function SectionTitle({
 }
 
 export function TabHeader({
-  hindi,
-  english,
+  title,
+  subtitle,
   right,
 }: {
-  hindi: string;
-  english: string;
+  title: string;
+  subtitle?: string;
   right?: React.ReactNode;
 }) {
+  const { isHindi } = useTranslation();
   return (
     <View style={styles.headerBar}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.hindiHeaderTitle}>{hindi}</Text>
-        <Text style={styles.englishLabel}>{english}</Text>
+        <Text
+          style={[
+            styles.headerTitle,
+            { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+          ]}
+        >
+          {title}
+        </Text>
+        {!!subtitle && (
+          <Text
+            style={[
+              styles.subtitleLabel,
+              { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.medium },
+            ]}
+          >
+            {subtitle}
+          </Text>
+        )}
       </View>
       {right}
     </View>
@@ -69,28 +104,45 @@ export function TabHeader({
 }
 
 export function SubScreenHeader({
-  hindi,
-  english,
+  title,
+  subtitle,
   onBack,
   right,
 }: {
-  hindi: string;
-  english: string;
+  title: string;
+  subtitle?: string;
   onBack: () => void;
   right?: React.ReactNode;
 }) {
+  const { t, isHindi } = useTranslation();
   return (
     <View style={styles.headerBar}>
       <Pressable
         onPress={onBack}
-        accessibilityLabel="Back"
+        accessibilityLabel={t.common.back}
         style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedSurface]}
       >
         <ArrowLeftIcon size={20} color={COLORS.inkSecondary} />
       </Pressable>
       <View style={{ flex: 1 }}>
-        <Text style={styles.hindiSubTitle}>{hindi}</Text>
-        <Text style={styles.englishLabel}>{english}</Text>
+        <Text
+          style={[
+            styles.subTitle,
+            { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+          ]}
+        >
+          {title}
+        </Text>
+        {!!subtitle && (
+          <Text
+            style={[
+              styles.subtitleLabel,
+              { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.medium },
+            ]}
+          >
+            {subtitle}
+          </Text>
+        )}
       </View>
       {right}
     </View>
@@ -182,7 +234,7 @@ export function EditorialBadge({
 
 export function UndoSnackbar({
   message,
-  actionLabel = "Undo",
+  actionLabel,
   onAction,
   busy,
 }: {
@@ -191,6 +243,8 @@ export function UndoSnackbar({
   onAction?: () => void;
   busy?: boolean;
 }) {
+  const { t } = useTranslation();
+  const resolvedActionLabel = actionLabel ?? t.common.undo;
   return (
     <View style={styles.snackbar}>
       <Text style={styles.snackbarText} numberOfLines={2}>
@@ -198,7 +252,7 @@ export function UndoSnackbar({
       </Text>
       {onAction && (
         <Pressable onPress={onAction} disabled={busy} style={styles.snackbarAction}>
-          <Text style={styles.snackbarActionText}>{busy ? "..." : actionLabel}</Text>
+          <Text style={styles.snackbarActionText}>{busy ? "..." : resolvedActionLabel}</Text>
         </Pressable>
       )}
     </View>
@@ -206,12 +260,13 @@ export function UndoSnackbar({
 }
 
 export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useTranslation();
   return (
     <View style={styles.errorBanner}>
       <Text style={styles.errorBannerText}>{message}</Text>
       {onRetry && (
         <Pressable onPress={onRetry} style={styles.retryBtn}>
-          <Text style={styles.retryBtnText}>Retry</Text>
+          <Text style={styles.retryBtnText}>{t.common.retry}</Text>
         </Pressable>
       )}
     </View>
@@ -254,25 +309,25 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  hindiHeaderTitle: {
+  headerTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 20,
     lineHeight: 28,
     color: COLORS.inkPrimary,
   },
-  hindiSubTitle: {
+  subTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 18,
     lineHeight: 24,
     color: COLORS.inkPrimary,
   },
-  hindiSectionTitle: {
+  sectionTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 18,
     lineHeight: 24,
     color: COLORS.inkPrimary,
   },
-  englishLabel: {
+  subtitleLabel: {
     fontFamily: FONTS.medium,
     fontSize: 11,
     lineHeight: 16,

@@ -3,6 +3,7 @@ import { Image, Linking, Modal, Pressable, Share, StyleSheet, Text, View } from 
 import type { PaymentLinkResponse } from "@/api/types";
 import { EditorialBadge, EditorialButton, EditorialCard } from "@/components/EditorialUI";
 import { ShieldCheckIcon } from "@/components/Icons";
+import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 
@@ -15,11 +16,14 @@ export function PaymentLinkModal({
   customerName?: string;
   onClose: () => void;
 }) {
+  const { t, isHindi } = useTranslation();
+
   if (!link) return null;
 
+  const formattedAmount = formatINR(link.amount);
   const message = customerName
-    ? `Namaste ${customerName}, Sharma Kirana Store par ${formatINR(link.amount)} ka payment link: ${link.shortUrl}`
-    : `Sharma Kirana Store payment link (${formatINR(link.amount)}): ${link.shortUrl}`;
+    ? t.paymentLink.shareWithCustomer(customerName, formattedAmount, link.shortUrl)
+    : t.paymentLink.shareGeneric(formattedAmount, link.shortUrl);
 
   const handleOpenCashier = async () => {
     try {
@@ -46,24 +50,26 @@ export function PaymentLinkModal({
         <EditorialCard style={styles.sheet} borderColor={COLORS.inkPrimary}>
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.hindiTitle}>पेमेंट लिंक तैयार है</Text>
-              <Text style={styles.subLabel}>
-                {link.provider === "mock" ? "MOCK PAYTM TEST CASHIER" : "PAYTM STAGING LINK"}
+              <Text style={[styles.title, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.paymentLink.title}
+              </Text>
+              <Text style={[styles.subLabel, { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.medium }]}>
+                {link.provider === "mock" ? t.paymentLink.mockProviderSub : t.paymentLink.paytmProviderSub}
               </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable onPress={onClose} accessibilityLabel={t.common.close} style={styles.closeBtn}>
               <Text style={styles.closeText}>✕</Text>
             </Pressable>
           </View>
 
           <View style={styles.amountBox}>
             <View>
-              <Text style={styles.metaLabel}>AMOUNT</Text>
-              <Text style={styles.amount}>{formatINR(link.amount)}</Text>
+              <Text style={styles.metaLabel}>{t.common.amount}</Text>
+              <Text style={styles.amount}>{formattedAmount}</Text>
             </View>
             <EditorialBadge
               tone="accent"
-              label={link.provider === "mock" ? "Test Cashier" : "Paytm ✓"}
+              label={link.provider === "mock" ? t.paymentLink.testCashierBadge : t.paymentLink.paytmBadge}
               icon={<ShieldCheckIcon size={14} color={COLORS.accentInk} />}
             />
           </View>
@@ -76,7 +82,7 @@ export function PaymentLinkModal({
           {!!link.qrDataUrl && (
             <View style={styles.qrWrap}>
               <Image source={{ uri: link.qrDataUrl }} style={styles.qrImage} resizeMode="contain" />
-              <Text style={styles.qrCaption}>Scan QR or open link to pay & test live webhook</Text>
+              <Text style={styles.qrCaption}>{t.paymentLink.qrCaption}</Text>
             </View>
           )}
 
@@ -86,10 +92,10 @@ export function PaymentLinkModal({
 
           <View style={styles.actions}>
             <EditorialButton
-              title={link.provider === "mock" ? "Open Test Cashier (Pay)" : "Open Payment Link"}
+              title={link.provider === "mock" ? t.paymentLink.openTestCashier : t.paymentLink.openPaymentLink}
               onPress={handleOpenCashier}
             />
-            <EditorialButton title="Share on WhatsApp / Share" variant="secondary" onPress={handleShareWhatsApp} />
+            <EditorialButton title={t.paymentLink.shareWhatsApp} variant="secondary" onPress={handleShareWhatsApp} />
           </View>
         </EditorialCard>
       </View>
@@ -113,7 +119,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  hindiTitle: {
+  title: {
     fontFamily: FONTS.hindiBold,
     fontSize: 18,
     color: COLORS.inkPrimary,

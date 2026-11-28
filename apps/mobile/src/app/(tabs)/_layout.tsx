@@ -4,21 +4,23 @@ import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BookIcon, BoxIcon, BulbIcon, HomeIcon, MicIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII } from "@/theme/tokens";
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
-const TAB_META: Record<string, { label: string }> = {
-  index: { label: "Home" },
-  khata: { label: "Khata" },
-  speak: { label: "Speak" },
-  suggestions: { label: "Suggestions" },
-  stock: { label: "Stock" },
-};
-
 function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const { pendingSuggestions } = useApp();
+  const { t, isHindi } = useTranslation();
+
+  const tabLabels: Record<string, string> = {
+    index: t.tabs.home,
+    khata: t.tabs.khata,
+    speak: t.tabs.speak,
+    suggestions: t.tabs.suggestions,
+    stock: t.tabs.stock,
+  };
 
   return (
     <View
@@ -30,7 +32,7 @@ function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
       <View style={styles.barInner}>
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
-          const meta = TAB_META[route.name] ?? { label: route.name };
+          const label = tabLabels[route.name] ?? route.name;
           const color = isFocused ? COLORS.inkPrimary : COLORS.inkSecondary;
 
           const onPress = () => {
@@ -50,13 +52,22 @@ function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
                 key={route.key}
                 onPress={onPress}
                 accessibilityRole="button"
-                accessibilityLabel="Speak — Boliye"
+                accessibilityLabel={t.tabs.speakAccessibility}
                 style={styles.speakSlot}
               >
                 <View style={[styles.speakButton, CARD_SHADOW, isFocused && styles.speakButtonActive]}>
                   <MicIcon size={20} color={COLORS.white} />
                 </View>
-                <Text style={[styles.navLabel, styles.speakLabel]}>{meta.label}</Text>
+                <Text
+                  style={[
+                    styles.navLabel,
+                    styles.speakLabel,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
               </Pressable>
             );
           }
@@ -87,11 +98,20 @@ function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
               <Text
                 style={[
                   styles.navLabel,
-                  { color, fontFamily: isFocused ? FONTS.semibold : FONTS.medium },
+                  {
+                    color,
+                    fontFamily: isHindi
+                      ? isFocused
+                        ? FONTS.hindiSemibold
+                        : FONTS.hindiRegular
+                      : isFocused
+                        ? FONTS.semibold
+                        : FONTS.medium,
+                  },
                 ]}
                 numberOfLines={1}
               >
-                {meta.label}
+                {label}
               </Text>
             </Pressable>
           );
@@ -102,16 +122,18 @@ function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
 }
 
 export default function TabsLayout() {
+  const { t } = useTranslation();
+
   return (
     <Tabs
       tabBar={(props) => <EditorialTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="khata" options={{ title: "Khata" }} />
-      <Tabs.Screen name="speak" options={{ title: "Speak" }} />
-      <Tabs.Screen name="suggestions" options={{ title: "Suggestions" }} />
-      <Tabs.Screen name="stock" options={{ title: "Stock" }} />
+      <Tabs.Screen name="index" options={{ title: t.tabs.home }} />
+      <Tabs.Screen name="khata" options={{ title: t.tabs.khata }} />
+      <Tabs.Screen name="speak" options={{ title: t.tabs.speak }} />
+      <Tabs.Screen name="suggestions" options={{ title: t.tabs.suggestions }} />
+      <Tabs.Screen name="stock" options={{ title: t.tabs.stock }} />
     </Tabs>
   );
 }

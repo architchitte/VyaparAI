@@ -5,11 +5,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
 import type { AuditEntry } from "@/api/types";
 import { EditorialBadge, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 
 export default function AuditScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t, uiLanguage } = useTranslation();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -22,12 +24,12 @@ export default function AuditScreen() {
       setEntries(res.entries);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load audit trail");
+      setError(err instanceof Error ? err.message : t.audit.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t.audit.loadError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -44,8 +46,8 @@ export default function AuditScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <SubScreenHeader
-        hindi="गतिविधि लॉग"
-        english="AUDIT TRAIL · EVERY ACTION"
+        title={t.audit.title}
+        subtitle={t.audit.subtitle}
         onBack={() => router.back()}
       />
 
@@ -62,7 +64,10 @@ export default function AuditScreen() {
             entries.map((entry, idx) => (
               <View key={entry.id} style={[styles.row, idx > 0 && styles.divider]}>
                 <View style={styles.rowTop}>
-                  <EditorialBadge label={entry.actorBadge.labelHi} tone={actorTone(entry.actor)} />
+                  <EditorialBadge
+                    label={uiLanguage === "en" ? entry.actorBadge.label : entry.actorBadge.labelHi}
+                    tone={actorTone(entry.actor)}
+                  />
                   <Text style={styles.ago}>{entry.ago}</Text>
                 </View>
                 <Text style={styles.entryText}>{entry.text}</Text>
@@ -71,7 +76,7 @@ export default function AuditScreen() {
             ))
           ) : (
             <View style={styles.empty}>
-              <Text style={styles.ago}>{loading ? "Loading audit log..." : "No activity recorded yet."}</Text>
+              <Text style={styles.ago}>{loading ? t.audit.loading : t.audit.empty}</Text>
             </View>
           )}
         </View>

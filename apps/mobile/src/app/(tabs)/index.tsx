@@ -34,6 +34,7 @@ import {
 } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, getInitials, sameWeekdayLabel } from "@/utils/format";
 
@@ -41,14 +42,13 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const {
-    uiLanguage,
-    setUiLanguage,
     setPendingSuggestions,
     realtimeConnected,
     dataVersion,
     apiUrl,
     updateApiUrl,
   } = useApp();
+  const { t, uiLanguage, isHindi, setUiLanguage } = useTranslation();
 
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,12 +68,12 @@ export default function HomeScreen() {
       setPendingSuggestions(data.pendingSuggestions);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load summary");
+      setError(err instanceof Error ? err.message : t.home.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [setPendingSuggestions]);
+  }, [setPendingSuggestions, t.home.loadError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -115,7 +115,7 @@ export default function HomeScreen() {
       setProfileOpen(false);
       setDemoLink(link);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create demo link");
+      setError(err instanceof Error ? err.message : t.home.demoLinkError);
     } finally {
       setCreatingDemo(false);
     }
@@ -133,16 +133,18 @@ export default function HomeScreen() {
       : summary?.sparkline.last7Days.map((p) => p.amount) ?? [100, 140, 125, 190, 175, 240, 290];
 
   const pct = summary?.changeVsSameWeekdayLastWeek;
-  const weekday = sameWeekdayLabel();
-  const isHindi = uiLanguage === "hi";
+  const weekday = sameWeekdayLabel(new Date(), uiLanguage);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {/* Sticky Warm Editorial Header */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting} numberOfLines={1}>
-            {isHindi ? `नमस्ते, ${firstName} जी` : `Namaste, ${firstName} ji`}
+          <Text
+            style={[styles.greeting, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}
+            numberOfLines={1}
+          >
+            {t.home.greeting(firstName)}
           </Text>
           <View style={styles.shopRow}>
             <Text style={styles.shopName} numberOfLines={1}>
@@ -156,7 +158,7 @@ export default function HomeScreen() {
           {/* Language Toggle */}
           <Pressable
             onPress={() => setUiLanguage(isHindi ? "en" : "hi")}
-            accessibilityLabel="Toggle language between Hindi and English"
+            accessibilityLabel={t.home.toggleLangAccessibility}
             style={styles.langToggle}
           >
             <View style={[styles.langPill, isHindi && styles.langPillActive]}>
@@ -170,7 +172,7 @@ export default function HomeScreen() {
           {/* Bell Icon -> Audit Log */}
           <Pressable
             onPress={() => router.push("/audit")}
-            accessibilityLabel="Activity & audit log"
+            accessibilityLabel={t.home.auditAccessibility}
             style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedSurface]}
           >
             <BellIcon size={20} color={COLORS.inkSecondary} />
@@ -180,7 +182,7 @@ export default function HomeScreen() {
           {/* Profile Avatar */}
           <Pressable
             onPress={openProfile}
-            accessibilityLabel="Shop profile and connection"
+            accessibilityLabel={t.home.profileAccessibility}
             style={({ pressed }) => [styles.avatarBtn, pressed && styles.pressedWhite]}
           >
             <Text style={styles.avatarText}>{initials}</Text>
@@ -214,13 +216,14 @@ export default function HomeScreen() {
 
         {/* Hero Card: Today's Sales */}
         <EditorialCard>
-          <Text style={styles.hindiTitle}>आज की बिक्री</Text>
-          <Text style={styles.uppercaseLabel}>TODAY&apos;S SALES</Text>
+          <Text style={[styles.heroTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+            {t.home.todaysSales}
+          </Text>
 
           <View style={styles.heroBottomRow}>
             <View style={styles.heroMetrics}>
               <Text style={styles.heroAmount}>
-                {loading && !summary ? "₹..." : formatINR(summary?.todaySales ?? 0)}
+                {loading && !summary ? t.common.loadingAmount : formatINR(summary?.todaySales ?? 0)}
               </Text>
               <View
                 style={[
@@ -239,8 +242,8 @@ export default function HomeScreen() {
                   ]}
                 >
                   {pct === null || pct === undefined
-                    ? `${summary?.todayPaymentsCount ?? 0} payments today`
-                    : `${pct >= 0 ? "+" : ""}${pct}% vs last ${weekday}`}
+                    ? t.home.paymentsToday(summary?.todayPaymentsCount ?? 0)
+                    : t.home.vsLastWeekday(pct, weekday)}
                 </Text>
               </View>
             </View>
@@ -256,18 +259,21 @@ export default function HomeScreen() {
           <View style={styles.actionCardLeft}>
             <SparkleIcon size={20} color={COLORS.accentInk} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>
-                {pendingCount > 0 ? `${pendingCount} सुझाव तैयार हैं` : "सभी सुझाव पूरे हैं"}
+              <Text
+                style={[
+                  styles.actionTitle,
+                  { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                ]}
+              >
+                {pendingCount > 0 ? t.home.suggestionsReady(pendingCount) : t.home.allSuggestionsDone}
               </Text>
               <Text style={styles.actionSub}>
-                {pendingCount > 0
-                  ? `${pendingCount} suggestion${pendingCount === 1 ? "" : "s"} waiting for you`
-                  : "All caught up · Review AI history"}
+                {pendingCount > 0 ? t.home.suggestionsWaiting(pendingCount) : t.home.reviewAiHistory}
               </Text>
             </View>
           </View>
           <EditorialButton
-            title={pendingCount > 0 ? "Review" : "View"}
+            title={pendingCount > 0 ? t.home.reviewBtn : t.home.viewBtn}
             onPress={() => router.push("/(tabs)/suggestions")}
             style={styles.reviewBtn}
           />
@@ -276,11 +282,10 @@ export default function HomeScreen() {
         {/* Live Payments Section */}
         <View style={styles.sectionBlock}>
           <SectionTitle
-            hindi="लाइव पेमेंट"
-            english="LIVE PAYMENTS"
+            title={t.home.livePayments}
             right={
               <Pressable onPress={() => router.push("/payment-check")} hitSlop={8}>
-                <Text style={styles.upiCheckLink}>UPI CHECK</Text>
+                <Text style={styles.upiCheckLink}>{t.home.upiCheck}</Text>
               </Pressable>
             }
           />
@@ -314,7 +319,7 @@ export default function HomeScreen() {
             ) : (
               <View style={styles.emptyPayments}>
                 <Text style={styles.paymentAgo}>
-                  {loading ? "Loading live payments..." : "No recent payments yet today."}
+                  {loading ? t.home.loadingPayments : t.home.noPaymentsYet}
                 </Text>
               </View>
             )}
@@ -323,7 +328,7 @@ export default function HomeScreen() {
 
         {/* 2x2 Quick Actions Grid */}
         <View style={styles.sectionBlock}>
-          <SectionTitle hindi="त्वरित कार्य" english="QUICK ACTIONS" />
+          <SectionTitle title={t.home.quickActions} />
 
           <View style={styles.grid}>
             <Pressable
@@ -332,8 +337,15 @@ export default function HomeScreen() {
             >
               <BookIcon size={24} color={COLORS.inkSecondary} />
               <View>
-                <Text style={styles.quickHindi}>खाता (उधार)</Text>
-                <Text style={styles.quickSub}>Khata (udhaar)</Text>
+                <Text
+                  style={[
+                    styles.quickTitle,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                >
+                  {t.home.quickKhataTitle}
+                </Text>
+                <Text style={styles.quickSub}>{t.home.quickKhataSub}</Text>
               </View>
             </Pressable>
 
@@ -343,8 +355,15 @@ export default function HomeScreen() {
             >
               <UsersIcon size={24} color={COLORS.inkSecondary} />
               <View>
-                <Text style={styles.quickHindi}>नियमित ग्राहक</Text>
-                <Text style={styles.quickSub}>Regulars</Text>
+                <Text
+                  style={[
+                    styles.quickTitle,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                >
+                  {t.home.quickRegularsTitle}
+                </Text>
+                <Text style={styles.quickSub}>{t.home.quickRegularsSub}</Text>
               </View>
             </Pressable>
 
@@ -354,8 +373,15 @@ export default function HomeScreen() {
             >
               <BoxIcon size={24} color={COLORS.inkSecondary} />
               <View>
-                <Text style={styles.quickHindi}>स्टॉक भरें</Text>
-                <Text style={styles.quickSub}>Restock</Text>
+                <Text
+                  style={[
+                    styles.quickTitle,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                >
+                  {t.home.quickRestockTitle}
+                </Text>
+                <Text style={styles.quickSub}>{t.home.quickRestockSub}</Text>
               </View>
             </Pressable>
 
@@ -365,8 +391,15 @@ export default function HomeScreen() {
             >
               <ShieldCheckIcon size={24} color={COLORS.inkSecondary} />
               <View>
-                <Text style={styles.quickHindi}>शाम की रिपोर्ट</Text>
-                <Text style={styles.quickSub}>Evening briefing</Text>
+                <Text
+                  style={[
+                    styles.quickTitle,
+                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                  ]}
+                >
+                  {t.home.quickBriefingTitle}
+                </Text>
+                <Text style={styles.quickSub}>{t.home.quickBriefingSub}</Text>
               </View>
             </Pressable>
           </View>
@@ -379,10 +412,14 @@ export default function HomeScreen() {
           <EditorialCard style={styles.modalSheet} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.hindiTitle}>{shopName}</Text>
+                <Text style={styles.heroTitle}>{shopName}</Text>
                 <Text style={styles.uppercaseLabel}>{ownerName}</Text>
               </View>
-              <Pressable onPress={() => setProfileOpen(false)} style={styles.closeBtn}>
+              <Pressable
+                onPress={() => setProfileOpen(false)}
+                accessibilityLabel={t.common.close}
+                style={styles.closeBtn}
+              >
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
@@ -390,22 +427,22 @@ export default function HomeScreen() {
             <View style={styles.statusRow}>
               <EditorialBadge
                 tone={health?.database.ok ? "success" : "warning"}
-                label={health?.database.ok ? `DB OK (${health.database.latencyMs}ms)` : "Checking API"}
+                label={health?.database.ok ? t.home.dbOk(health.database.latencyMs) : t.home.checkingApi}
               />
               <EditorialBadge
                 tone={realtimeConnected ? "accent" : "neutral"}
-                label={realtimeConnected ? "Socket Live" : "Socket Offline"}
+                label={realtimeConnected ? t.home.socketLive : t.home.socketOffline}
               />
             </View>
 
             {health && (
               <Text style={styles.configInfo}>
-                LLM: {health.config.llm} · Voice: {health.config.voice} · Paytm: {health.config.paytm}
+                {t.home.configSummary(health.config.llm, health.config.voice, health.config.paytm)}
               </Text>
             )}
 
             <View style={{ gap: 6 }}>
-              <Text style={styles.uppercaseLabel}>API BASE URL (LAN / EMULATOR)</Text>
+              <Text style={styles.uppercaseLabel}>{t.home.apiBaseUrlLabel}</Text>
               <TextInput
                 value={urlDraft}
                 onChangeText={setUrlDraft}
@@ -415,7 +452,7 @@ export default function HomeScreen() {
                 style={styles.urlInput}
               />
               <EditorialButton
-                title="Save & Reconnect"
+                title={t.home.saveReconnect}
                 variant="secondary"
                 onPress={() => {
                   updateApiUrl(urlDraft);
@@ -427,7 +464,7 @@ export default function HomeScreen() {
             <View style={styles.divider} />
 
             <EditorialButton
-              title="Collect ₹50 Demo Payment (Paytm QR)"
+              title={t.home.collectDemoQr}
               loading={creatingDemo}
               onPress={handleCreateDemoQr}
               icon={<QrCodeIcon size={18} color={COLORS.white} />}
@@ -567,7 +604,7 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
     gap: SPACING.md,
   },
-  hindiTitle: {
+  heroTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 20,
     lineHeight: 28,
@@ -734,7 +771,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
-  quickHindi: {
+  quickTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 15,
     lineHeight: 22,

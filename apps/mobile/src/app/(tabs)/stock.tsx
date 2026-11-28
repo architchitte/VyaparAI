@@ -26,6 +26,7 @@ import {
 import { CheckCircleIcon, KiteIllustrationSvg, SearchIcon, StoreIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
+import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 
@@ -46,6 +47,7 @@ function recommendedOrderQty(item: StockItem): number {
 export default function StockScreen() {
   const insets = useSafeAreaInsets();
   const { dataVersion, bumpDataVersion } = useApp();
+  const { t, isHindi } = useTranslation();
 
   const [tabMode, setTabMode] = useState<"restock" | "all">("restock");
   const [stockData, setStockData] = useState<StockResponse | null>(null);
@@ -89,12 +91,12 @@ export default function StockScreen() {
       setQtys(nextQtys);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load stock");
+      setError(err instanceof Error ? err.message : t.stock.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t.stock.loadError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -139,13 +141,13 @@ export default function StockScreen() {
   const groupedBySupplier = useMemo(() => {
     const groups = new Map<string, StockItem[]>();
     for (const item of restockItems) {
-      const sup = item.supplier?.name ?? "Gupta Traders";
+      const sup = item.supplier?.name ?? t.stock.fallbackSupplier;
       const arr = groups.get(sup) ?? [];
       arr.push(item);
       groups.set(sup, arr);
     }
     return Array.from(groups.entries());
-  }, [restockItems]);
+  }, [restockItems, t.stock.fallbackSupplier]);
 
   const totalOrderCost = useMemo(() => {
     return restockItems.reduce((sum, item) => {
@@ -175,9 +177,9 @@ export default function StockScreen() {
         purpose: "offer",
         description: `Offer ${item.name}`.slice(0, 30),
       });
-      setOfferLink({ link, title: `${item.name} Clearance Offer` });
+      setOfferLink({ link, title: t.stock.clearanceOfferTitle(item.name) });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create offer link");
+      setError(err instanceof Error ? err.message : t.stock.offerLinkError);
     } finally {
       setCreatingOfferFor(null);
     }
@@ -188,7 +190,7 @@ export default function StockScreen() {
       .map((item) => ({ item, qty: qtys[item.itemId] ?? 0 }))
       .filter((x) => x.qty > 0);
     if (activeLines.length === 0) {
-      setError("Select at least 1 item quantity above 0.");
+      setError(t.stock.selectOneItemError);
       return;
     }
 
@@ -198,11 +200,11 @@ export default function StockScreen() {
         await api.approveProposal(pendingRestock.id, {
           items: activeLines.map((x) => ({ itemId: x.item.itemId, qty: x.qty })),
         });
-        setSnackbar("Restock proposal approved & logged!");
+        setSnackbar(t.stock.approvedSnackbar);
         bumpDataVersion();
         await load();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to approve restock proposal");
+        setError(err instanceof Error ? err.message : t.stock.approveError);
       } finally {
         setSubmitting(false);
       }
@@ -222,8 +224,8 @@ export default function StockScreen() {
         return `*${supplier}*\n${lines.join("\n")}`;
       })
       .filter(Boolean);
-    return `Namaste, Sharma Kirana Store ka restock order:\n\n${sections.join("\n\n")}\n\nTotal approx: ${formatINR(
-      totalOrderCost,
+    return `${t.stock.whatsappOrderHeader}\n\n${sections.join("\n\n")}\n\n${t.stock.whatsappOrderTotal(
+      formatINR(totalOrderCost),
     )}`;
   };
 
@@ -236,22 +238,23 @@ export default function StockScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TabHeader
-        hindi="त्योहार रीस्टॉक"
-        english="FESTIVAL RESTOCK & STOCK"
+        title={t.stock.title}
         right={
           <View style={styles.modeSwitch}>
             <Pressable
               onPress={() => setTabMode("restock")}
               style={[styles.modeBtn, tabMode === "restock" && styles.modeBtnActive]}
             >
-              <Text style={[styles.modeText, tabMode === "restock" && styles.modeTextActive]}>Restock</Text>
+              <Text style={[styles.modeText, tabMode === "restock" && styles.modeTextActive]}>
+                {t.stock.modeRestock}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => setTabMode("all")}
               style={[styles.modeBtn, tabMode === "all" && styles.modeBtnActive]}
             >
               <Text style={[styles.modeText, tabMode === "all" && styles.modeTextActive]}>
-                All ({stockData?.items.length ?? 0})
+                {t.stock.modeAll(stockData?.items.length ?? 0)}
               </Text>
             </Pressable>
           </View>
@@ -289,10 +292,17 @@ export default function StockScreen() {
             {/* Makar Sankranti Festival Banner */}
             <EditorialCard borderColor={COLORS.warningBorder} style={styles.festivalBanner}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={styles.festivalHindi}>मकर संक्रांति · त्योहार तैयारी</Text>
-                <Text style={styles.festivalSerif}>Makar Sankranti seasonal boost</Text>
+                <Text
+                  style={[
+                    styles.festivalTitle,
+                    { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                  ]}
+                >
+                  {t.stock.festivalTitle}
+                </Text>
+                <Text style={styles.festivalSerif}>{t.stock.festivalSubtitle}</Text>
                 <Text style={styles.festivalSub}>
-                  {restockItems.length} high-demand / low-cover items ready
+                  {t.stock.festivalReadyCount(restockItems.length)}
                 </Text>
               </View>
               <KiteIllustrationSvg size={64} />
@@ -306,9 +316,7 @@ export default function StockScreen() {
                     <StoreIcon size={18} color={COLORS.inkSecondary} />
                     <Text style={styles.supplierName}>{supplier}</Text>
                   </View>
-                  <Text style={styles.uppercaseLabel}>
-                    {items.length} ITEM{items.length === 1 ? "" : "S"}
-                  </Text>
+                  <Text style={styles.uppercaseLabel}>{t.stock.itemsCount(items.length)}</Text>
                 </View>
 
                 <View style={{ gap: 10 }}>
@@ -323,13 +331,11 @@ export default function StockScreen() {
                           <View style={{ flex: 1, gap: 3 }}>
                             <Text style={styles.itemName}>{item.name}</Text>
                             <Text style={styles.itemFormula}>
-                              Daily {item.avgDailySales} {item.unit}
-                              {mult ? ` × ${mult} (festival)` : ""} ·{" "}
-                              {item.daysOfCover !== null ? `${item.daysOfCover}d cover` : "low"}
+                              {t.stock.dailyRate(item.avgDailySales, item.unit, mult, item.daysOfCover)}
                             </Text>
                           </View>
                           <Text style={styles.stockMono}>
-                            Stock: {item.currentQty} {item.unit}
+                            {t.stock.stockQty(item.currentQty, item.unit)}
                           </Text>
                         </View>
 
@@ -346,14 +352,14 @@ export default function StockScreen() {
                           <View style={styles.stepperBtns}>
                             <Pressable
                               onPress={() => adjustQty(item.itemId, -1)}
-                              accessibilityLabel={`Decrease ${item.name} quantity`}
+                              accessibilityLabel={t.stock.decreaseQty(item.name)}
                               style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
                             >
                               <Text style={styles.stepSymbol}>−</Text>
                             </Pressable>
                             <Pressable
                               onPress={() => adjustQty(item.itemId, 1)}
-                              accessibilityLabel={`Increase ${item.name} quantity`}
+                              accessibilityLabel={t.stock.increaseQty(item.name)}
                               style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
                             >
                               <Text style={styles.stepSymbol}>+</Text>
@@ -371,9 +377,16 @@ export default function StockScreen() {
             {deadItems.length > 0 && (
               <View style={{ gap: 8 }}>
                 <View>
-                  <Text style={styles.deadHindi}>मत मंगवाओ</Text>
+                  <Text
+                    style={[
+                      styles.deadTitle,
+                      { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                    ]}
+                  >
+                    {t.stock.deadStockTitle}
+                  </Text>
                   <Text style={styles.uppercaseLabel}>
-                    MAT MANGWAO / DON&apos;T REORDER ({formatINR(stockData?.deadStockValue ?? 0)} STUCK)
+                    {t.stock.deadStockStuck(formatINR(stockData?.deadStockValue ?? 0))}
                   </Text>
                 </View>
 
@@ -383,11 +396,11 @@ export default function StockScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.deadName}>{item.name}</Text>
                         <Text style={styles.deadSub}>
-                          No sale in 30 days · {item.currentQty} {item.unit} ({formatINR(item.stockValue)})
+                          {t.stock.noSale30d(item.currentQty, item.unit, formatINR(item.stockValue))}
                         </Text>
                       </View>
                       <EditorialButton
-                        title="Offer lagao"
+                        title={t.stock.makeOffer}
                         variant="secondary"
                         loading={creatingOfferFor === item.itemId}
                         onPress={() => void handleOfferDeadStock(item)}
@@ -403,13 +416,13 @@ export default function StockScreen() {
             <EditorialCard style={{ gap: 10 }}>
               <View style={styles.cashCheckBar}>
                 <Text style={styles.cashCheckText}>
-                  Order {formatINR(totalOrderCost)} · Stock value {formatINR(totalInventoryValue)}
+                  {t.stock.orderSummaryBar(formatINR(totalOrderCost), formatINR(totalInventoryValue))}
                 </Text>
                 <CheckCircleIcon size={18} color={COLORS.successInk} />
               </View>
 
               <EditorialButton
-                title={pendingRestock ? "Approve & send" : "Review & send order"}
+                title={pendingRestock ? t.stock.approveAndSend : t.stock.reviewAndSend}
                 loading={submitting}
                 onPress={() => void handleApproveOrPreview()}
                 style={{ width: "100%" }}
@@ -426,7 +439,7 @@ export default function StockScreen() {
               <TextInput
                 value={search}
                 onChangeText={setSearch}
-                placeholder="Search item or category..."
+                placeholder={t.stock.searchPlaceholder}
                 placeholderTextColor={COLORS.inkMuted}
                 style={styles.searchInput}
               />
@@ -438,11 +451,14 @@ export default function StockScreen() {
                   <View style={{ flex: 1, gap: 2 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <Text style={styles.itemName}>{item.name}</Text>
-                      {item.deadStock && <EditorialBadge label="Dead stock" tone="warning" />}
+                      {item.deadStock && <EditorialBadge label={t.stock.deadStockBadge} tone="warning" />}
                     </View>
                     <Text style={styles.itemFormula}>
-                      {item.supplier?.name ?? "Supplier"} · {item.avgDailySales}/day ·{" "}
-                      {item.daysOfCover !== null ? `${item.daysOfCover}d cover` : "0 sales (30d)"}
+                      {t.stock.allStockSub(
+                        item.supplier?.name ?? t.stock.defaultSupplier,
+                        item.avgDailySales,
+                        item.daysOfCover,
+                      )}
                     </Text>
                   </View>
                   <View style={{ alignItems: "flex-end" }}>
@@ -455,7 +471,9 @@ export default function StockScreen() {
               ))}
               {filteredAllStock.length === 0 && (
                 <View style={{ padding: 16 }}>
-                  <Text style={styles.itemFormula}>{loading ? "Loading stock..." : "No items found."}</Text>
+                  <Text style={styles.itemFormula}>
+                    {loading ? t.stock.loading : t.stock.noItemsFound}
+                  </Text>
                 </View>
               )}
             </View>
@@ -474,10 +492,17 @@ export default function StockScreen() {
           <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.festivalHindi}>सप्लायर ऑर्डर प्रीव्यू</Text>
-                <Text style={styles.uppercaseLabel}>MERCHANT APPROVAL REQUIRED BEFORE SENDING</Text>
+                <Text
+                  style={[
+                    styles.festivalTitle,
+                    { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                  ]}
+                >
+                  {t.stock.orderPreviewTitle}
+                </Text>
+                <Text style={styles.uppercaseLabel}>{t.stock.orderPreviewSub}</Text>
               </View>
-              <Pressable onPress={() => setOrderPreviewOpen(false)}>
+              <Pressable onPress={() => setOrderPreviewOpen(false)} accessibilityLabel={t.common.close}>
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
@@ -487,7 +512,7 @@ export default function StockScreen() {
             </View>
 
             <EditorialButton
-              title="Send on WhatsApp / Share"
+              title={t.stock.sendWhatsApp}
               onPress={async () => {
                 const msg = buildOrderMessage();
                 const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -495,7 +520,7 @@ export default function StockScreen() {
                 if (canOpen) await Linking.openURL(waUrl);
                 else await Share.share({ message: msg });
                 setOrderPreviewOpen(false);
-                setSnackbar("Supplier order prepared for WhatsApp");
+                setSnackbar(t.stock.orderPreparedSnackbar);
               }}
             />
           </EditorialCard>
@@ -552,7 +577,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  festivalHindi: {
+  festivalTitle: {
     fontFamily: FONTS.hindiBold,
     fontSize: 19,
     color: COLORS.inkPrimary,
@@ -649,7 +674,7 @@ const styles = StyleSheet.create({
   pressedSurface: {
     backgroundColor: COLORS.canvasAlt,
   },
-  deadHindi: {
+  deadTitle: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 18,
     color: COLORS.inkSecondary,

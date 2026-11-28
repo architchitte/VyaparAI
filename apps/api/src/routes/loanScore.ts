@@ -1,11 +1,15 @@
 import { Router } from "express";
-import { loanScoreResponse } from "../contracts/loanScore";
-import { okStub } from "../lib/http";
-import { stubLoanScore } from "../services/stubs/loanScore";
+import { z } from "zod";
+import { ok, parseQuery } from "../lib/http";
+import { currentMerchant } from "../lib/merchant";
+import { getLoanScore } from "../services/loanScore";
 
-/** Loan readiness score. STUB: fixture data in the final shape (docs/api.md), meta.stub = true. */
+/** Loan readiness score (docs/api.md, contracts/loanScore.ts). Cached 1 hour; ?refresh=true recomputes. */
 export const loanScoreRouter = Router();
 
-loanScoreRouter.get("/loan-score", (_req, res) => {
-  okStub(res, loanScoreResponse.parse(stubLoanScore()));
+const query = z.object({ refresh: z.enum(["true", "false"]).optional() });
+
+loanScoreRouter.get("/loan-score", async (req, res) => {
+  const { refresh } = parseQuery(req, query);
+  ok(res, await getLoanScore(currentMerchant(res).id, { refresh: refresh === "true" }));
 });

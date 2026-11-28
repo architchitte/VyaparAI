@@ -13,7 +13,12 @@ export const briefingResponse = z.object({
   audioAvailable: z.boolean(),
 });
 
-export const briefingAudioResponse = z.object({ audioBase64: z.string().min(1), mimeType: z.literal("audio/mpeg") });
+/** audioBase64 / mimeType are null when MOCK_VOICE=true (speak `text` on-device). cached = served from storage. */
+export const briefingAudioResponse = z.object({
+  audioBase64: z.string().min(1).nullable(),
+  mimeType: z.literal("audio/mpeg").nullable(),
+  cached: z.boolean(),
+});
 
 export type BriefingResponse = z.infer<typeof briefingResponse>;
 export type BriefingAudioResponse = z.infer<typeof briefingAudioResponse>;

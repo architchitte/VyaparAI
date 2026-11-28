@@ -6,6 +6,7 @@
 import type { MerchantContext } from "../../lib/merchant";
 import { istParts } from "../../lib/time";
 import { searchCustomers, type CustomerCandidate } from "../customers";
+import { briefingForVoice } from "../briefing";
 import { getSalesSnapshot } from "../home";
 import { getCustomerDue, getKhataOverview } from "../khata";
 import { checkPayment, type PaymentCheck } from "../payments";
@@ -180,6 +181,17 @@ async function handleRestock(merchant: MerchantContext, intent: Intent): Promise
   }
 }
 
+/** "Aaj ka hisaab sunao" → first 2 sentences of today's briefing (Hindi), opens the Briefing screen. */
+async function handleBriefing(merchant: MerchantContext, intent: Intent): Promise<AgentOutcome> {
+  try {
+    const { summary } = await briefingForVoice(merchant);
+    return navigate("briefing", { text: summary, speech: summary });
+  } catch (err) {
+    console.warn(`[agent] briefing reply without data: ${err instanceof Error ? err.message : err}`);
+    return navigate("briefing", replies(intent.language).briefing());
+  }
+}
+
 /** Screens that get real data in Tasks 6–8: short spoken reply + open the screen. */
 function navigate(screen: NavigateTo, reply: Reply): AgentOutcome {
   return { result: { kind: "navigate", screen }, reply, navigateTo: screen };
@@ -194,7 +206,7 @@ export async function handleIntent(merchant: MerchantContext, intent: Intent, tr
     case "sales_query": return handleSales(merchant, intent);
     case "restock_query": return handleRestock(merchant, intent);
     case "regulars_query": return navigate("regulars", r.regulars());
-    case "briefing": return navigate("briefing", r.briefing());
+    case "briefing": return handleBriefing(merchant, intent);
     default: return { result: { kind: "unknown" }, reply: r.unknown() };
   }
 }

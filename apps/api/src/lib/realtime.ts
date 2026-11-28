@@ -3,13 +3,13 @@
  * would block it). A client joins room `merchant:<id>` by connecting with
  * `io(API_URL, { query: { merchantId } })` (default: DEMO_MERCHANT_ID) or by emitting "join".
  *
- * Events: "payment:new", "payment:failed", "proposal:updated", "khata:updated", "stock:updated".
+ * Events: "payment:new", "payment:failed", "proposal:updated", "khata:updated", "stock:updated", "briefing:ready".
  */
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import { env } from "./env";
 
-export type RealtimeEvent = "payment:new" | "payment:failed" | "payment:pending" | "proposal:updated" | "khata:updated" | "stock:updated";
+export type RealtimeEvent = "payment:new" | "payment:failed" | "payment:pending" | "proposal:updated" | "khata:updated" | "stock:updated" | "briefing:ready";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let io: Server | undefined;

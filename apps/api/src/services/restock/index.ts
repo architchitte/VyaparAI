@@ -37,7 +37,7 @@ const SHORT_NAMES: Record<string, { text: string; speech: string }> = {
   kites: { text: "Patang", speech: "पतंग" },
 };
 export function shortItemName(category: string, name: string): { text: string; speech: string } {
-  const plain = name.replace(/s*(.*?)s*/g, " ").trim();
+  const plain = name.replace(/\s*\(.*?\)\s*/g, " ").trim();
   return SHORT_NAMES[category] ?? { text: plain, speech: plain };
 }
 

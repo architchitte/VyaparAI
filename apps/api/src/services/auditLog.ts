@@ -44,6 +44,9 @@ function describe(row: AuditDbRow): string {
     case "payment_link_created": return `Paytm लिंक बनाया ${amount}`;
     case "payment_link_cancelled": return "Paytm लिंक रद्द किया";
     case "payment_received": return `${name} से ${amount} मिले`;
+    case "briefing_generated": return "AI ने आज का हिसाब तैयार किया";
+    case "briefing_audio_saved": return "आज के हिसाब की आवाज़ सेव की";
+    case "loan_score_computed": return `लोन स्कोर निकाला: ${d.score ?? ""}/100`;
     default: return row.action.replace(/_/g, " ");
   }
 }

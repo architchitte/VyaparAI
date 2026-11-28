@@ -3,7 +3,7 @@
 Base URL: `http://localhost:4000` (on a phone: the LAN URL the API prints at startup, e.g. `http://192.168.1.10:4000`).
 The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tunnel: the `https://….trycloudflare.com` URL works for REST and Socket.IO.
 
-**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints still marked **STUB** (briefing, loan score) already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
+**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. The feature endpoints have zod schemas in `apps/api/src/contracts/` and `npm run smoke` validates every one (no endpoint is a stub any more; `meta.stub` is gone).
 
 ## Contents
 
@@ -19,8 +19,8 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo
 - [Regulars Radar](#regulars-radar): `GET /regulars` · `POST /regulars/propose`
 - [Festival restock](#festival-restock): `GET /restock` · `POST /restock/propose` · `POST /restock/:proposalId/received`
-- [Evening briefing](#evening-briefing-stub) **STUB**: `GET /briefing/today` · `GET /briefing/today/audio`
-- [Loan readiness](#loan-readiness-stub) **STUB**: `GET /loan-score`
+- [Evening briefing](#evening-briefing): `GET /briefing/today` · `GET /briefing/today/audio`
+- [Loan readiness](#loan-readiness): `GET /loan-score`
 - [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test`
 - [Audit](#audit): `GET /audit`
 - [Stock](#stock): `GET /stock`
@@ -30,7 +30,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 
 | | |
 | --- | --- |
-| Success | `{ "data": ... }`; stub endpoints add `"meta": { "stub": true }` (ignore it or show a "demo data" hint) |
+| Success | `{ "data": ... }` |
 | Failure | `{ "error": { "code": "SOME_CODE", "message": "Readable text", "details"?: ... } }` |
 | Merchant | Header `x-merchant-id: <uuid>`. If missing, `DEMO_MERCHANT_ID` is used. Every query is scoped to this merchant. |
 | Money | ₹ as JSON numbers (`340`, `14050`) |
@@ -230,6 +230,7 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | `payment:new` | a Paytm payment succeeded (webhook + status API) | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
 | `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
 | `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
+| `briefing:ready` | job `briefing` (21:00 IST) rebuilt today's briefing + audio | `{ date, tomorrowAction, audioAvailable }`: refetch `GET /briefing/today` |
 | `stock:updated` | a restock order was received | `{ proposalId, items: [{ itemId, name, currentQty, onOrderQty }] }` |
 | `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, type?, messageStatus?, reason? }`: restock order created / updated by restockScan or propose (`type: "restock_order"`, status `pending`), received (`done`); queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
 
@@ -689,67 +690,111 @@ Errors: `404 NOT_FOUND`, `400 NOT_RESTOCK`, `409 ALREADY_RECEIVED`, `409 NOT_SEN
 
 ---
 
-## Evening briefing (STUB)
+## Evening briefing
 
-### `GET /briefing/today`
+**Every number is computed in code** by the services the other screens use, so the briefing never disagrees with them:
+sales / change / payments / pending suggestions = `GET /home/summary`, old dues = `GET /khata` rows with `daysOverdue > 15`,
+restock = the restock engine (`GET /restock`). The LLM only words the spoken text (`apps/api/src/services/briefing/`).
 
-`text` is the full Hindi briefing (what the audio says). `points` are the cards; `icon` is one of
-`sales` · `udhaar` · `recovered` · `regulars` · `stock` · `festival`. `tomorrowAction.navigateTo` is one of
-`home` · `khata` · `suggestions` · `stock` · `restock` · `regulars` · `loan`.
+| fact | source |
+| --- | --- |
+| today's sales + % vs the same weekday last week (same time of day) | home summary |
+| top item | highest revenue today in `item_sales` (qty × sale price); none today → last 7 days ("इस हफ़्ते") |
+| **old dues** ("पुराना उधार / Old dues", never "total due") | Σ balance of customers with `daysOverdue > 15` + their count (₹6,750 · 3 after a fresh seed: Deepak, Sunita, Mohanlal) |
+| payments today, pending suggestions | home summary |
+| `tomorrowAction` (first match wins) | **a)** a restock line with `orderBy` ≤ 3 days away → "Order {item} {qty} {unit}", `restock` · **b)** highest-priority pending proposal → its card title, `suggestions` · **c)** oldest overdue customer → "Remind {name} (₹{balance})", `khata` · else "All good", `home` |
+
+Spoken text: Gemini writes ≤ 4 short Hindi (Devanagari) sentences with placeholders `{{sales}} {{change}} {{topItem}} {{udhaar}} {{action}}`
+that code fills in. A template with a digit, a weekday / month name, an unknown or missing placeholder (`sales`, `udhaar`, `action` are
+required), more than 4 sentences or more than 360 characters is rejected → fixed template (also on LLM errors / rate limit and with
+`MOCK_LLM`). The filled text stays far under Sarvam's 2,500-character limit per TTS request (bulbul:v3), so it is synthesised in one call.
+
+**Cache:** one row per merchant + IST date in `briefings` (text + `facts` JSON). `GET /briefing/today` returns it unless `?refresh=true`;
+during shop hours (07:00–22:00 IST) a row older than **30 minutes** is rebuilt automatically. Job `briefing` (21:00 IST) rebuilds it, stores
+the audio and emits socket **`briefing:ready`** `{ date, tomorrowAction, audioAvailable }`.
+
+### `GET /briefing/today?refresh=true|false`
+
+`points` (4–5 cards): `icon` is one of `sales` · `udhaar` · `recovered` · `regulars` · `stock` · `festival`. `tomorrowAction.navigateTo`
+is one of `home` · `khata` · `suggestions` · `stock` · `restock` · `regulars` · `loan`. `audioAvailable` false → speak `text` on-device.
 
 ```json
 { "data": {
   "date": "2026-11-28",
-  "text": "नमस्ते रमेश जी। आज की बिक्री 8,450 रुपये रही, पिछले हफ़्ते इसी दिन से 12 प्रतिशत ज़्यादा। कुल उधार 14,050 रुपये बाकी है, इस महीने 6,800 रुपये वापस आए। Mehta ji 12 दिन से नहीं आए। संक्रांति के लिए तिल और गुड़ कम है, कल Gupta Traders को ऑर्डर दें।",
+  "text": "नमस्ते, आज की बिक्री 8,450 रुपये रही, पिछले हफ़्ते इसी दिन से 12 प्रतिशत ज़्यादा। सबसे ज़्यादा कमाई Doodh से हुई। पुराना उधार 6,750 रुपये वसूलना बाकी है। कल का काम: Deepak Tiwari को 2,100 रुपये की याद दिलाएँ।",
   "points": [
     { "icon": "sales", "labelHi": "आज की बिक्री", "labelEn": "Today's sales", "value": "₹8,450 · +12%" },
-    { "icon": "udhaar", "labelHi": "कुल उधार", "labelEn": "Udhaar due", "value": "₹14,050" },
-    { "icon": "recovered", "labelHi": "इस महीने वसूली", "labelEn": "Recovered this month", "value": "₹6,800" },
-    { "icon": "regulars", "labelHi": "नहीं आए ग्राहक", "labelEn": "Regulars missing", "value": "5 · Mehta ji" },
-    { "icon": "stock", "labelHi": "कम स्टॉक", "labelEn": "Low stock", "value": "तिल 3 kg · गुड़ 5 kg" }
+    { "icon": "sales", "labelHi": "आज के पेमेंट", "labelEn": "Payments today", "value": "40" },
+    { "icon": "stock", "labelHi": "आज सबसे ज़्यादा कमाई", "labelEn": "Top item today", "value": "Doodh (Milk, 500ml) · ₹1,302" },
+    { "icon": "udhaar", "labelHi": "पुराना उधार (15+ दिन)", "labelEn": "Old dues (15+ days)", "value": "₹6,750 · 3 ग्राहक" },
+    { "icon": "regulars", "labelHi": "AI सुझाव बाकी", "labelEn": "Pending suggestions", "value": "0" }
   ],
-  "tomorrowAction": { "textHi": "संक्रांति के लिए तिल, गुड़ और मूंगफली का ऑर्डर दें", "textEn": "Order til, gud and peanuts for Sankranti", "navigateTo": "restock" },
+  "tomorrowAction": { "textHi": "Deepak Tiwari को याद दिलाएँ (₹2,100)", "textEn": "Remind Deepak Tiwari (₹2,100)", "navigateTo": "khata" },
   "audioAvailable": true
-}, "meta": { "stub": true } }
+} }
 ```
+
+(Demo shop after `npm run seed -- --reset`; the wording differs when Gemini writes it.)
 
 ### `GET /briefing/today/audio`
 
-Sarvam TTS (`bulbul:v3`) of `text`, cached per day. If `audioAvailable` is false (TTS down / `MOCK_VOICE`), speak `text` on-device.
+Sarvam TTS (`bulbul:v3`, hi-IN) of today's `text`. Made once per text, stored in the private Supabase Storage bucket **`briefings`**
+(created automatically; `briefings.audio_url = "supabase://briefings/<merchant>/<file>.mp3"`), fallback `apps/api/.cache/briefings/` (gitignored).
+Later calls return the stored file (`cached: true`). A rebuilt briefing with different text gets new audio.
 
 ```json
-{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg" }, "meta": { "stub": true } }
+{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg", "cached": false } }
 ```
 
-**Stub:** 0.3 s of silence (a valid MP3), so playback code can be tested.
+`MOCK_VOICE=true` → `{ "audioBase64": null, "mimeType": null, "cached": false }`: speak `text` on-device. Error: `502 TTS_FAILED`.
 
 ---
 
-## Loan readiness (STUB)
+## Loan readiness
 
-### `GET /loan-score`
+A **transparent scorecard** (`apps/api/src/services/loanScore/`, pure + unit-tested), no LLM. Each factor earns points from fixed bands;
+**score = sum of the points**. Computed from **SUCCESS payments** per IST day and the khata's overdue udhaar. Saved to `loan_scores`
+(features, points, what-if) and reused for **1 hour** (`?refresh=true` recomputes).
 
-`score` 0–100; `label` `Excellent` (≥ 85) · `Good` (65–84) · `Fair` (45–64) · `Weak`, with `labelHi`. Each factor has a `level`
-(`high` \| `medium` \| `low`, i.e. good / ok / needs work). `monthlyIncome` = last 6 IST months of Paytm collections, oldest first;
-the current month is month-to-date.
+| factor (max) | feature | points (first band that matches) |
+| --- | --- | --- |
+| Monthly UPI income (25) | `avgMonthlyIncome` = mean of the last 6 full months | ≥ ₹3,00,000 → 25 · ≥ 2,00,000 → 20 · ≥ 1,00,000 → 15 · ≥ 50,000 → 10 · ≥ 20,000 → 5 |
+| Steady sales (25) | `steadiness` = 1 − coefficient of variation of the last 26 weekly totals, clamped 0–1 | ≥ 0.9 → 25 · ≥ 0.8 → 20 · ≥ 0.7 → 15 · ≥ 0.55 → 10 · ≥ 0.4 → 5 |
+| Sales growth (15) | last 3 full months vs the 3 before, % | ≥ 10 → 15 · ≥ 5 → 12 · ≥ 0 → 9 · ≥ −5 → 6 · ≥ −15 → 3 |
+| Active days (20) | share of the last 90 days with ≥ 1 payment | ≥ 95% → 20 · ≥ 85% → 16 · ≥ 70% → 12 · ≥ 50% → 8 · ≥ 30% → 4 |
+| Old udhaar (15) | `udhaarRisk` = overdue udhaar (`daysOverdue > 15`) ÷ avgMonthlyIncome; less risk = more points | ≤ 1% → 15 · ≤ 3% → 12 · ≤ 5% → 9 · ≤ 10% → 6 · ≤ 20% → 3 |
+
+- `label`: ≥ 75 `Excellent` ("बहुत अच्छा", Bahut accha) · 60–74 `Good` ("अच्छा") · 45–59 `Fair` ("ठीक") · < 45 `Weak` ("सुधार चाहिए").
+- Factor `level` by share of its max points: ≥ 75% `high` · ≥ 40% `medium` · else `low`. `explanation` is plain Hinglish and ends with the
+  points, e.g. "6 mahine se UPI bikri steady hai (20/25 ank)".
+- `eligibleAmount` = avgMonthlyIncome × score/100 × 0.8, rounded **down** to ₹5,000, capped at ₹5,00,000.
+  **Disclaimer (show it under the amount): "Indicative estimate, not a loan offer."**
+- `tip` (what-if): starting with the weakest factor (lowest share of its max points; ties → udhaar, active days, steadiness, growth, income),
+  one realistic improvement is applied (collect all overdue udhaar · steadiness +10 points · active days +10% · growth +5% · income +10%) and
+  the **scorecard is re-run**; the first one that raises the score becomes the tip, with the exact re-computed gain.
+- `monthlyIncome` = last **12** IST calendar months of Paytm collections, oldest first; the current month is month-to-date.
+
+**Fairness:** only the shop's own cash-flow data (its payments and khata dues) is used. No name, gender, religion, caste, location, phone
+number or any other personal attribute goes into the score.
+
+### `GET /loan-score?refresh=true|false`
 
 ```json
 { "data": {
-  "score": 72, "label": "Good", "labelHi": "अच्छा", "eligibleAmount": 75000,
+  "score": 87, "label": "Excellent", "labelHi": "बहुत अच्छा", "eligibleAmount": 195000,
   "factors": [
-    { "name": "Regular UPI income", "nameHi": "नियमित UPI आमदनी", "value": "29/30 days", "level": "high", "explanation": "पिछले 30 में से 29 दिन Paytm पर पैसा आया" },
-    { "name": "Sales growth", "nameHi": "बिक्री में बढ़त", "value": "+12%", "level": "medium", "explanation": "बिक्री पिछले हफ़्ते से 12% ज़्यादा, पिछले 6 महीने स्थिर" },
-    { "name": "Udhaar recovery", "nameHi": "उधार वसूली", "value": "₹6,800 this month", "level": "medium", "explanation": "₹14,050 अभी बाकी है; 3 ग्राहकों का उधार 15 दिन से पुराना" },
-    { "name": "Business history", "nameHi": "कारोबार का रिकॉर्ड", "value": "13 months", "level": "high", "explanation": "13 महीने का लगातार Paytm रिकॉर्ड" },
-    { "name": "Dead stock", "nameHi": "फँसा हुआ माल", "value": "₹9,180", "level": "low", "explanation": "Oats और Olive Oil 35 दिन से नहीं बिके" }
+    { "name": "Monthly UPI income", "nameHi": "महीने की UPI आमदनी", "value": "₹2,86,281/mahina", "level": "high", "explanation": "Pichhle 6 mahine mein ausat ₹2,86,281 mahina Paytm/UPI par aaya (20/25 ank)" },
+    { "name": "Steady sales", "nameHi": "स्थिर बिक्री", "value": "81%", "level": "high", "explanation": "6 mahine se UPI bikri steady hai (20/25 ank)" },
+    { "name": "Sales growth", "nameHi": "बिक्री में बढ़त", "value": "+11.9%", "level": "high", "explanation": "Pichhle 3 mahine ki bikri usse pehle ke 3 mahine se 11.9% zyada (15/15 ank)" },
+    { "name": "Active days", "nameHi": "रोज़ का कारोबार", "value": "90/90 din", "level": "high", "explanation": "Pichhle 90 mein se 90 din payment aaya (20/20 ank)" },
+    { "name": "Old udhaar", "nameHi": "पुराना उधार", "value": "₹6,750 (2% aamdani)", "level": "high", "explanation": "₹6,750 udhaar 15 din se purana hai, mahine ki aamdani ka 2% (12/15 ank)" }
   ],
-  "monthlyIncome": [
-    { "month": "2026-06", "amount": 268400 }, { "month": "2026-07", "amount": 259700 }, { "month": "2026-08", "amount": 281300 },
-    { "month": "2026-09", "amount": 276800 }, { "month": "2026-10", "amount": 318600 }, { "month": "2026-11", "amount": 271250 }
-  ],
-  "tip": "Deepak Tiwari, Sunita Devi और Mohanlal Yadav का पुराना उधार वसूल करें: स्कोर लगभग 5 अंक बढ़ सकता है"
-}, "meta": { "stub": true } }
+  "monthlyIncome": [ { "month": "2025-12", "amount": 291840 }, "…", { "month": "2026-11", "amount": 262310 } ],
+  "tip": "₹6,750 purana udhaar vasool karein — score +3 ho sakta hai."
+} }
 ```
+
+(Demo shop after a fresh seed; `monthlyIncome` amounts abbreviated.)
 
 ---
 
@@ -762,10 +807,11 @@ Jobs only **propose** (pending); nothing is sent until the merchant approves. no
 | `restockScan` | daily 09:00 | next festival's `orderBy` within 3 days (adds the festival lines) **or** any regular low-stock line → ONE pending `restock_order` per supplier. An existing pending order for that supplier is **updated** (lines for the computed items replaced, other lines kept), never duplicated. Card button: "Review order". |
 | `udhaarScan` | daily 10:00 | balance > 0, `daysOverdue` > 15, opted in with a phone, not contacted in 7 days, no pending / recently sent reminder → `udhaar_reminder`. Priority = balance × daysOverdue. Reason "₹1,200 baaki, 18 din se" (+ " — sabse purana" only for the shop's oldest due); `payload.reasonEn` in English. |
 | `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (offer as in Regulars Radar). Reason "Har 3 din aate the, 12 din se nahi aaye". No duplicate while one is pending / sent (30 d). |
+| `briefing` | daily 21:00 | not a detection job: rebuilds today's [evening briefing](#evening-briefing) + its audio, emits `briefing:ready`. Proposes nothing. |
 
 Dev-only routes (mounted when `NODE_ENV != production`):
 
-### `POST /dev/jobs/:name/run` (`restockScan` | `udhaarScan` | `regularsScan`)
+### `POST /dev/jobs/:name/run` (`restockScan` | `udhaarScan` | `regularsScan` | `briefing`)
 
 Runs the job now for this merchant.
 
@@ -775,7 +821,8 @@ Runs the job now for this merchant.
 ```
 
 `regularsScan` returns `skipped` as a number (customers that already had an active offer). `restockScan` returns
-`{ job, created, updated, proposalIds, festival: { name, orderBy, due } | null, lowStock: ["Sunflower Oil (1L)"] }`. Error: `404 UNKNOWN_JOB`.
+`{ job, created, updated, proposalIds, festival: { name, orderBy, due } | null, lowStock: ["Sunflower Oil (1L)"] }`. `briefing` returns
+`{ job, date, text, tomorrowAction, audio: "stored" | "none" | "failed" }`. Error: `404 UNKNOWN_JOB`.
 
 ### `POST /dev/simulate-visit` → `201`
 
@@ -814,7 +861,7 @@ Newest first. `limit` 1–200. Page with `before` = last `id`.
 ```
 
 Actors: `agent` (badge "AI", violet), `merchant` ("आप", blue), `system` ("सिस्टम", gray).
-Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal_executed`, `proposal_execution_failed`, `proposal_undone`, `khata_entry_created`, `khata_entry_undone`, `customer_created`, `proposal_won_back`, `message_queued`, `message_sent`, `message_failed`, `message_cancelled`, `payment_link_created`, `payment_link_cancelled`, `payment_received`. (`proposal_created` has actor `merchant` when the merchant tapped "Yaad dilao".)
+Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal_executed`, `proposal_execution_failed`, `proposal_undone`, `khata_entry_created`, `khata_entry_undone`, `customer_created`, `proposal_won_back`, `message_queued`, `message_sent`, `message_failed`, `message_cancelled`, `payment_link_created`, `payment_link_cancelled`, `payment_received`, `briefing_generated`, `briefing_audio_saved`, `loan_score_computed`. (`proposal_created` has actor `merchant` when the merchant tapped "Yaad dilao".)
 
 ---
 
@@ -898,7 +945,7 @@ Also always present: `sttConverted` (true if ffmpeg conversion was needed). Opti
 | `sales_query` | `sales` `{ todaySales, changeVsSameWeekdayLastWeek, todayPaymentsCount }` | "Aaj ki bikri ₹8,450 hai, pichle shanivaar se 12% zyada." | — |
 | `restock_query` | `navigate` | Real data (top 3 festival lines, else regular lines, + their earliest order-by): "Makar Sankranti 47 din mein hai. Moongfali 18 kilo, Til 13 kilo, Gud 14 kilo mangwana hai. Order 5 January tak bhejiye." Speech is shorter (2 items, < 90 chars). Nothing to order → "Abhi kuch mangwana nahi hai, stock theek hai." | `restock` |
 | `regulars_query` | `navigate` | "Jo regular customer nahi aa rahe, unki list dikha raha hoon." | `regulars` |
-| `briefing` | `navigate` | "Aaj ka hisaab khol raha hoon." | `briefing` |
+| `briefing` | `navigate` | The first 2 sentences of today's briefing `text` (Hindi; the cached briefing, else the fixed template without Gemini so the reply stays fast). Fallback "Aaj ka hisaab khol raha hoon." | `briefing` |
 | `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |
 
 Replies come in the user's language (`hi` Hinglish, `mr` Marathi, `en` English). `replyText` is for the screen (₹2,100);

@@ -1,7 +1,6 @@
 /**
  * Response contracts for the upcoming feature endpoints (docs/api.md). Routes build their data
- * against these types and `npm run smoke` validates live responses with the same schemas, so a
- * stub and its later real implementation cannot drift apart. Change a shape here AND in
+ * against these types and `npm run smoke` validates live responses with the same schemas. Change a shape here AND in
  * docs/api.md together (the mobile app codes against the doc).
  */
 import { z } from "zod";
@@ -14,6 +13,6 @@ export const level = z.enum(["high", "medium", "low"]);
 /** Any contract schema (scripts can't import zod themselves: it lives in apps/api/node_modules). */
 export type Schema = z.ZodType;
 
-/** `{ data, meta? }` envelope. Stub responses carry `meta: { stub: true }`. */
+/** `{ data, meta? }` envelope. (P0 stubs carried `meta: { stub: true }`; no endpoint does any more.) */
 export const envelope = <T extends z.ZodType>(data: T) =>
   z.object({ data, meta: z.object({ stub: z.boolean() }).optional() });

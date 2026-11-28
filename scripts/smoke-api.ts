@@ -229,7 +229,7 @@ async function main(): Promise<void> {
   // real proposals now (P3): reject them so the smoke leaves nothing pending
   for (const pid of proposeRestock.data?.proposalIds ?? []) await api("POST", `/proposals/${pid}/reject`, { reason: "smoke test" });
 
-  section("Still stubs (contracts)");
+  section("Briefing + loan score (P4, contracts)");
 
   checkContract("GET /briefing/today", await api("GET", "/briefing/today"), 200, briefingResponse);
   checkContract("GET /briefing/today/audio", await api("GET", "/briefing/today/audio"), 200, briefingAudioResponse);

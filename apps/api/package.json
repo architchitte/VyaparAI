@@ -20,7 +20,8 @@
     "smoke:payments": "tsx ../../scripts/smoke-payments.ts",
     "smoke:p2": "tsx ../../scripts/smoke-p2.ts",
     "smoke:p3": "tsx ../../scripts/smoke-p3.ts",
-    "test": "tsx --test src/services/restock/engine.test.ts"
+    "smoke:p4": "tsx ../../scripts/smoke-p4.ts",
+    "test": "tsx --test src/services/restock/engine.test.ts src/services/loanScore/scorecard.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

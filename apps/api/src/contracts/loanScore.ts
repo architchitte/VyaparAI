@@ -14,7 +14,7 @@ export const loanScoreResponse = z.object({
     level,
     explanation: z.string(),
   })),
-  /** Last 6 IST months, oldest first; the current month is month-to-date. */
+  /** Last 12 IST calendar months, oldest first; the current month is month-to-date. */
   monthlyIncome: z.array(z.object({ month: isoMonth, amount: money })),
   tip: z.string(),
 });

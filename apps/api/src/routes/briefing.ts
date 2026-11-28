@@ -1,15 +1,19 @@
 import { Router } from "express";
-import { briefingAudioResponse, briefingResponse } from "../contracts/briefing";
-import { okStub } from "../lib/http";
-import { stubBriefing, stubBriefingAudio } from "../services/stubs/briefing";
+import { z } from "zod";
+import { ok, parseQuery } from "../lib/http";
+import { currentMerchant } from "../lib/merchant";
+import { getBriefing, getBriefingAudio } from "../services/briefing";
 
-/** Evening voice briefing. STUB: fixture data in the final shape (docs/api.md), meta.stub = true. */
+/** Evening voice briefing (docs/api.md, contracts/briefing.ts). */
 export const briefingRouter = Router();
 
-briefingRouter.get("/briefing/today", (_req, res) => {
-  okStub(res, briefingResponse.parse(stubBriefing()));
+const query = z.object({ refresh: z.enum(["true", "false"]).optional() });
+
+briefingRouter.get("/briefing/today", async (req, res) => {
+  const { refresh } = parseQuery(req, query);
+  ok(res, await getBriefing(currentMerchant(res), { refresh: refresh === "true" }));
 });
 
-briefingRouter.get("/briefing/today/audio", (_req, res) => {
-  okStub(res, briefingAudioResponse.parse(stubBriefingAudio()));
+briefingRouter.get("/briefing/today/audio", async (_req, res) => {
+  ok(res, await getBriefingAudio(currentMerchant(res)));
 });

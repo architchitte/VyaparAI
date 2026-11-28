@@ -5,10 +5,11 @@ import { getApiBaseUrl } from "./client";
 import { queryClient } from "./queryClient";
 import type { BriefingEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent } from "./types";
 
-export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string } = {}) {
+export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string; disabled?: boolean } = {}) {
   const apiUrl = options.apiUrl ?? getApiBaseUrl();
   const merchantId = options.merchantId ?? MERCHANT_ID;
-  const scope = `${apiUrl}|${merchantId ?? ""}`;
+  const disabled = options.disabled ?? USE_MOCK_API;
+  const scope = `${apiUrl}|${merchantId ?? ""}|${disabled ? "demo" : "live"}`;
   const [connection, setConnection] = useState<{ scope: string; connected: boolean }>({ scope, connected: false });
   const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent; at: number } | null>(null);
   const [proposal, setProposal] = useState<{ scope: string; value: ProposalEvent } | null>(null);
@@ -16,7 +17,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
   const [eventState, setEventState] = useState<{ scope: string; type: string; at: number } | null>(null);
 
   useEffect(() => {
-    if (USE_MOCK_API) return;
+    if (disabled) return;
     const socket = io(apiUrl, {
       transports: ["websocket", "polling"], query: merchantId ? { merchantId } : {},
       reconnectionDelay: 2000,
@@ -39,7 +40,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
     socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing"); });
     socket.on("briefing:ready", (_payload: BriefingEvent) => { event("briefing:ready"); invalidate("briefing"); });
     return () => { socket.disconnect(); setConnection({ scope, connected: false }); };
-  }, [apiUrl, merchantId, scope]);
+  }, [apiUrl, disabled, merchantId, scope]);
 
   return {
     connected: connection.scope === scope && connection.connected,

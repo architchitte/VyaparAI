@@ -124,7 +124,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lastEvent: lastRealtimeEvent,
     latestPayment,
     latestPaymentAt,
-  } = useLiveEvents({ merchantId, apiUrl });
+  } = useLiveEvents({ merchantId, apiUrl, disabled: forceDemo });
 
   const setSoundboxEnabled = useCallback((enabled: boolean) => {
     setSoundboxEnabledState(enabled);

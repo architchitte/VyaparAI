@@ -166,10 +166,13 @@ export default function LoanScreen() {
   };
 
   const handleSeeOffers = () => {
-    Alert.alert(t.loan.demoOffersTitle, t.loan.demoOffersBody);
-    if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.alert === "function") {
-      window.alert(t.loan.demoOffersBody);
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && typeof window.alert === "function") {
+        window.alert(t.loan.demoOffersBody);
+      }
+      return;
     }
+    Alert.alert(t.loan.demoOffersTitle, t.loan.demoOffersBody);
   };
 
   const getLevelLabel = (level: LoanFactor["level"]) => {

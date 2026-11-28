@@ -47,7 +47,7 @@ export const fixtures = {
       last7Days: [{ date: "2026-11-27", amount: 11640 }, { date: "2026-11-28", amount: 8450 }] },
     latestPayments: payments.map(({ id, name, isWalkIn, amount, minutesAgo, ago }) =>
       ({ id, name, isWalkIn, amount, minutesAgo, ago })),
-    pendingSuggestions: 0,
+    pendingSuggestions: 1,
   } satisfies HomeSummary,
   khata: {
     totalDue: 14050, recoveredThisMonth: 6800, customersWithDues: 10,
@@ -70,7 +70,37 @@ export const fixtures = {
       oldestUnpaidAt: now, lastReminderAt: null,
     })),
   } satisfies KhataOverview,
-  proposals: { proposals: [] as ProposalView[] },
+  proposals: {
+    proposals: [
+      {
+        id: "f63c0000-0000-4000-8000-000000000002",
+        type: "udhaar_reminder",
+        typeLabel: "उधार रिमाइंडर",
+        title: "Sunita Devi को उधार रिमाइंडर",
+        reason: "18 दिन से ₹1,200 बाकी",
+        payload: {
+          amount: 1200,
+          message: "Namaste Sunita Devi ji, Sharma Kirana Store par ₹1,200 baaki hai.",
+          link_url: "https://example.invalid/mock-paytm/pay/demo-sunita",
+        },
+        preview: {
+          message: "Namaste Sunita Devi ji, Sharma Kirana Store par ₹1,200 baaki hai.",
+          offerAmount: null,
+          amount: 1200,
+          items: null,
+        },
+        priority: 9,
+        status: "pending",
+        createdBy: "agent",
+        customer: { id: ID.sunita, name: "Sunita Devi" },
+        supplier: null,
+        createdAt: now,
+        approvedAt: null,
+        executedAt: null,
+        undoableUntil: null,
+      },
+    ] as ProposalView[],
+  },
   stock: {
     items: [{ itemId: ID.item, name: "Safed Til (1kg)", category: "groceries", unit: "kg",
       packSize: 1, costPrice: 160, sellPrice: 190, currentQty: 3, onOrderQty: 0,
@@ -140,7 +170,20 @@ export const fixtures = {
       { name: "Active days", nameHi: "रोज़ का कारोबार", value: "90/90 din", level: "high", explanation: "90 din payment aaya (20/20 ank)" },
       { name: "Old udhaar", nameHi: "पुराना उधार", value: "₹6,750 (2% aamdani)", level: "high", explanation: "Purana udhaar 2% aamdani (12/15 ank)" },
     ],
-    monthlyIncome: [{ month: "2026-10", amount: 291840 }, { month: "2026-11", amount: 262310 }],
+    monthlyIncome: [
+      { month: "2025-12", amount: 218400 },
+      { month: "2026-01", amount: 245100 },
+      { month: "2026-02", amount: 229800 },
+      { month: "2026-03", amount: 251200 },
+      { month: "2026-04", amount: 244500 },
+      { month: "2026-05", amount: 258900 },
+      { month: "2026-06", amount: 263400 },
+      { month: "2026-07", amount: 270100 },
+      { month: "2026-08", amount: 268500 },
+      { month: "2026-09", amount: 279200 },
+      { month: "2026-10", amount: 291840 },
+      { month: "2026-11", amount: 262310 },
+    ],
     tip: "₹6,750 purana udhaar vasool karein — score +3 ho sakta hai.",
   } satisfies LoanScoreResponse,
 };
@@ -245,21 +288,127 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
   } else if (method === "POST" && pathname === "/dev/simulate-visit") value = { transaction: payments[0], wonBack: [] };
   else if (method === "POST" && pathname === "/dev/messages/dispatch") value = { handled: 1 };
   else if (method === "POST" && pathname === "/dev/proposals/test") value = demoProposal();
-  else if (method === "GET" && pathname === "/audit") value = { entries: [] };
+  else if (method === "GET" && pathname === "/audit") value = {
+    entries: [
+      {
+        id: "a1000000-0000-4000-8000-000000000001",
+        actor: "agent",
+        actorBadge: { label: "AI Agent", labelHi: "AI एजेंट" },
+        action: "proposal_created",
+        text: "Sunita Devi के लिए ₹1,200 उधार रिमाइंडर सुझाव बनाया",
+        entityType: "proposal",
+        entityId: "f63c0000-0000-4000-8000-000000000002",
+        createdAt: now,
+        ago: "5 min ago",
+      },
+      {
+        id: "a1000000-0000-4000-8000-000000000002",
+        actor: "merchant",
+        actorBadge: { label: "Merchant", labelHi: "व्यापारी" },
+        action: "khata_entry_created",
+        text: "Suresh Patil के खाते में ₹200 उधार लिखा",
+        entityType: "khata_entry",
+        entityId: ID.entry,
+        createdAt: now,
+        ago: "12 min ago",
+      },
+    ],
+  };
   else if (method === "GET" && pathname === "/stock") value = fixtures.stock;
-  else if (method === "POST" && pathname === "/voice/command") value = {
-    transcript: String(input.text ?? "Suresh ka 200 udhaar likh do"), sttConverted: false,
-    language: input.language === "mr" || input.language === "en" ? input.language : "hi", intent: { intent: "khata_entry", customerName: "Suresh", amount: 200,
-      entryType: "credit", language: "hi", confidence: 0.95 }, intentSource: "fallback",
-    result: { kind: "khata_draft", customer: { customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 },
-      candidates: [{ customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 }],
-      entryType: "credit", amount: 200, currentBalance: 450, newBalancePreview: 650, warning: null,
-      save: { method: "POST", path: "/khata/entries", body: { customerId: ID.suresh, type: "credit", amount: 200,
-        note: "Suresh ka 200 udhaar likh do", source: "voice" } } },
-    replyText: "Suresh Patil ka ₹200 udhaar likhun?", replySpeech: "Suresh Patil का 200 रुपये उधार लिखूँ?",
-    replyAudioBase64: null, replyAudioMimeType: null,
-    timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
-  } satisfies VoiceCommandResponse;
+  else if (method === "POST" && pathname === "/voice/command") {
+    const rawText = String(input.text ?? "Suresh ka 200 udhaar likh do");
+    const lower = rawText.toLowerCase();
+    const lang = input.language === "mr" || input.language === "en" ? input.language : "hi";
+    if (lower.includes("aaya") || lower.includes("check")) {
+      const amtMatch = lower.match(/\d+/);
+      const amt = amtMatch ? Number(amtMatch[0]) : 500;
+      const matches = payments.filter((p) => p.amount === amt).map((p) => ({ ...p, verifiedWithPaytm: null }));
+      const checkRes = {
+        status: matches.length ? "received" : "not_received",
+        verified: false,
+        amount: amt,
+        minutes: 10,
+        matches,
+        recent: payments,
+      };
+      value = {
+        transcript: rawText,
+        sttConverted: false,
+        language: lang,
+        intent: { intent: "payment_check", amount: amt, language: lang, confidence: 0.96 },
+        intentSource: "fallback",
+        result: { kind: "payment_check", check: checkRes },
+        replyText: matches.length
+          ? `Haan, ₹${amt} aaya, ${matches[0].name} se.`
+          : `Nahi aaya. Saaman mat dena.`,
+        replySpeech: matches.length
+          ? `हाँ, ${amt} रुपये आए।`
+          : `नहीं आया। सामान मत देना।`,
+        replyAudioBase64: null,
+        replyAudioMimeType: null,
+        timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+        navigateTo: "payment_check",
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("bika") || lower.includes("sales")) {
+      value = {
+        transcript: rawText,
+        sttConverted: false,
+        language: lang,
+        intent: { intent: "sales_query", language: lang, confidence: 0.95 },
+        intentSource: "fallback",
+        result: { kind: "sales", todaySales: 8450, todayPaymentsCount: 40, changeVsSameWeekdayLastWeek: 12 },
+        replyText: "Aaj ki bikri ₹8,450 hai (40 payments).",
+        replySpeech: "आज की बिक्री 8,450 रुपये है।",
+        replyAudioBase64: null,
+        replyAudioMimeType: null,
+        timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("hisaab") || lower.includes("briefing")) {
+      value = {
+        transcript: rawText,
+        sttConverted: false,
+        language: lang,
+        intent: { intent: "briefing", language: lang, confidence: 0.95 },
+        intentSource: "fallback",
+        result: { kind: "briefing", text: fixtures.briefing.text },
+        replyText: fixtures.briefing.text,
+        replySpeech: fixtures.briefing.text,
+        replyAudioBase64: null,
+        replyAudioMimeType: null,
+        timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+        navigateTo: "briefing",
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("mangwana") || lower.includes("restock")) {
+      value = {
+        transcript: rawText,
+        sttConverted: false,
+        language: lang,
+        intent: { intent: "restock_query", language: lang, confidence: 0.95 },
+        intentSource: "fallback",
+        result: { kind: "restock" },
+        replyText: "Makar Sankranti ke liye Til, Gud aur Moongfali mangwana hai.",
+        replySpeech: "मकर संक्रांति के लिए तिल, गुड़ और मूंगफली मंगवाना है।",
+        replyAudioBase64: null,
+        replyAudioMimeType: null,
+        timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+        navigateTo: "restock",
+      } satisfies VoiceCommandResponse;
+    } else {
+      value = {
+        transcript: rawText, sttConverted: false,
+        language: lang, intent: { intent: "khata_entry", customerName: "Suresh", amount: 200,
+          entryType: "credit", language: "hi", confidence: 0.95 }, intentSource: "fallback",
+        result: { kind: "khata_draft", customer: { customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 },
+          candidates: [{ customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 }],
+          entryType: "credit", amount: 200, currentBalance: 450, newBalancePreview: 650, warning: null,
+          save: { method: "POST", path: "/khata/entries", body: { customerId: ID.suresh, type: "credit", amount: 200,
+            note: rawText, source: "voice" } } },
+        replyText: "Suresh Patil ka ₹200 udhaar likhun?", replySpeech: "Suresh Patil का 200 रुपये उधार लिखूँ?",
+        replyAudioBase64: null, replyAudioMimeType: null,
+        timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+      } satisfies VoiceCommandResponse;
+    }
+  }
   else if (method === "POST" && pathname === "/voice/tts") value = { audioBase64: null, mimeType: null, cached: false, ms: 0 };
   return value === undefined ? undefined : clone(value as T);
 }

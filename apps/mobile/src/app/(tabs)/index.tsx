@@ -1,17 +1,19 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Animated,
   Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api } from "@/api/client";
+import { api, useDemoData } from "@/api/client";
 import { queryKeys, useHomeSummary } from "@/api/hooks";
 import { queryClient } from "@/api/queryClient";
 import type { HealthResponse, HomeSummary, PaymentLinkResponse } from "@/api/types";
@@ -23,31 +25,46 @@ import {
   SectionTitle,
 } from "@/components/EditorialUI";
 import {
+  Amount,
+  BilingualLabel,
+  Chip,
+  ErrorState,
+  Skeleton,
+} from "@/components/FoundationUI";
+import {
   ArrowDownLeftIcon,
-  BellIcon,
   BookIcon,
   BoxIcon,
   QrCodeIcon,
   ShieldCheckIcon,
   SparkleIcon,
   SparklineSvg,
+  TrendingDownIcon,
   TrendingUpIcon,
   UsersIcon,
+  VolumeIcon,
 } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
-import { BilingualLabel } from "@/components/FoundationUI";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
+import { speakOnDevice } from "@/utils/audio";
 import { formatINR, getInitials, sameWeekdayLabel } from "@/utils/format";
+
+type LiveRow = HomeSummary["latestPayments"][number];
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isDemo = useDemoData();
   const {
     setPendingSuggestions,
     realtimeConnected,
     dataVersion,
+    latestPayment,
+    latestPaymentAt,
+    soundboxEnabled,
+    setSoundboxEnabled,
     apiUrl,
     updateApiUrl,
   } = useApp();
@@ -60,6 +77,10 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [liveOverrides, setLiveOverrides] = useState<LiveRow[]>([]);
+  const [highlightAnim] = useState(() => new Animated.Value(0));
+  const lastHandledPaymentAt = useRef<number | null>(null);
+
   const [profileOpen, setProfileOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [urlDraft, setUrlDraft] = useState(apiUrl);
@@ -68,7 +89,11 @@ export default function HomeScreen() {
 
   const load = useCallback(async () => {
     try {
-      const data = await queryClient.fetchQuery({ queryKey: queryKeys.home(), queryFn: api.homeSummary, staleTime: 0 });
+      const data = await queryClient.fetchQuery({
+        queryKey: queryKeys.home(),
+        queryFn: api.homeSummary,
+        staleTime: 0,
+      });
       setSummary(data);
       setPendingSuggestions(data.pendingSuggestions);
       setError(null);
@@ -103,6 +128,40 @@ export default function HomeScreen() {
       active = false;
     };
   }, [dataVersion, setPendingSuggestions]);
+
+  // Prepend incoming socket payment:new, animate top row, and announce via Soundbox voice (expo-speech)
+  useEffect(() => {
+    if (!latestPayment || !latestPaymentAt) return;
+    if (lastHandledPaymentAt.current === latestPaymentAt) return;
+    lastHandledPaymentAt.current = latestPaymentAt;
+
+    const txn = latestPayment.transaction;
+    const incoming: LiveRow = {
+      id: txn.id,
+      name: latestPayment.displayName || txn.name || t.home.walkInName,
+      isWalkIn: txn.isWalkIn,
+      amount: txn.amount,
+      minutesAgo: latestPayment.minutesAgo ?? txn.minutesAgo ?? 0,
+      ago: txn.ago || "just now",
+    };
+
+    const timer = setTimeout(() => {
+      setLiveOverrides((prev) => [incoming, ...prev.filter((r) => r.id !== incoming.id)].slice(0, 3));
+      highlightAnim.setValue(1);
+      Animated.timing(highlightAnim, {
+        toValue: 0,
+        duration: 1800,
+        useNativeDriver: false,
+      }).start();
+    }, 0);
+
+    if (soundboxEnabled) {
+      const rupees = Math.round(txn.amount);
+      speakOnDevice(`${rupees} रुपये आए`, "hi");
+    }
+
+    return () => clearTimeout(timer);
+  }, [latestPayment, latestPaymentAt, soundboxEnabled, highlightAnim, t.home.walkInName]);
 
   const openProfile = async () => {
     setUrlDraft(apiUrl);
@@ -140,23 +199,42 @@ export default function HomeScreen() {
 
   const pct = summary?.changeVsSameWeekdayLastWeek;
   const weekday = sameWeekdayLabel(new Date(), uiLanguage);
+  const isNegative = pct !== null && pct !== undefined && pct < 0;
+
+  const mergedPayments: LiveRow[] = [
+    ...liveOverrides,
+    ...(summary?.latestPayments ?? []).filter((p) => !liveOverrides.some((o) => o.id === p.id)),
+  ].slice(0, 3);
+
+  const highlightBg = highlightAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [COLORS.white, COLORS.successBg],
+  });
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      {/* Sticky Warm Editorial Header */}
+      {/* Sticky Home Header (home-greeting variant: No bell icon) */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Pressable onLongPress={() => router.push("/dev")} delayLongPress={650} accessibilityLabel="Open developer diagnostics" testID="home-title-dev-trigger"><Text
-            style={[styles.greeting, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}
-            numberOfLines={1}
+          <Pressable
+            onLongPress={() => router.push("/dev")}
+            delayLongPress={650}
+            accessibilityLabel={t.home.devAccessibility}
+            testID="home-title-dev-trigger"
           >
-            {t.home.greeting(firstName)}
-          </Text></Pressable>
+            <Text
+              style={[styles.greeting, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}
+              numberOfLines={1}
+            >
+              {t.home.greeting(firstName)}
+            </Text>
+          </Pressable>
           <View style={styles.shopRow}>
             <Text style={styles.shopName} numberOfLines={1}>
               {shopName}
             </Text>
             {realtimeConnected && <View style={styles.liveDot} />}
+            {isDemo && <Chip label={t.home.demoDataBadge} tone="saffron" />}
           </View>
         </View>
 
@@ -173,16 +251,6 @@ export default function HomeScreen() {
             <View style={[styles.langPill, !isHindi && styles.langPillActive]}>
               <Text style={[styles.langEnText, !isHindi && styles.langTextActive]}>EN</Text>
             </View>
-          </Pressable>
-
-          {/* Bell Icon -> Audit Log */}
-          <Pressable
-            onPress={() => router.push("/audit")}
-            accessibilityLabel={t.home.auditAccessibility}
-            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressedSurface]}
-          >
-            <BellIcon size={20} color={COLORS.inkSecondary} />
-            {pendingCount > 0 && <View style={styles.bellDot} />}
           </Pressable>
 
           {/* Profile Avatar */}
@@ -205,221 +273,223 @@ export default function HomeScreen() {
               setRefreshing(true);
               void load();
             }}
-            tintColor={COLORS.inkPrimary}
+            tintColor={COLORS.primary}
           />
         }
         showsVerticalScrollIndicator={false}
       >
-        {error && (
-          <ErrorBanner
-            message={error}
+        {loading && !summary ? (
+          <View style={{ gap: SPACING.sm }}>
+            <Skeleton height={138} />
+            <Skeleton height={84} />
+            <Skeleton height={190} />
+            <Skeleton height={180} />
+          </View>
+        ) : error && !summary ? (
+          <ErrorState
+            title={error}
             onRetry={() => {
-              setRefreshing(true);
+              setLoading(true);
               void load();
             }}
           />
-        )}
-
-        {/* Hero Card: Today's Sales */}
-        <EditorialCard>
-          <Text style={[styles.heroTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
-            {t.home.todaysSales}
-          </Text>
-
-          <View style={styles.heroBottomRow}>
-            <View style={styles.heroMetrics}>
-              <Text style={styles.heroAmount}>
-                {loading && !summary ? t.common.loadingAmount : formatINR(summary?.todaySales ?? 0)}
-              </Text>
-              <View
-                style={[
-                  styles.deltaPill,
-                  pct !== null && pct !== undefined && pct < 0 ? styles.deltaNeg : styles.deltaPos,
-                ]}
-              >
-                <TrendingUpIcon
-                  size={15}
-                  color={pct !== null && pct !== undefined && pct < 0 ? COLORS.errorInk : COLORS.successInk}
-                />
-                <Text
-                  style={[
-                    styles.deltaText,
-                    { color: pct !== null && pct !== undefined && pct < 0 ? COLORS.errorInk : COLORS.successInk },
-                  ]}
-                >
-                  {pct === null || pct === undefined
-                    ? t.home.paymentsToday(summary?.todayPaymentsCount ?? 0)
-                    : t.home.vsLastWeekday(pct, weekday)}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.sparklineWrap}>
-              <SparklineSvg values={sparkValues} />
-            </View>
-          </View>
-        </EditorialCard>
-
-        {/* Highlighted Card: Pending Suggestions */}
-        <EditorialCard borderColor={COLORS.accentAction} style={styles.actionCard}>
-          <View style={styles.actionCardLeft}>
-            <SparkleIcon size={20} color={COLORS.accentInk} />
-            <View style={{ flex: 1 }}>
-              <Text
-                style={[
-                  styles.actionTitle,
-                  { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                ]}
-              >
-                {pendingCount > 0 ? t.home.suggestionsReady(pendingCount) : t.home.allSuggestionsDone}
-              </Text>
-              <Text style={styles.actionSub}>
-                {pendingCount > 0 ? t.home.suggestionsWaiting(pendingCount) : t.home.reviewAiHistory}
-              </Text>
-            </View>
-          </View>
-          <EditorialButton
-            title={pendingCount > 0 ? t.home.reviewBtn : t.home.viewBtn}
-            onPress={() => router.push("/(tabs)/suggestions")}
-            style={styles.reviewBtn}
-          />
-        </EditorialCard>
-
-        {/* Live Payments Section */}
-        <View style={styles.sectionBlock}>
-          <SectionTitle
-            title={t.home.livePayments}
-            right={
-              <Pressable onPress={() => router.push("/payment-check")} hitSlop={8}>
-                <Text style={styles.upiCheckLink}>{t.home.upiCheck}</Text>
-              </Pressable>
-            }
-          />
-
-          <View style={[styles.listCard, CARD_SHADOW]}>
-            {summary?.latestPayments && summary.latestPayments.length > 0 ? (
-              summary.latestPayments.map((p, idx) => (
-                <Pressable
-                  key={p.id}
-                  onPress={() => router.push("/payment-check")}
-                  style={({ pressed }) => [
-                    styles.paymentRow,
-                    idx > 0 && styles.rowDivider,
-                    pressed && styles.pressedSurface,
-                  ]}
-                >
-                  <View style={styles.paymentLeft}>
-                    <View style={styles.paymentIconBox}>
-                      <ArrowDownLeftIcon size={16} color={COLORS.successInk} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.paymentName} numberOfLines={1}>
-                        {p.name}
-                      </Text>
-                      <Text style={styles.paymentAgo}>{p.ago}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.paymentAmount}>{formatINR(p.amount, { signed: true })}</Text>
-                </Pressable>
-              ))
-            ) : (
-              <View style={styles.emptyPayments}>
-                <Text style={styles.paymentAgo}>
-                  {loading ? t.home.loadingPayments : t.home.noPaymentsYet}
-                </Text>
-              </View>
+        ) : (
+          <>
+            {error && (
+              <ErrorBanner
+                message={error}
+                onRetry={() => {
+                  setRefreshing(true);
+                  void load();
+                }}
+              />
             )}
-          </View>
-        </View>
 
-        {/* 2x2 Quick Actions Grid */}
-        <View style={styles.sectionBlock}>
-          <SectionTitle title={t.home.quickActions} />
+            {/* Hero Card: Today's Sales */}
+            <EditorialCard>
+              <Text style={[styles.heroTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.home.todaysSales}
+              </Text>
 
-          <View style={styles.grid}>
-            <Pressable
-              onPress={() => router.push("/(tabs)/khata")}
-              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
-            >
-              <BookIcon size={24} color={COLORS.inkSecondary} />
-              <View>
-                <Text
-                  style={[
-                    styles.quickTitle,
-                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                  ]}
-                >
-                  {t.home.quickKhataTitle}
-                </Text>
-                <Text style={styles.quickSub}>{t.home.quickKhataSub}</Text>
+              <View style={styles.heroBottomRow}>
+                <View style={styles.heroMetrics}>
+                  <Amount value={summary?.todaySales ?? 0} size={36} />
+                  <View
+                    style={[
+                      styles.deltaPill,
+                      isNegative ? styles.deltaNeg : styles.deltaPos,
+                    ]}
+                  >
+                    {isNegative ? (
+                      <TrendingDownIcon size={15} color={COLORS.errorInk} />
+                    ) : (
+                      <TrendingUpIcon size={15} color={COLORS.successInk} />
+                    )}
+                    <Text
+                      style={[
+                        styles.deltaText,
+                        { color: isNegative ? COLORS.errorInk : COLORS.successInk },
+                      ]}
+                    >
+                      {pct === null || pct === undefined
+                        ? t.home.paymentsToday(summary?.todayPaymentsCount ?? 0)
+                        : t.home.vsLastWeekday(pct, weekday)}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.sparklineWrap}>
+                  <SparklineSvg values={sparkValues} />
+                </View>
               </View>
-            </Pressable>
+            </EditorialCard>
 
-            <Pressable
-              onPress={() => router.push("/regulars")}
-              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
-            >
-              <UsersIcon size={24} color={COLORS.inkSecondary} />
-              <View>
-                <Text
-                  style={[
-                    styles.quickTitle,
-                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                  ]}
-                >
-                  {t.home.quickRegularsTitle}
-                </Text>
-                <Text style={styles.quickSub}>{t.home.quickRegularsSub}</Text>
-              </View>
-            </Pressable>
+            {/* Suggestions Banner (saffron border, hidden if 0) */}
+            {pendingCount > 0 && (
+              <EditorialCard
+                borderColor={COLORS.saffron}
+                style={[styles.actionCard, styles.suggestionsBanner]}
+              >
+                <View style={styles.actionCardLeft}>
+                  <SparkleIcon size={20} color={COLORS.accentInk} />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.actionTitle,
+                        { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      ]}
+                    >
+                      {t.home.suggestionsForYou(pendingCount)}
+                    </Text>
+                    <Text style={styles.actionSub}>
+                      {t.home.suggestionsWaiting(pendingCount)}
+                    </Text>
+                  </View>
+                </View>
+                <EditorialButton
+                  title={t.home.reviewBtn}
+                  onPress={() => router.push("/(tabs)/suggestions")}
+                  style={styles.reviewBtn}
+                />
+              </EditorialCard>
+            )}
 
-            <Pressable
-              onPress={() => router.push("/restock")}
-              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
-            >
-              <BoxIcon size={24} color={COLORS.inkSecondary} />
-              <View>
-                <Text
-                  style={[
-                    styles.quickTitle,
-                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                  ]}
-                >
-                  {t.home.quickRestockTitle}
-                </Text>
-                <Text style={styles.quickSub}>{t.home.quickRestockSub}</Text>
-              </View>
-            </Pressable>
-            <Pressable
-              onPress={() => router.push("/loan")}
-              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
-            >
-              <ShieldCheckIcon size={24} color={COLORS.primary} />
-              <BilingualLabel hi="लोन तैयारी" en="Loan readiness" />
-            </Pressable>
+            {/* Live Payments Card */}
+            <View style={styles.sectionBlock}>
+              <SectionTitle
+                title={t.home.livePayments}
+                right={
+                  <Pressable
+                    onPress={() => router.push("/payment-check")}
+                    style={({ pressed }) => [styles.paisaChip, pressed && styles.paisaChipPressed]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.paisaChipText}>{t.home.paisaAayaChip}</Text>
+                  </Pressable>
+                }
+              />
 
-            <Pressable
-              onPress={() => router.push("/briefing")}
-              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
-            >
-              <ShieldCheckIcon size={24} color={COLORS.inkSecondary} />
-              <View>
-                <Text
-                  style={[
-                    styles.quickTitle,
-                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                  ]}
-                >
-                  {t.home.quickBriefingTitle}
-                </Text>
-                <Text style={styles.quickSub}>{t.home.quickBriefingSub}</Text>
+              <View style={[styles.listCard, CARD_SHADOW]}>
+                {mergedPayments.length > 0 ? (
+                  mergedPayments.map((p, idx) => {
+                    const rowInner = (
+                      <>
+                        <View style={styles.paymentLeft}>
+                          <View style={styles.paymentIconBox}>
+                            <ArrowDownLeftIcon size={16} color={COLORS.moneyIn} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.paymentName} numberOfLines={1}>
+                              {p.isWalkIn || !p.name ? t.home.walkInName : p.name}
+                            </Text>
+                            <Text style={styles.paymentAgo}>{p.ago}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.paymentAmount}>{formatINR(p.amount, { signed: true })}</Text>
+                      </>
+                    );
+
+                    if (idx === 0) {
+                      return (
+                        <Animated.View key={p.id} style={{ backgroundColor: highlightBg }}>
+                          <Pressable
+                            onPress={() => router.push("/payment-check")}
+                            style={({ pressed }) => [
+                              styles.paymentRow,
+                              pressed && styles.pressedSurface,
+                            ]}
+                          >
+                            {rowInner}
+                          </Pressable>
+                        </Animated.View>
+                      );
+                    }
+
+                    return (
+                      <Pressable
+                        key={p.id}
+                        onPress={() => router.push("/payment-check")}
+                        style={({ pressed }) => [
+                          styles.paymentRow,
+                          styles.rowDivider,
+                          pressed && styles.pressedSurface,
+                        ]}
+                      >
+                        {rowInner}
+                      </Pressable>
+                    );
+                  })
+                ) : (
+                  <View style={styles.emptyPayments}>
+                    <Text style={styles.paymentAgo}>{t.home.noPaymentsYet}</Text>
+                  </View>
+                )}
               </View>
-            </Pressable>
-          </View>
-        </View>
+            </View>
+
+            {/* 2x2 Quick Actions Grid */}
+            <View style={styles.sectionBlock}>
+              <SectionTitle title={t.home.quickActions} />
+
+              <View style={styles.grid}>
+                <Pressable
+                  onPress={() => router.push("/(tabs)/khata")}
+                  style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
+                >
+                  <BookIcon size={24} color={COLORS.primary} />
+                  <BilingualLabel hi="खाता (उधार)" en="Khata (Udhaar)" />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => router.push("/regulars")}
+                  style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
+                >
+                  <UsersIcon size={24} color={COLORS.primary} />
+                  <BilingualLabel hi="नियमित ग्राहक" en="Regulars" />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => router.push("/restock")}
+                  style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
+                >
+                  <BoxIcon size={24} color={COLORS.primary} />
+                  <BilingualLabel hi="स्टॉक भरें" en="Restock" />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => router.push("/loan")}
+                  style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
+                >
+                  <ShieldCheckIcon size={24} color={COLORS.primary} />
+                  <BilingualLabel hi="लोन स्कोर" en="Loan score" />
+                </Pressable>
+              </View>
+            </View>
+          </>
+        )}
       </ScrollView>
 
-      {/* Shop & API Connection Modal */}
+      {/* Shop, Soundbox & API Connection Modal */}
       <Modal visible={profileOpen} transparent animationType="fade" onRequestClose={() => setProfileOpen(false)}>
         <View style={styles.modalBackdrop}>
           <EditorialCard style={styles.modalSheet} borderColor={COLORS.inkPrimary}>
@@ -445,6 +515,22 @@ export default function HomeScreen() {
               <EditorialBadge
                 tone={realtimeConnected ? "accent" : "neutral"}
                 label={realtimeConnected ? t.home.socketLive : t.home.socketOffline}
+              />
+            </View>
+
+            {/* Soundbox voice setting (default ON) */}
+            <View style={styles.soundboxRow}>
+              <VolumeIcon size={20} color={COLORS.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.soundboxTitle}>{t.home.soundboxVoice}</Text>
+                <Text style={styles.soundboxSub}>{t.home.soundboxVoiceSub}</Text>
+              </View>
+              <Switch
+                value={soundboxEnabled}
+                onValueChange={setSoundboxEnabled}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
+                thumbColor={COLORS.white}
+                accessibilityLabel={t.home.soundboxVoice}
               />
             </View>
 
@@ -517,6 +603,7 @@ const styles = StyleSheet.create({
   shopRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: 6,
   },
   shopName: {
@@ -529,7 +616,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.successInk,
+    backgroundColor: COLORS.moneyIn,
   },
   headerActions: {
     flexDirection: "row",
@@ -553,7 +640,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
   },
   langPillActive: {
-    backgroundColor: COLORS.inkPrimary,
+    backgroundColor: COLORS.primary,
   },
   langHiText: {
     fontFamily: FONTS.hindiSemibold,
@@ -567,26 +654,6 @@ const styles = StyleSheet.create({
   },
   langTextActive: {
     color: COLORS.white,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
-  },
-  bellDot: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.accentFocus,
   },
   avatarBtn: {
     width: 44,
@@ -642,13 +709,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 8,
   },
-  heroAmount: {
-    fontFamily: FONTS.display,
-    fontSize: 36,
-    lineHeight: 40,
-    letterSpacing: -1.0,
-    color: COLORS.inkPrimary,
-  },
   deltaPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -674,6 +734,10 @@ const styles = StyleSheet.create({
   sparklineWrap: {
     width: 112,
     height: 48,
+  },
+  suggestionsBanner: {
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1.5,
   },
   actionCard: {
     flexDirection: "row",
@@ -705,12 +769,21 @@ const styles = StyleSheet.create({
   sectionBlock: {
     gap: 8,
   },
-  upiCheckLink: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    letterSpacing: 0.7,
-    color: COLORS.inkPrimary,
-    textDecorationLine: "underline",
+  paisaChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.saffron,
+  },
+  paisaChipPressed: {
+    backgroundColor: COLORS.warningBorder,
+  },
+  paisaChipText: {
+    fontFamily: FONTS.hindiSemibold,
+    fontSize: 13,
+    color: COLORS.accentInk,
   },
   listCard: {
     borderRadius: RADII.lg,
@@ -763,7 +836,7 @@ const styles = StyleSheet.create({
   paymentAmount: {
     fontFamily: FONTS.bold,
     fontSize: 18,
-    color: COLORS.successInk,
+    color: COLORS.moneyIn,
   },
   emptyPayments: {
     padding: SPACING.md,
@@ -783,18 +856,6 @@ const styles = StyleSheet.create({
     padding: 16,
     justifyContent: "space-between",
     gap: 10,
-  },
-  quickTitle: {
-    fontFamily: FONTS.hindiSemibold,
-    fontSize: 15,
-    lineHeight: 22,
-    color: COLORS.inkPrimary,
-  },
-  quickSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: COLORS.inkSecondary,
   },
   modalBackdrop: {
     flex: 1,
@@ -827,6 +888,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
+  },
+  soundboxRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.canvasAlt,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+  },
+  soundboxTitle: {
+    fontFamily: FONTS.hindiSemibold,
+    fontSize: 15,
+    color: COLORS.inkPrimary,
+  },
+  soundboxSub: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.inkSecondary,
   },
   configInfo: {
     fontFamily: FONTS.mono,

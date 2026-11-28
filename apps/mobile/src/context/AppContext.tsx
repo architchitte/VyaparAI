@@ -3,7 +3,7 @@ import { api, getApiBaseUrl, getMerchantId, isDemoEndpoint, setApiBaseUrlOverrid
 import { useLiveEvents } from "@/api/live";
 import { queryClient } from "@/api/queryClient";
 import { useHomeSummary } from "@/api/hooks";
-import type { PaymentCheckResponse, VoiceCommandResponse } from "@/api/types";
+import type { PaymentCheckResponse, PaymentEvent, VoiceCommandResponse } from "@/api/types";
 import { useLanguage, type UiLanguage } from "@/i18n/LanguageContext";
 
 export type { UiLanguage } from "@/i18n/LanguageContext";
@@ -32,6 +32,12 @@ type AppContextValue = {
   bumpDataVersion: () => void;
 
   lastRealtimeEvent: { type: string; at: number } | null;
+  latestPayment: PaymentEvent | null;
+  latestPaymentAt: number | null;
+
+  soundboxEnabled: boolean;
+  setSoundboxEnabled: (enabled: boolean) => void;
+  toggleSoundbox: () => void;
 
   paymentHandoff: PaymentCheckHandoff | null;
   setPaymentHandoff: (h: PaymentCheckHandoff | null) => void;
@@ -53,9 +59,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [paymentHandoff, setPaymentHandoff] = useState<PaymentCheckHandoff | null>(null);
   const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
+  const [soundboxEnabled, setSoundboxEnabled] = useState(true);
   const homeSummaryQuery = useHomeSummary();
 
-  const { connected: realtimeConnected, lastEvent: lastRealtimeEvent } = useLiveEvents({ merchantId, apiUrl });
+  const {
+    connected: realtimeConnected,
+    lastEvent: lastRealtimeEvent,
+    latestPayment,
+    latestPaymentAt,
+  } = useLiveEvents({ merchantId, apiUrl });
+
+  const toggleSoundbox = useCallback(() => {
+    setSoundboxEnabled((v) => !v);
+  }, []);
 
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);
@@ -101,6 +117,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dataVersion: dataVersion + (lastRealtimeEvent?.at ?? 0),
         bumpDataVersion,
         lastRealtimeEvent,
+        latestPayment,
+        latestPaymentAt,
+        soundboxEnabled,
+        setSoundboxEnabled,
+        toggleSoundbox,
         paymentHandoff,
         setPaymentHandoff,
         lastVoiceResponse,

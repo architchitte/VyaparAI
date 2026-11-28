@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,10 +9,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
-import type { PaymentCheckResponse } from "@/api/types";
+import type { PaymentCheckResponse, PaymentView } from "@/api/types";
 import {
   EditorialBadge,
   EditorialButton,
@@ -20,6 +21,7 @@ import {
   SectionTitle,
   SubScreenHeader,
 } from "@/components/EditorialUI";
+import { PrimaryButton } from "@/components/FoundationUI";
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -38,102 +40,202 @@ const QUICK_AMOUNTS = [50, 340, 500, 685];
 
 export default function PaymentCheckScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ amount?: string }>();
   const insets = useSafeAreaInsets();
-  const { paymentHandoff, setPaymentHandoff, dataVersion } = useApp();
+  const {
+    paymentHandoff,
+    setPaymentHandoff,
+    dataVersion,
+    latestPayment,
+    latestPaymentAt,
+  } = useApp();
   const { t, uiLanguage, isHindi } = useTranslation();
 
   const [initialHandoff] = useState(() => paymentHandoff);
+  const paramAmountNum =
+    params.amount && Number.isFinite(Number(params.amount)) && Number(params.amount) > 0
+      ? Number(params.amount)
+      : null;
+
+  const initialAmount = initialHandoff?.check.amount ?? paramAmountNum;
   const [amountInput, setAmountInput] = useState<string>(
-    initialHandoff ? String(initialHandoff.check.amount) : "500",
+    initialAmount ? String(initialAmount) : "",
   );
-  const [check, setCheck] = useState<PaymentCheckResponse | null>(initialHandoff?.check ?? null);
-  const [checkedAmount, setCheckedAmount] = useState<number>(initialHandoff?.check.amount ?? 500);
+  const [checkedAmount, setCheckedAmount] = useState<number | null>(initialAmount);
+  const [check, setCheck] = useState<PaymentCheckResponse | null>(
+    initialHandoff?.check ?? null,
+  );
+  const [recentFallback, setRecentFallback] = useState<PaymentView[]>([]);
+  const [handoffAudio, setHandoffAudio] = useState<{
+    audioBase64?: string | null;
+    mimeType?: string | null;
+    speech?: string;
+  } | null>(
+    initialHandoff
+      ? {
+          audioBase64: initialHandoff.replyAudioBase64,
+          mimeType: initialHandoff.replyAudioMimeType,
+          speech: initialHandoff.replySpeech || initialHandoff.replyText,
+        }
+      : null,
+  );
   const [hasVoiceTranscript, setHasVoiceTranscript] = useState<boolean>(
     Boolean(initialHandoff?.transcript),
   );
-  const spokenBubble =
-    hasVoiceTranscript && initialHandoff?.transcript
-      ? `“${initialHandoff.transcript}”`
-      : t.paymentCheck.defaultSpokenBubble(checkedAmount);
+  const [liveFlipped, setLiveFlipped] = useState(false);
 
-  const [loading, setLoading] = useState(!initialHandoff);
+  const [loading, setLoading] = useState(Boolean(paramAmountNum && !initialHandoff));
   const [error, setError] = useState<string | null>(null);
 
-  const runCheck = useCallback(async (amtValue?: number) => {
-    const amt = amtValue ?? Number(amountInput);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setError(t.common.invalidPositiveAmount);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setHasVoiceTranscript(false);
-    setCheckedAmount(amt);
-    try {
-      const res = await api.checkPayment(amt, 10);
-      setCheck(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
-    } finally {
-      setLoading(false);
-    }
-  }, [amountInput, t.common.invalidPositiveAmount, t.paymentCheck.loadError]);
+  const [flipAnim] = useState(() => new Animated.Value(1));
+  const lastLivePaymentAt = useRef<number | null>(null);
 
+  const triggerFlipAnimation = useCallback(() => {
+    flipAnim.setValue(0.95);
+    Animated.spring(flipAnim, {
+      toValue: 1,
+      friction: 6,
+      tension: 110,
+      useNativeDriver: true,
+    }).start();
+  }, [flipAnim]);
+
+  const runCheck = useCallback(
+    async (amtValue?: number) => {
+      const amt = amtValue ?? Number(amountInput);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setError(t.common.invalidPositiveAmount);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      setLiveFlipped(false);
+      if (amtValue !== undefined || Number(amountInput) !== checkedAmount) {
+        setHasVoiceTranscript(false);
+        setHandoffAudio(null);
+      }
+      setCheckedAmount(amt);
+      try {
+        const res = await api.checkPayment(amt, 10);
+        setCheck(res);
+        setRecentFallback(res.recent);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [amountInput, checkedAmount, t.common.invalidPositiveAmount, t.paymentCheck.loadError],
+  );
+
+  // Initial load: either clear handoff, check route param amount, or load recent 4 payments for prompt screen
   useEffect(() => {
     if (initialHandoff) {
       setPaymentHandoff(null);
       return;
     }
     let active = true;
-    api
-      .checkPayment(500, 10)
-      .then((res) => {
-        if (!active) return;
-        setCheck(res);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    if (paramAmountNum) {
+      api
+        .checkPayment(paramAmountNum, 10)
+        .then((res) => {
+          if (!active) return;
+          setCheck(res);
+          setRecentFallback(res.recent);
+          setError(null);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setError(err instanceof Error ? err.message : t.paymentCheck.loadError);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      api
+        .transactions(4)
+        .then((res) => {
+          if (!active) return;
+          setRecentFallback(res.transactions.slice(0, 4));
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, [initialHandoff, setPaymentHandoff, t.paymentCheck.loadError]);
+  }, [initialHandoff, paramAmountNum, setPaymentHandoff, t.paymentCheck.loadError]);
 
+  // LIVE FLIP: if payment:new arrives for the currently checked amount, automatically re-check and animate
   useEffect(() => {
-    if (dataVersion === 0) return;
-    const amt = check?.amount ?? Number(amountInput);
-    if (!Number.isFinite(amt) || amt <= 0) return;
+    if (!latestPayment || !latestPaymentAt || !checkedAmount) return;
+    if (lastLivePaymentAt.current === latestPaymentAt) return;
+    lastLivePaymentAt.current = latestPaymentAt;
+
+    if (Math.round(latestPayment.transaction.amount) !== Math.round(checkedAmount)) {
+      return;
+    }
+
     let active = true;
     api
-      .checkPayment(amt, 10)
+      .checkPayment(checkedAmount, 10)
       .then((res) => {
-        if (active) setCheck(res);
+        if (!active) return;
+        setCheck(res);
+        setRecentFallback(res.recent);
+        if (res.status === "received") {
+          setLiveFlipped(true);
+          triggerFlipAnimation();
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [dataVersion, check?.amount, amountInput]);
+  }, [latestPayment, latestPaymentAt, checkedAmount, triggerFlipAnimation]);
+
+  // General background refresh on reconnect / dataVersion
+  useEffect(() => {
+    if (dataVersion === 0 || !checkedAmount) return;
+    let active = true;
+    api
+      .checkPayment(checkedAmount, 10)
+      .then((res) => {
+        if (!active) return;
+        setCheck(res);
+        setRecentFallback(res.recent);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [dataVersion, checkedAmount]);
 
   useEffect(() => () => stopAllSpeech(), []);
 
   const replayAnswer = async () => {
     if (!check) return;
+    if (handoffAudio?.audioBase64) {
+      await playVoiceReply({
+        audioBase64: handoffAudio.audioBase64,
+        mimeType: handoffAudio.mimeType,
+        fallbackText: handoffAudio.speech || "",
+        language: uiLanguage,
+      });
+      return;
+    }
+
     const match = check.matches[0];
-    let text = t.paymentCheck.speechNotReceived;
-    if (check.status === "received" && match) {
-      text = check.verified
-        ? t.paymentCheck.speechReceivedVerified(match.amount)
-        : t.paymentCheck.speechReceived(match.amount, match.name);
-    } else if (check.status === "pending") {
-      text = t.paymentCheck.speechPending;
-    } else if (check.status === "failed") {
-      text = t.paymentCheck.speechFailed;
+    let text = handoffAudio?.speech || t.paymentCheck.speechNotReceived;
+    if (!handoffAudio?.speech) {
+      if (check.status === "received" && match) {
+        text = check.verified
+          ? t.paymentCheck.speechReceivedVerified(match.amount)
+          : t.paymentCheck.speechReceived(match.amount, match.name);
+      } else if (check.status === "pending") {
+        text = t.paymentCheck.speechPending;
+      } else if (check.status === "failed") {
+        text = t.paymentCheck.speechFailed;
+      }
     }
 
     try {
@@ -149,11 +251,18 @@ export default function PaymentCheckScreen() {
     }
   };
 
+  const spokenBubble =
+    hasVoiceTranscript && initialHandoff?.transcript
+      ? `“${initialHandoff.transcript}”`
+      : checkedAmount
+        ? t.paymentCheck.defaultSpokenBubble(checkedAmount)
+        : null;
+
   const statusMeta = (() => {
     if (!check) {
       return {
         border: COLORS.borderDefault,
-        iconBg: COLORS.inkPrimary,
+        iconBg: COLORS.primary,
         ink: COLORS.inkPrimary,
         title: t.paymentCheck.statusCheckingTitle,
         detail: t.paymentCheck.statusCheckingDetail,
@@ -162,8 +271,8 @@ export default function PaymentCheckScreen() {
     const match = check.matches[0];
     if (check.status === "received" && match) {
       return {
-        border: COLORS.successInk,
-        iconBg: COLORS.successInk,
+        border: COLORS.moneyIn,
+        iconBg: COLORS.moneyIn,
         ink: COLORS.successInk,
         title: check.verified
           ? t.paymentCheck.statusReceivedVerifiedTitle
@@ -178,8 +287,8 @@ export default function PaymentCheckScreen() {
     }
     if (check.status === "pending") {
       return {
-        border: COLORS.warningInk,
-        iconBg: COLORS.warningInk,
+        border: COLORS.saffron,
+        iconBg: COLORS.saffron,
         ink: COLORS.warningInk,
         title: t.paymentCheck.statusPendingTitle,
         detail: t.paymentCheck.statusPendingDetail(formatINR(check.amount)),
@@ -187,21 +296,23 @@ export default function PaymentCheckScreen() {
     }
     if (check.status === "failed") {
       return {
-        border: COLORS.errorInk,
-        iconBg: COLORS.errorInk,
+        border: COLORS.warning,
+        iconBg: COLORS.warning,
         ink: COLORS.errorInk,
         title: t.paymentCheck.statusFailedTitle,
         detail: t.paymentCheck.statusFailedDetail(formatINR(check.amount)),
       };
     }
     return {
-      border: COLORS.errorInk,
-      iconBg: COLORS.errorInk,
+      border: COLORS.warning,
+      iconBg: COLORS.warning,
       ink: COLORS.errorInk,
       title: t.paymentCheck.statusNotReceivedTitle,
       detail: t.paymentCheck.statusNotReceivedDetail(formatINR(check.amount), check.minutes),
     };
   })();
+
+  const recentPayments = check?.recent ?? recentFallback;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -216,112 +327,185 @@ export default function PaymentCheckScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Spoken Question Chat Bubble */}
-        <View style={styles.bubbleWrap}>
-          <View style={styles.bubble}>
-            <MicIcon size={16} color={COLORS.accentInk} />
-            <Text style={styles.bubbleText}>{spokenBubble}</Text>
+        {/* Spoken Question Chat Bubble (when checking/checked an amount) */}
+        {spokenBubble && (
+          <View style={styles.bubbleWrap}>
+            <View style={styles.bubble}>
+              <MicIcon size={16} color={COLORS.accentInk} />
+              <Text style={styles.bubbleText}>{spokenBubble}</Text>
+            </View>
           </View>
-        </View>
+        )}
 
-        {/* Quick Amount Bar */}
-        <View style={styles.amountBar}>
-          <TextInput
-            value={amountInput}
-            onChangeText={setAmountInput}
-            keyboardType="numeric"
-            onSubmitEditing={() => void runCheck()}
-            placeholder={t.paymentCheck.amountPlaceholder}
-            style={styles.amountInput}
-          />
-          {QUICK_AMOUNTS.map((amt) => (
-            <Pressable
-              key={amt}
-              onPress={() => {
-                setAmountInput(String(amt));
-                void runCheck(amt);
-              }}
-              style={[
-                styles.quickChip,
-                Number(amountInput) === amt && styles.quickChipActive,
-              ]}
-            >
-              <Text
+        {/* Amount Entry Keypad Card (prominent when no initial amount, or compact quick bar after) */}
+        {!checkedAmount ? (
+          <EditorialCard borderColor={COLORS.primary} style={styles.keypadCard}>
+            <Text style={[styles.keypadTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+              {t.paymentCheck.askAmountPrompt}
+            </Text>
+            <Text style={styles.keypadSub}>{t.paymentCheck.askAmountSub}</Text>
+
+            <View style={styles.largeInputRow}>
+              <Text style={styles.rupeePrefix}>₹</Text>
+              <TextInput
+                value={amountInput}
+                onChangeText={setAmountInput}
+                keyboardType="numeric"
+                onSubmitEditing={() => void runCheck()}
+                placeholder="500"
+                placeholderTextColor={COLORS.inkMuted}
+                style={styles.largeAmountInput}
+                autoFocus
+              />
+            </View>
+
+            <View style={styles.quickRow}>
+              {QUICK_AMOUNTS.map((amt) => (
+                <Pressable
+                  key={amt}
+                  onPress={() => {
+                    setAmountInput(String(amt));
+                    void runCheck(amt);
+                  }}
+                  style={[
+                    styles.quickChip,
+                    Number(amountInput) === amt && styles.quickChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickChipText,
+                      Number(amountInput) === amt && { color: COLORS.white },
+                    ]}
+                  >
+                    ₹{amt}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <PrimaryButton
+              title={t.paymentCheck.checkNowBtn}
+              loading={loading}
+              onPress={() => void runCheck()}
+            />
+          </EditorialCard>
+        ) : (
+          <View style={styles.amountBar}>
+            <TextInput
+              value={amountInput}
+              onChangeText={setAmountInput}
+              keyboardType="numeric"
+              onSubmitEditing={() => void runCheck()}
+              placeholder={t.paymentCheck.amountPlaceholder}
+              style={styles.amountInput}
+            />
+            {QUICK_AMOUNTS.map((amt) => (
+              <Pressable
+                key={amt}
+                onPress={() => {
+                  setAmountInput(String(amt));
+                  void runCheck(amt);
+                }}
                 style={[
-                  styles.quickChipText,
-                  Number(amountInput) === amt && { color: COLORS.white },
+                  styles.quickChip,
+                  Number(amountInput) === amt && styles.quickChipActive,
                 ]}
               >
-                ₹{amt}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+                <Text
+                  style={[
+                    styles.quickChipText,
+                    Number(amountInput) === amt && { color: COLORS.white },
+                  ]}
+                >
+                  ₹{amt}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
 
         {error && <ErrorBanner message={error} onRetry={() => void runCheck()} />}
 
-        {/* Main Result Card */}
-        <EditorialCard borderColor={statusMeta.border} style={[styles.resultCard, { borderWidth: 2 }]}>
-          <View style={styles.resultTop}>
-            <View style={styles.resultTitleRow}>
-              <View style={[styles.statusBox, { backgroundColor: statusMeta.iconBg }]}>
-                {check?.status === "received" ? (
-                  <CheckCircleIcon size={24} color={COLORS.white} />
-                ) : check?.status === "pending" ? (
-                  <AlertTriangleIcon size={24} color={COLORS.white} />
-                ) : loading ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <XCircleIcon size={24} color={COLORS.white} />
+        {/* Main Result Card (when an amount is checked or checking) */}
+        {(checkedAmount !== null || loading) && (
+          <Animated.View style={{ transform: [{ scale: flipAnim }] }}>
+            <EditorialCard borderColor={statusMeta.border} style={[styles.resultCard, { borderWidth: 2 }]}>
+              <View style={styles.resultTop}>
+                <View style={styles.resultTitleRow}>
+                  <View style={[styles.statusBox, { backgroundColor: statusMeta.iconBg }]}>
+                    {check?.status === "received" ? (
+                      <CheckCircleIcon size={24} color={COLORS.white} />
+                    ) : check?.status === "pending" ? (
+                      <AlertTriangleIcon size={24} color={COLORS.white} />
+                    ) : loading ? (
+                      <ActivityIndicator size="small" color={COLORS.white} />
+                    ) : (
+                      <XCircleIcon size={24} color={COLORS.white} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1, justifyContent: "center" }}>
+                    <Text
+                      style={[
+                        styles.statusTitle,
+                        { color: statusMeta.ink, fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                      ]}
+                    >
+                      {statusMeta.title}
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => void replayAnswer()}
+                  accessibilityLabel={t.paymentCheck.replayAccessibility}
+                  style={styles.speakerBtn}
+                >
+                  <VolumeIcon size={20} color={statusMeta.ink} />
+                </Pressable>
+              </View>
+
+              <View style={styles.badgeRow}>
+                {(check?.verified || check?.status === "received") && (
+                  <EditorialBadge
+                    tone={check?.verified ? "success" : "accent"}
+                    label={check?.verified ? t.paymentCheck.badgeVerified : t.paymentCheck.badgeChecked}
+                    icon={<ShieldCheckIcon size={15} color={check?.verified ? COLORS.successInk : COLORS.accentInk} />}
+                  />
+                )}
+                {liveFlipped && (
+                  <EditorialBadge tone="success" label={t.paymentCheck.liveFlipBadge} />
                 )}
               </View>
-              <View style={{ flex: 1, justifyContent: "center" }}>
-                <Text
-                  style={[
-                    styles.statusTitle,
-                    { color: statusMeta.ink, fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                  ]}
-                >
-                  {statusMeta.title}
+
+              <Text style={styles.resultDetail}>{statusMeta.detail}</Text>
+
+              {(check?.status === "not_received" || check?.status === "failed") && (
+                <Text style={[styles.doNotHandText, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                  {t.paymentCheck.doNotHandOverGoods}
                 </Text>
-              </View>
-            </View>
+              )}
 
-            <Pressable
-              onPress={() => void replayAnswer()}
-              accessibilityLabel={t.paymentCheck.replayAccessibility}
-              style={styles.speakerBtn}
-            >
-              <VolumeIcon size={20} color={statusMeta.ink} />
-            </Pressable>
-          </View>
+              {check && check.status === "not_received" && (
+                <View style={styles.warningBanner}>
+                  <AlertTriangleIcon size={20} color={COLORS.warningInk} />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.warningTitle,
+                        { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
+                      ]}
+                    >
+                      {t.paymentCheck.fakeScreenshotWarning}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </EditorialCard>
+          </Animated.View>
+        )}
 
-          <EditorialBadge
-            tone="accent"
-            label={check?.verified ? t.paymentCheck.badgeVerified : t.paymentCheck.badgeChecked}
-            icon={<ShieldCheckIcon size={15} color={COLORS.accentInk} />}
-          />
-
-          <Text style={styles.resultDetail}>{statusMeta.detail}</Text>
-
-          {check && check.status !== "received" && (
-            <View style={styles.warningBanner}>
-              <AlertTriangleIcon size={20} color={COLORS.warningInk} />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.warningTitle,
-                    { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                  ]}
-                >
-                  {t.paymentCheck.fakeScreenshotWarning}
-                </Text>
-              </View>
-            </View>
-          )}
-        </EditorialCard>
-
-        {/* Recent Payments List */}
+        {/* Recent Payments List (Last 4) */}
         <View style={{ gap: 8 }}>
           <SectionTitle
             title={t.paymentCheck.recentPayments}
@@ -329,12 +513,12 @@ export default function PaymentCheckScreen() {
           />
 
           <View style={[styles.listCard, CARD_SHADOW]}>
-            {check?.recent && check.recent.length > 0 ? (
-              check.recent.map((p, idx) => (
+            {recentPayments.length > 0 ? (
+              recentPayments.slice(0, 4).map((p, idx) => (
                 <View key={p.id} style={[styles.recentRow, idx > 0 && styles.divider]}>
                   <View style={styles.recentLeft}>
                     <View style={styles.recentIcon}>
-                      <CheckCircleIcon size={16} color={COLORS.successInk} />
+                      <CheckCircleIcon size={16} color={COLORS.moneyIn} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.recentName} numberOfLines={1}>
@@ -356,20 +540,21 @@ export default function PaymentCheckScreen() {
           </View>
         </View>
 
-        {/* Bottom Actions */}
+        {/* Bottom Actions: Mic button opening /voice above full-width Check again */}
         <View style={styles.bottomActions}>
           <EditorialButton
             title={t.paymentCheck.askNewAmount}
             variant="secondary"
-            onPress={() => router.push("/(tabs)/speak")}
-            icon={<MicIcon size={18} color={COLORS.inkSecondary} />}
+            onPress={() => router.push("/voice")}
+            icon={<MicIcon size={18} color={COLORS.primary} />}
           />
-          <EditorialButton
-            title={t.paymentCheck.checkAgain}
-            loading={loading}
-            onPress={() => void runCheck()}
-            style={{ width: "100%" }}
-          />
+          {checkedAmount !== null && (
+            <PrimaryButton
+              title={t.paymentCheck.checkAgain}
+              loading={loading}
+              onPress={() => void runCheck()}
+            />
+          )}
         </View>
       </ScrollView>
     </View>
@@ -393,7 +578,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.lg,
     backgroundColor: COLORS.accentSoft,
     borderWidth: 1,
-    borderColor: COLORS.accentPrimary,
+    borderColor: COLORS.saffron,
     paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     flexDirection: "row",
@@ -404,6 +589,47 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.serifItalic,
     fontSize: 18,
     color: COLORS.inkPrimary,
+  },
+  keypadCard: {
+    gap: 12,
+  },
+  keypadTitle: {
+    fontSize: 22,
+    lineHeight: 28,
+    color: COLORS.inkPrimary,
+  },
+  keypadSub: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    color: COLORS.inkSecondary,
+  },
+  largeInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: RADII.md,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.canvasAlt,
+    paddingHorizontal: 14,
+    minHeight: 62,
+  },
+  rupeePrefix: {
+    fontFamily: FONTS.display,
+    fontSize: 28,
+    color: COLORS.primary,
+    marginRight: 6,
+  },
+  largeAmountInput: {
+    flex: 1,
+    fontFamily: FONTS.display,
+    fontSize: 28,
+    color: COLORS.inkPrimary,
+    paddingVertical: 8,
+  },
+  quickRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
   },
   amountBar: {
     flexDirection: "row",
@@ -424,7 +650,7 @@ const styles = StyleSheet.create({
   },
   quickChip: {
     minHeight: 42,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -432,12 +658,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   quickChipActive: {
-    backgroundColor: COLORS.inkPrimary,
-    borderColor: COLORS.inkPrimary,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   quickChipText: {
     fontFamily: FONTS.mono,
-    fontSize: 12,
+    fontSize: 13,
     color: COLORS.inkPrimary,
   },
   resultCard: {
@@ -477,11 +703,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  badgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
   resultDetail: {
     fontFamily: FONTS.regular,
-    fontSize: 15,
-    lineHeight: 23,
+    fontSize: 16,
+    lineHeight: 24,
     color: COLORS.inkPrimary,
+  },
+  doNotHandText: {
+    fontSize: 16,
+    color: COLORS.errorInk,
   },
   warningBanner: {
     borderRadius: RADII.md,
@@ -553,7 +788,7 @@ const styles = StyleSheet.create({
   recentAmt: {
     fontFamily: FONTS.bold,
     fontSize: 18,
-    color: COLORS.successInk,
+    color: COLORS.moneyIn,
   },
   bottomActions: {
     alignItems: "center",

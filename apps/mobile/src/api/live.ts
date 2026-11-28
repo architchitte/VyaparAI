@@ -10,7 +10,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
   const merchantId = options.merchantId ?? MERCHANT_ID;
   const scope = `${apiUrl}|${merchantId ?? ""}`;
   const [connection, setConnection] = useState<{ scope: string; connected: boolean }>({ scope, connected: false });
-  const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent } | null>(null);
+  const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent; at: number } | null>(null);
   const [proposal, setProposal] = useState<{ scope: string; value: ProposalEvent } | null>(null);
   const [khata, setKhata] = useState<{ scope: string; value: KhataEvent } | null>(null);
   const [eventState, setEventState] = useState<{ scope: string; type: string; at: number } | null>(null);
@@ -31,9 +31,9 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
       invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars", "restock", "stock", "briefing", "loanScore");
     });
     socket.on("disconnect", () => setConnection({ scope, connected: false }));
-    socket.on("payment:new", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:new"); invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars"); });
-    socket.on("payment:failed", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:failed"); invalidate("transactions"); });
-    socket.on("payment:pending", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:pending"); invalidate("transactions"); });
+    socket.on("payment:new", (payload: PaymentEvent) => { const at = Date.now(); setPayment({ scope, value: payload, at }); setEventState({ scope, type: "payment:new", at }); invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars"); });
+    socket.on("payment:failed", (payload: PaymentEvent) => { setPayment({ scope, value: payload, at: Date.now() }); event("payment:failed"); invalidate("transactions"); });
+    socket.on("payment:pending", (payload: PaymentEvent) => { setPayment({ scope, value: payload, at: Date.now() }); event("payment:pending"); invalidate("transactions"); });
     socket.on("proposal:updated", (payload: ProposalEvent) => { setProposal({ scope, value: payload }); event("proposal:updated"); invalidate("proposals", "home", "regulars", "restock"); });
     socket.on("khata:updated", (payload: KhataEvent) => { setKhata({ scope, value: payload }); event("khata:updated"); invalidate("khata", "customerKhata", "home", "briefing", "loanScore"); });
     socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing"); });
@@ -44,6 +44,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
   return {
     connected: connection.scope === scope && connection.connected,
     latestPayment: payment?.scope === scope ? payment.value : null,
+    latestPaymentAt: payment?.scope === scope ? payment.at : null,
     latestProposal: proposal?.scope === scope ? proposal.value : null,
     latestKhata: khata?.scope === scope ? khata.value : null,
     lastEvent: eventState?.scope === scope ? { type: eventState.type, at: eventState.at } : null,

@@ -134,7 +134,7 @@ export default function SpeakScreen() {
         replyAudioMimeType: res.replyAudioMimeType,
       });
       setStep("confirm");
-      router.push("/payment-check");
+      router.push({ pathname: "/payment-check", params: { amount: String(res.result.amount) } });
       return;
     }
 

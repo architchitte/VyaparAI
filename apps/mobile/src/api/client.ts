@@ -141,7 +141,7 @@ export async function request<T>(path: string, init?: RequestInit, responseKind:
     clearDemoFor(path);
     return text as T;
   }
-  let json: { data?: T; error?: { code?: string; message?: string; details?: unknown } };
+  let json: { data?: T; meta?: { stub?: boolean }; error?: { code?: string; message?: string; details?: unknown } };
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
@@ -160,7 +160,8 @@ export async function request<T>(path: string, init?: RequestInit, responseKind:
   }
   if (responseKind === "bare") { clearDemoFor(path); return json as T; }
   if (!("data" in json)) throw new ApiError(res.status, "INVALID_RESPONSE", "Missing data in API response");
-  clearDemoFor(path);
+  if (json.meta?.stub) setDemo("forced", path);
+  else clearDemoFor(path);
   return json.data as T;
 }
 

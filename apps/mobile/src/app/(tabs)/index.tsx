@@ -12,6 +12,8 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
+import { queryKeys, useHomeSummary } from "@/api/hooks";
+import { queryClient } from "@/api/queryClient";
 import type { HealthResponse, HomeSummary, PaymentLinkResponse } from "@/api/types";
 import {
   EditorialBadge,
@@ -33,6 +35,7 @@ import {
   UsersIcon,
 } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
+import { BilingualLabel } from "@/components/FoundationUI";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
@@ -50,7 +53,9 @@ export default function HomeScreen() {
   } = useApp();
   const { t, uiLanguage, isHindi, setUiLanguage } = useTranslation();
 
-  const [summary, setSummary] = useState<HomeSummary | null>(null);
+  const homeQuery = useHomeSummary();
+  const [localSummary, setSummary] = useState<HomeSummary | null>(null);
+  const summary = homeQuery.data ?? localSummary;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,7 @@ export default function HomeScreen() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api.homeSummary();
+      const data = await queryClient.fetchQuery({ queryKey: queryKeys.home(), queryFn: api.homeSummary, staleTime: 0 });
       setSummary(data);
       setPendingSuggestions(data.pendingSuggestions);
       setError(null);
@@ -89,6 +94,7 @@ export default function HomeScreen() {
       .then((data) => {
         if (!active) return;
         setSummary(data);
+        queryClient.setQueryData(queryKeys.home(), data);
         setPendingSuggestions(data.pendingSuggestions);
         setError(null);
       })
@@ -140,12 +146,12 @@ export default function HomeScreen() {
       {/* Sticky Warm Editorial Header */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text
+          <Pressable onLongPress={() => router.push("/dev")} delayLongPress={650} accessibilityLabel="Open developer diagnostics" testID="home-title-dev-trigger"><Text
             style={[styles.greeting, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}
             numberOfLines={1}
           >
             {t.home.greeting(firstName)}
-          </Text>
+          </Text></Pressable>
           <View style={styles.shopRow}>
             <Text style={styles.shopName} numberOfLines={1}>
               {shopName}
@@ -350,7 +356,7 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => router.push({ pathname: "/(tabs)/suggestions", params: { filter: "regulars" } })}
+              onPress={() => router.push("/regulars")}
               style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
             >
               <UsersIcon size={24} color={COLORS.inkSecondary} />
@@ -368,7 +374,7 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => router.push("/(tabs)/stock")}
+              onPress={() => router.push("/restock")}
               style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
             >
               <BoxIcon size={24} color={COLORS.inkSecondary} />
@@ -383,6 +389,13 @@ export default function HomeScreen() {
                 </Text>
                 <Text style={styles.quickSub}>{t.home.quickRestockSub}</Text>
               </View>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push("/loan")}
+              style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
+            >
+              <ShieldCheckIcon size={24} color={COLORS.primary} />
+              <BilingualLabel hi="लोन तैयारी" en="Loan readiness" />
             </Pressable>
 
             <Pressable

@@ -344,15 +344,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   btnPrimary: {
-    backgroundColor: COLORS.inkPrimary,
+    backgroundColor: COLORS.primary,
   },
   btnPrimaryPressed: {
-    backgroundColor: COLORS.inkHover,
+    backgroundColor: COLORS.accentFocus,
   },
   btnSecondary: {
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.primary,
   },
   btnGhost: {
     backgroundColor: "transparent",
@@ -369,8 +369,8 @@ const styles = StyleSheet.create({
   },
   btnText: {
     fontFamily: FONTS.medium,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 24,
     letterSpacing: 0.2,
   },
   badge: {
@@ -389,7 +389,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   snackbar: {
-    borderRadius: RADII.sm,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.inkPrimary,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -401,8 +401,8 @@ const styles = StyleSheet.create({
   snackbarText: {
     flex: 1,
     fontFamily: FONTS.regular,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 24,
     color: COLORS.white,
   },
   snackbarAction: {
@@ -430,8 +430,8 @@ const styles = StyleSheet.create({
   errorBannerText: {
     flex: 1,
     fontFamily: FONTS.regular,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 16,
+    lineHeight: 24,
     color: COLORS.errorInk,
   },
   retryBtn: {

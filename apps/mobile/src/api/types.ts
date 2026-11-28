@@ -35,6 +35,7 @@ export type HealthResponse = {
     paytm: string;
     whatsapp: string;
   };
+  whatsapp: { sendDelaySeconds: number; allowlisted: number };
 };
 
 export type PaymentView = {
@@ -162,6 +163,10 @@ export type ProposalRestockItem = {
   qty: number;
   unit?: string;
   cost?: number;
+  pack_size?: number;
+  unit_cost?: number;
+  kind?: "festival" | "regular" | "manual";
+  reason?: string;
 };
 
 export type ProposalView = {
@@ -317,4 +322,118 @@ export type TtsResponse = {
   mimeType: string | null;
   cached: boolean;
   ms: number;
+};
+
+export type LlmTestResponse = { mock: boolean; model: string; reply: string; ms: number };
+export type TransactionsResponse = { transactions: PaymentView[]; nextBefore: string | null };
+export type UndoKhataEntryResult = { entry: KhataEntryView; newBalance: number };
+export type SearchCustomersResponse = { candidates: CustomerCandidate[] };
+export type CreateCustomerBody = { name: string; phone?: string; language?: AppLanguage };
+export type CreateCustomerResult = {
+  id: string; name: string; initials: string; phone: string | null;
+  language: AppLanguage; optedIn: boolean; createdAt: string;
+};
+export type CreateKhataEntryBody = {
+  customerId: string; type: "credit" | "payment"; amount: number;
+  note?: string; source?: "voice" | "manual";
+};
+export type ReminderResult = { proposalId: string; status: "sent"; messagePreview: string };
+export type RemindAllResult = { count: number; proposalIds: string[] };
+export type ProposalsResponse = { proposals: ProposalView[] };
+export type ApproveProposalResult = {
+  proposal: ProposalView; execution: { status: string; details: Record<string, unknown> };
+};
+export type UndoProposalResult = {
+  proposal: ProposalView;
+  undo: { details: { channel?: string; messageCancelled?: boolean; alreadySent?: boolean; sentAt?: string | null; notice?: string; linksCancelled?: number; onOrderReverted?: boolean; [key: string]: unknown } };
+};
+export type RegularCustomer = {
+  customerId: string; name: string; visitDays: number; usualGapDays: number;
+  daysSince: number; monthlySpend: number; priority: "high" | "medium" | "low";
+  suggestedOffer: { amount: number; message: string };
+  visitTimeline: string[]; status: "new" | "pending" | "sent" | "won_back";
+};
+export type RegularsResponse = {
+  summary: { regulars: number; missing: number; moneyAtRisk: number; winbackRate: number };
+  customers: RegularCustomer[];
+};
+export type ProposalIdsResponse = { proposalIds: string[] };
+export type RestockItem = {
+  itemId: string; name: string; unit: string; currentStock: number; dailyAvg: number;
+  boost: number; suggestedQty: number; packSize: number; unitCost: number;
+  lineTotal: number; reason: string;
+};
+export type RestockResponse = {
+  festival: { name: string; date: string; daysLeft: number; orderBy: string } | null;
+  suppliers: { supplierId: string; name: string; items: RestockItem[]; subtotal: number }[];
+  deadStock: { itemId: string; name: string; stock: number; daysSinceLastSale: number }[];
+  total: number; cashAvailable: number;
+};
+export type RestockReceivedResult = {
+  proposal: ProposalView;
+  stock: { itemId: string; name: string; currentQty: number; onOrderQty: number }[];
+};
+export type BriefingPoint = {
+  icon: "sales" | "udhaar" | "recovered" | "regulars" | "stock" | "festival";
+  labelHi: string; labelEn: string; value: string;
+};
+export type BriefingResponse = {
+  date: string; text: string; points: BriefingPoint[];
+  tomorrowAction: {
+    textHi: string; textEn: string;
+    navigateTo: "home" | "khata" | "suggestions" | "stock" | "restock" | "regulars" | "loan";
+  };
+  audioAvailable: boolean;
+};
+export type BriefingAudioResponse = { audioBase64: string | null; mimeType: "audio/mpeg" | null; cached: boolean };
+export type LoanFactor = {
+  name: string; nameHi: string; value: string; level: "high" | "medium" | "low";
+  explanation: string;
+};
+export type LoanScoreResponse = {
+  score: number; label: "Excellent" | "Good" | "Fair" | "Weak"; labelHi: string;
+  eligibleAmount: number; factors: LoanFactor[];
+  monthlyIncome: { month: string; amount: number }[]; tip: string;
+};
+export type PaymentLinkBody = {
+  amount: number; purpose: "udhaar" | "offer" | "other"; customerId?: string;
+  description: string; proposalId?: string;
+};
+export type PaytmWebhookBody = Record<string, string> & { CHECKSUMHASH: string };
+export type PaytmWebhookResult = {
+  received: boolean; orderId: string; status: "SUCCESS" | "FAILED" | "PENDING";
+  duplicate: boolean; transactionId: string | null; khataEntryId: string | null;
+  proposalStatus: ProposalStatus | null;
+};
+export type MockCashierResult = {
+  orderId: string; webhookStatus: number;
+  webhookResponse: PaytmWebhookResult | Record<string, unknown>;
+  webhookPayload: Record<string, string>;
+};
+export type DevJobName = "restockScan" | "udhaarScan" | "regularsScan" | "briefing";
+export type DevJobResult =
+  | { job: "udhaarScan"; created: number; proposalIds: string[]; customers: string[]; skipped: string[] }
+  | { job: "regularsScan"; created: number; proposalIds: string[]; customers: string[]; skipped: number }
+  | { job: "restockScan"; created: number; updated: number; proposalIds: string[]; festival: { name: string; orderBy: string; due: string } | null; lowStock: string[] }
+  | { job: "briefing"; date: string; text: string; tomorrowAction: BriefingResponse["tomorrowAction"]; audio: "stored" | "none" | "failed" };
+export type SimulateVisitResult = { transaction: PaymentView; wonBack: string[] };
+export type DispatchMessagesResult = { handled: number };
+export type AuditResponse = { entries: AuditEntry[] };
+export type PaymentEvent = {
+  transaction: PaymentView; displayName: string; minutesAgo: number;
+  verified: boolean; purpose: PaymentLinkResponse["purpose"];
+};
+export type KhataEvent = {
+  customerId: string; customerName?: string; balance: number; entryId: string;
+  source?: "auto" | "voice" | "manual"; undone?: true;
+};
+export type ProposalEvent = {
+  proposalId: string; status: ProposalStatus; type?: ProposalType;
+  messageStatus?: "sent" | "failed"; reason?: string;
+};
+export type StockEvent = {
+  proposalId: string; items: RestockReceivedResult["stock"];
+};
+export type BriefingEvent = {
+  date: string; tomorrowAction: BriefingResponse["tomorrowAction"]; audioAvailable: boolean;
 };

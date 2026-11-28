@@ -13,6 +13,8 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
+import { queryKeys, useKhata } from "@/api/hooks";
+import { queryClient } from "@/api/queryClient";
 import type {
   CustomerCandidate,
   KhataCustomerDue,
@@ -40,9 +42,11 @@ export default function KhataScreen() {
   const { dataVersion, bumpDataVersion } = useApp();
   const { t, isHindi } = useTranslation();
 
-  const [overview, setOverview] = useState<KhataOverview | null>(null);
   const [sort, setSort] = useState<"oldest" | "highest">("oldest");
   const [search, setSearch] = useState("");
+  const khataQuery = useKhata(sort, search);
+  const [localOverview, setOverview] = useState<KhataOverview | null>(null);
+  const overview = khataQuery.data ?? localOverview;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +79,7 @@ export default function KhataScreen() {
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     try {
-      const data = await api.khataOverview(sort, search);
+      const data = await queryClient.fetchQuery({ queryKey: queryKeys.khata(sort, search), queryFn: () => api.khataOverview(sort, search), staleTime: 0 });
       setOverview(data);
       setError(null);
     } catch (err) {
@@ -181,7 +185,7 @@ export default function KhataScreen() {
         customerId,
         type: entryType,
         amount: amt,
-        note: entryNote.trim() || `${entryType === "credit" ? "Udhaar" : "Jama"} ${formatINR(amt)}`,
+        note: entryNote.trim() || t.khata.defaultEntryNote(entryType, formatINR(amt)),
         source: "manual",
       });
 
@@ -242,10 +246,6 @@ export default function KhataScreen() {
         showsVerticalScrollIndicator={false}
       >
         {error && <ErrorBanner message={error} onRetry={() => void load(true)} />}
-
-        {undoBanner && (
-          <UndoSnackbar message={undoBanner.message} onAction={handleUndo} busy={undoing} />
-        )}
 
         {/* Summary Card */}
         <EditorialCard>
@@ -314,7 +314,7 @@ export default function KhataScreen() {
             overview.customers.map((c, idx) => (
               <View key={c.customerId} style={[styles.customerRow, idx > 0 && styles.rowDivider]}>
                 <Pressable
-                  onPress={() => router.push(`/khata/${c.customerId}`)}
+                  onPress={() => router.push({ pathname: "/customer/[id]", params: { id: c.customerId } })}
                   style={({ pressed }) => [styles.customerRowLeft, pressed && styles.pressedSurface]}
                 >
                   <View style={styles.initialsBox}>
@@ -361,6 +361,8 @@ export default function KhataScreen() {
           )}
         </View>
       </ScrollView>
+
+      {undoBanner && <View style={{ position: "absolute", bottom: 48, left: 16, right: 16, zIndex: 20 }}><UndoSnackbar message={undoBanner.message} onAction={handleUndo} busy={undoing} /></View>}
 
       {/* Overdue Customers Batch Reminder Modal */}
       <Modal visible={overdueOpen} transparent animationType="fade" onRequestClose={() => setOverdueOpen(false)}>

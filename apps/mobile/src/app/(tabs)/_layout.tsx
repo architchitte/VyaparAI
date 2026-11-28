@@ -1,6 +1,6 @@
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Tabs } from "expo-router";
+import { Tabs, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BookIcon, BoxIcon, BulbIcon, HomeIcon, MicIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
@@ -10,6 +10,7 @@ import { CARD_SHADOW, COLORS, FONTS, RADII } from "@/theme/tokens";
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
 function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { pendingSuggestions } = useApp();
   const { t, isHindi } = useTranslation();
@@ -50,7 +51,7 @@ function EditorialTabBar({ state, emitter, navigateToTab }: TabBarProps) {
             return (
               <Pressable
                 key={route.key}
-                onPress={onPress}
+                onPress={() => router.push("/voice")}
                 accessibilityRole="button"
                 accessibilityLabel={t.tabs.speakAccessibility}
                 style={styles.speakSlot}
@@ -168,15 +169,15 @@ const styles = StyleSheet.create({
   speakButton: {
     width: 48,
     height: 48,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.inkPrimary,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
     borderWidth: 2,
     borderColor: COLORS.canvasPrimary,
     alignItems: "center",
     justifyContent: "center",
   },
   speakButtonActive: {
-    borderColor: COLORS.accentAction,
+    borderColor: COLORS.primary,
   },
   speakLabel: {
     color: COLORS.inkPrimary,

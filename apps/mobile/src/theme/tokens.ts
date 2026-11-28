@@ -1,25 +1,29 @@
 import { Platform } from "react-native";
 
 export const COLORS = {
-  canvasPrimary: "#F7F5F0",
-  canvasAlt: "#F2F0EA",
+  primary: "#0F766E",
+  saffron: "#F59E0B",
+  moneyIn: "#15803D",
+  warning: "#B91C1C",
+  canvasPrimary: "#FFFFFF",
+  canvasAlt: "#F8FAF9",
   surfaceCard: "#FFFFFF",
   surfaceElevated: "#FAFAF9",
 
-  inkPrimary: "#1C1917",
-  inkHover: "#44403C",
-  inkSecondary: "#6E6763",
-  inkMuted: "#A8A29E",
+  inkPrimary: "#1F2937",
+  inkHover: "#374151",
+  inkSecondary: "#4B5563",
+  inkMuted: "#9CA3AF",
 
-  borderDefault: "#E7E5E4",
-  borderSubtle: "#F5F5F4",
-  borderStrong: "#D6D3D1",
+  borderDefault: "#E5E7EB",
+  borderSubtle: "#F3F4F6",
+  borderStrong: "#D1D5DB",
 
-  accentPrimary: "#BFDBFE",
-  accentAction: "#93C5FD",
-  accentInk: "#1E40AF",
-  accentFocus: "#60A5FA",
-  accentSoft: "#EFF6FF",
+  accentPrimary: "#F59E0B",
+  accentAction: "#0F766E",
+  accentInk: "#92400E",
+  accentFocus: "#0D9488",
+  accentSoft: "#FFFBEB",
 
   successInk: "#166534",
   successBg: "#F0FDF4",
@@ -37,10 +41,11 @@ export const COLORS = {
 } as const;
 
 export const RADII = {
-  sm: 2,
-  md: 4,
-  lg: 8,
-  xl: 12,
+  sm: 6,
+  md: 10,
+  lg: 16,
+  xl: 20,
+  full: 9999,
 } as const;
 
 export const SPACING = {
@@ -49,6 +54,14 @@ export const SPACING = {
   md: 16,
   lg: 24,
   xl: 32,
+  xxl: 40,
+} as const;
+
+export const TYPOGRAPHY = {
+  body: { fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 24 },
+  bodyHindi: { fontFamily: "NotoSansDevanagari_400Regular", fontSize: 16, lineHeight: 26 },
+  caption: { fontFamily: "Inter_500Medium", fontSize: 12, lineHeight: 18 },
+  title: { fontFamily: "NotoSansDevanagari_700Bold", fontSize: 22, lineHeight: 30 },
 } as const;
 
 export const FONTS = {

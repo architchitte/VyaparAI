@@ -1,9 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { io, type Socket } from "socket.io-client";
-import { api, getApiBaseUrl, setApiBaseUrlOverride } from "@/api/client";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api, getApiBaseUrl, getMerchantId, isDemoEndpoint, setApiBaseUrlOverride } from "@/api/client";
+import { useLiveEvents } from "@/api/live";
+import { queryClient } from "@/api/queryClient";
+import { useHomeSummary } from "@/api/hooks";
 import type { PaymentCheckResponse, VoiceCommandResponse } from "@/api/types";
+import { useLanguage, type UiLanguage } from "@/i18n/LanguageContext";
 
-export type UiLanguage = "hi" | "en";
+export type { UiLanguage } from "@/i18n/LanguageContext";
 
 export type PaymentCheckHandoff = {
   transcript?: string;
@@ -43,95 +46,47 @@ type AppContextValue = {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [uiLanguage, setUiLanguage] = useState<UiLanguage>("hi");
-  const [merchantId, setMerchantId] = useState<string | null>(null);
+  const { uiLanguage, setUiLanguage, toggleUiLanguage } = useLanguage();
+  const [merchantId, setMerchantId] = useState<string | null>(getMerchantId());
   const [pendingSuggestions, setPendingSuggestions] = useState(0);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
-  const [lastRealtimeEvent, setLastRealtimeEvent] = useState<{ type: string; at: number } | null>(null);
   const [paymentHandoff, setPaymentHandoff] = useState<PaymentCheckHandoff | null>(null);
   const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
+  const homeSummaryQuery = useHomeSummary();
 
-  const socketRef = useRef<Socket | null>(null);
+  const { connected: realtimeConnected, lastEvent: lastRealtimeEvent } = useLiveEvents({ merchantId, apiUrl });
 
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);
   }, []);
 
-  const toggleUiLanguage = useCallback(() => {
-    setUiLanguage((prev) => (prev === "hi" ? "en" : "hi"));
-  }, []);
-
-  // Load initial merchant id + pending suggestions count
+  // Keep the legacy context fields in sync with React Query's live home cache.
   useEffect(() => {
-    let active = true;
-    api
-      .homeSummary()
-      .then((summary) => {
-        if (!active) return;
-        setMerchantId(summary.merchant.id);
-        setPendingSuggestions(summary.pendingSuggestions);
-      })
-      .catch(() =>
-        api
-          .health()
-          .then((health) => {
-            if (active && health.demoMerchantId) setMerchantId(health.demoMerchantId);
-          })
-          .catch(() => {
-            // Offline or unreachable — screens handle retry gracefully
-          }),
-      );
-    return () => {
-      active = false;
-    };
-  }, [apiUrl]);
+    if (!homeSummaryQuery.data) return;
+    const timer = setTimeout(() => {
+      setMerchantId(getMerchantId() ?? (isDemoEndpoint("/home/summary") ? null : homeSummaryQuery.data?.merchant.id ?? null));
+      setPendingSuggestions(homeSummaryQuery.data?.pendingSuggestions ?? 0);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [homeSummaryQuery.data]);
 
   const updateApiUrl = useCallback((url: string) => {
     setApiBaseUrlOverride(url);
+    queryClient.clear();
     setApiUrl(getApiBaseUrl());
     setDataVersion((v) => v + 1);
   }, []);
 
-  // Connect Socket.IO to merchant:<id> room for live payments, khata, and proposals
   useEffect(() => {
-    if (socketRef.current) {
-      socketRef.current.disconnect();
-      socketRef.current = null;
+    if (lastRealtimeEvent?.type === "proposal:updated") {
+      api.homeSummary().then((summary) => setPendingSuggestions(summary.pendingSuggestions)).catch(() => {});
     }
-    const query = merchantId ? { merchantId } : undefined;
-    const socket = io(apiUrl, {
-      query,
-      transports: ["websocket", "polling"],
-      reconnectionAttempts: 10,
-      reconnectionDelay: 2000,
-    });
-    socketRef.current = socket;
+  }, [lastRealtimeEvent]);
 
-    socket.on("connect", () => setRealtimeConnected(true));
-    socket.on("disconnect", () => setRealtimeConnected(false));
-
-    const handleEvent = (type: string) => {
-      setLastRealtimeEvent({ type, at: Date.now() });
-      setDataVersion((v) => v + 1);
-      if (type === "proposal:updated") {
-        api.homeSummary().then((s) => setPendingSuggestions(s.pendingSuggestions)).catch(() => {});
-      }
-    };
-
-    socket.on("payment:new", () => handleEvent("payment:new"));
-    socket.on("payment:failed", () => handleEvent("payment:failed"));
-    socket.on("payment:pending", () => handleEvent("payment:pending"));
-    socket.on("khata:updated", () => handleEvent("khata:updated"));
-    socket.on("proposal:updated", () => handleEvent("proposal:updated"));
-
-    return () => {
-      socket.disconnect();
-      if (socketRef.current === socket) socketRef.current = null;
-      setRealtimeConnected(false);
-    };
-  }, [apiUrl, merchantId]);
+  useEffect(() => {
+    void queryClient.invalidateQueries();
+  }, [apiUrl]);
 
   return (
     <AppContext.Provider
@@ -143,7 +98,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pendingSuggestions,
         setPendingSuggestions,
         realtimeConnected,
-        dataVersion,
+        dataVersion: dataVersion + (lastRealtimeEvent?.at ?? 0),
         bumpDataVersion,
         lastRealtimeEvent,
         paymentHandoff,

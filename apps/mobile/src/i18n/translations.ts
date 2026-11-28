@@ -74,7 +74,7 @@ const en = {
     title: "Khata (Udhaar)",
     addEntry: "+ Add entry",
     totalDueTitle: "Total Due",
-    totalDueSubtitle: "TOTAL BAAKI",
+    totalDueSubtitle: "ALL CUSTOMER BALANCES",
     remindAllOverdue: "Remind all overdue",
     recoveredThisMonth: "Recovered this month",
     searchPlaceholder: "Search customer",
@@ -111,6 +111,8 @@ const en = {
     selectCustomer: "Select a customer or tap + New customer.",
     entrySnackbar: (type: "credit" | "payment", amount: string, name: string) =>
       `${type === "credit" ? "Added" : "Recorded"} ${amount} for ${name}`,
+    defaultEntryNote: (type: "credit" | "payment", amount: string) =>
+      `${type === "credit" ? "Credit" : "Payment"} ${amount}`,
     loadError: "Could not load khata",
     linkError: "Could not create payment link",
     saveError: "Could not save khata entry",
@@ -154,7 +156,7 @@ const en = {
     recordingDurationHint: (seconds: number) => `Recording ${seconds}s — Tap again to send`,
     micHint: "Tap mic & speak in Hindi, Hinglish, or Marathi",
     typeOrTapLabel: "OR TYPE / TAP A DEMO COMMAND",
-    typePlaceholder: "e.g. Suresh ka 200 udhaar likh do",
+    typePlaceholder: "e.g. Add ₹200 credit for Suresh",
     askBtn: "Ask",
     defaultPreview: "“Add ₹200 udhaar for Suresh”",
     samplePhrases: [
@@ -355,6 +357,9 @@ const en = {
     tomorrowsActionSub: "Tap to review stock",
     orderItem: (name: string) => `Order ${name}`,
     fallbackOrder: "Restock",
+    fallbackSpeechOrder: "restock items",
+    speechText: (salesAmt: number, topName: string, dueAmt: number, orderName: string) =>
+      `Namaste Ramesh ji. Today's sales are ${salesAmt} rupees. Top item is ${topName}. Total credit due is ${dueAmt} rupees. Tomorrow, please reorder ${orderName}.`,
     hideFullReport: "Hide full report",
     viewFullReport: "View full report",
     recentAuditLog: "RECENT SHOP AUDIT LOG",
@@ -507,6 +512,8 @@ const hi: TranslationDict = {
     selectCustomer: "ग्राहक चुनें या + नया ग्राहक पर टैप करें।",
     entrySnackbar: (type: "credit" | "payment", amount: string, name: string) =>
       `${name} के खाते में ${amount} ${type === "credit" ? "उधार जोड़ा" : "जमा लिखा"}`,
+    defaultEntryNote: (type: "credit" | "payment", amount: string) =>
+      `${type === "credit" ? "उधार" : "जमा"} ${amount}`,
     loadError: "खाता लोड नहीं हो सका",
     linkError: "पेमेंट लिंक नहीं बन सका",
     saveError: "खाता एंट्री सेव नहीं हो सकी",
@@ -752,6 +759,9 @@ const hi: TranslationDict = {
     tomorrowsActionSub: "स्टॉक देखने के लिए टैप करें",
     orderItem: (name: string) => `${name} मँगवाएँ`,
     fallbackOrder: "रीस्टॉक",
+    fallbackSpeechOrder: "ज़रूरी सामान",
+    speechText: (salesAmt: number, topName: string, dueAmt: number, orderName: string) =>
+      `नमस्ते रमेश जी। आज की कुल बिक्री ${salesAmt} रुपये रही। सबसे ज़्यादा ${topName} बिका। कुल ${dueAmt} रुपये उधार बाकी है। कल के लिए ${orderName} मंगवा लें।`,
     hideFullReport: "पूरी रिपोर्ट छिपाएँ",
     viewFullReport: "पूरी रिपोर्ट देखें",
     recentAuditLog: "हाल की दुकान गतिविधि",

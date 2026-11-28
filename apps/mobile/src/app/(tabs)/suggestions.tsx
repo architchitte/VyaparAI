@@ -12,6 +12,8 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
+import { queryKeys, useProposals } from "@/api/hooks";
+import { queryClient } from "@/api/queryClient";
 import type { ProposalType, ProposalView } from "@/api/types";
 import {
   EditorialBadge,
@@ -55,7 +57,16 @@ export default function SuggestionsScreen() {
       setFilter(params.filter);
     }
   }
-  const [proposals, setProposals] = useState<ProposalView[]>([]);
+  const proposalsQuery = useProposals({ limit: 50 });
+  const [localProposals, setProposals] = useState<ProposalView[]>([]);
+  const proposals = proposalsQuery.data?.proposals
+    ? [...proposalsQuery.data.proposals].sort((a, b) => {
+        if (a.status === "pending" && b.status !== "pending") return -1;
+        if (a.status !== "pending" && b.status === "pending") return 1;
+        if (a.status === "pending" && b.status === "pending") return b.priority - a.priority;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      })
+    : localProposals;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -73,7 +84,7 @@ export default function SuggestionsScreen() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.listProposals({ limit: 50 });
+      const res = await queryClient.fetchQuery({ queryKey: queryKeys.proposals({ limit: 50 }), queryFn: () => api.listProposals({ limit: 50 }), staleTime: 0 });
       // Pending proposals always appear first, sorted by priority
       const sorted = [...res.proposals].sort((a, b) => {
         if (a.status === "pending" && b.status !== "pending") return -1;
@@ -112,6 +123,7 @@ export default function SuggestionsScreen() {
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         });
         setProposals(sorted);
+        queryClient.setQueryData(queryKeys.proposals({ limit: 50 }), res);
         setPendingSuggestions(sorted.filter((p) => p.status === "pending").length);
       })
       .catch(() => {});
@@ -426,14 +438,9 @@ export default function SuggestionsScreen() {
           )}
         </View>
 
-        {snackbar && (
-          <UndoSnackbar
-            message={snackbar.message}
-            onAction={snackbar.canUndo ? () => void handleUndo(snackbar.proposalId) : undefined}
-            busy={undoing}
-          />
-        )}
       </ScrollView>
+
+      {snackbar && <View style={{ position: "absolute", bottom: 48, left: 16, right: 16, zIndex: 20 }}><UndoSnackbar message={snackbar.message} onAction={snackbar.canUndo ? () => void handleUndo(snackbar.proposalId) : undefined} busy={undoing} /></View>}
 
       {/* Edit Proposal Modal */}
       <Modal visible={Boolean(editing)} transparent animationType="fade" onRequestClose={() => setEditing(null)}>

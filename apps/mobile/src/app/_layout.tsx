@@ -26,7 +26,11 @@ import {
   NotoSansDevanagari_700Bold,
 } from "@expo-google-fonts/noto-sans-devanagari";
 import { AppProvider } from "@/context/AppContext";
+import { LanguageProvider } from "@/i18n";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "../api/queryClient";
 import { COLORS } from "@/theme/tokens";
+import { DemoDataBanner } from "../components/DemoDataBanner";
 
 export default function RootLayout() {
   const [interLoaded] = useInter({
@@ -54,8 +58,11 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <QueryClientProvider client={queryClient}>
+      <LanguageProvider>
       <AppProvider>
         <StatusBar style="dark" />
+        <DemoDataBanner />
         <Stack
           screenOptions={{
             headerShown: false,
@@ -67,8 +74,16 @@ export default function RootLayout() {
           <Stack.Screen name="briefing" />
           <Stack.Screen name="khata/[customerId]" />
           <Stack.Screen name="audit" />
+          <Stack.Screen name="voice" />
+          <Stack.Screen name="customer/[id]" />
+          <Stack.Screen name="regulars" />
+          <Stack.Screen name="restock" />
+          <Stack.Screen name="loan" />
+          <Stack.Screen name="dev" />
         </Stack>
       </AppProvider>
+      </LanguageProvider>
+      </QueryClientProvider>
     </SafeAreaProvider>
   );
 }

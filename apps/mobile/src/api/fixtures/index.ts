@@ -1,0 +1,265 @@
+import type {
+  BriefingResponse, HealthResponse, HomeSummary, KhataOverview, PaymentView,
+  ProposalView, RegularsResponse, RestockResponse, StockResponse, LoanScoreResponse,
+  VoiceCommandResponse,
+} from "../types";
+
+const ID = {
+  merchant: "aa396511-2040-41b3-9b74-a4600f27856e",
+  deepak: "2baf0000-0000-4000-8000-000000000001",
+  sunita: "2baf0000-0000-4000-8000-000000000002",
+  mohanlal: "2baf0000-0000-4000-8000-000000000003",
+  suresh: "2baf0000-0000-4000-8000-000000000004",
+  mehta: "2baf0000-0000-4000-8000-000000000005",
+  proposal: "f63c0000-0000-4000-8000-000000000001",
+  entry: "e1000000-0000-4000-8000-000000000001",
+  item: "32030000-0000-4000-8000-000000000001",
+  supplier: "eeae0000-0000-4000-8000-000000000001",
+};
+const now = "2026-11-28T09:30:10.000Z";
+const payment = (id: string, name: string, amount: number, minutesAgo: number): PaymentView => ({
+  id, customerId: null, name, isWalkIn: false, amount, paidAt: now,
+  minutesAgo, ago: `${minutesAgo} min ago`, paymentMode: "UPI", source: "seed",
+  status: "SUCCESS", paytmOrderId: null,
+});
+const payments: PaymentView[] = [
+  payment("34d30000-0000-4000-8000-000000000001", "Priya Nair", 340, 2),
+  payment("34d30000-0000-4000-8000-000000000002", "Amit Verma", 685, 9),
+  payment("34d30000-0000-4000-8000-000000000003", "Neha Kulkarni", 190, 18),
+  payment("34d30000-0000-4000-8000-000000000004", "Vikram Singh", 120, 32),
+];
+
+export const fixtures = {
+  health: {
+    status: "ok", service: "vyaparai-api", time: "28/11/2026, 3:15:49 pm",
+    timezone: "Asia/Kolkata", database: { ok: true, latencyMs: 0 },
+    mocks: { MOCK_LLM: true, MOCK_VOICE: true, MOCK_PAYTM: true, MOCK_WHATSAPP: true },
+    mocksOn: ["MOCK_LLM", "MOCK_VOICE", "MOCK_PAYTM", "MOCK_WHATSAPP"],
+    demoMerchantId: ID.merchant,
+    config: { supabase: false, llm: "mock", voice: "mock", paytm: "mock", whatsapp: "mock" },
+    whatsapp: { sendDelaySeconds: 20, allowlisted: 0 },
+  } satisfies HealthResponse,
+  home: {
+    merchant: { id: ID.merchant, shopName: "Sharma Kirana Store", ownerName: "Ramesh Sharma" },
+    todaySales: 8450, todayPaymentsCount: 40, changeVsSameWeekdayLastWeek: 12,
+    sameWeekdayLastWeekSales: 7545,
+    sparkline: { today: [{ hour: 7, amount: 1582 }, { hour: 8, amount: 1025 }],
+      last7Days: [{ date: "2026-11-27", amount: 11640 }, { date: "2026-11-28", amount: 8450 }] },
+    latestPayments: payments.map(({ id, name, isWalkIn, amount, minutesAgo, ago }) =>
+      ({ id, name, isWalkIn, amount, minutesAgo, ago })),
+    pendingSuggestions: 0,
+  } satisfies HomeSummary,
+  khata: {
+    totalDue: 14050, recoveredThisMonth: 6800, customersWithDues: 10,
+    customers: [
+      [ID.deepak, "Deepak Tiwari", "DT", 2100, 21],
+      [ID.sunita, "Sunita Devi", "SD", 1200, 18],
+      [ID.mohanlal, "Mohanlal Yadav", "MY", 3450, 16],
+      [ID.suresh, "Suresh Patil", "SP", 450, 9],
+      ["2baf0000-0000-4000-8000-000000000006", "Kavita Joshi", "KJ", 890, 5],
+      ["2baf0000-0000-4000-8000-000000000007", "Manoj Chauhan", "MC", 1350, 4],
+      ["2baf0000-0000-4000-8000-000000000008", "Pooja Mishra", "PM", 1280, 3],
+      ["2baf0000-0000-4000-8000-000000000009", "Rekha Pillai", "RP", 1240, 2],
+      ["2baf0000-0000-4000-8000-000000000010", "Sanjay Kadam", "SK", 1150, 2],
+      ["2baf0000-0000-4000-8000-000000000011", "Imran Qureshi", "IQ", 940, 1],
+    ].map(([customerId, name, initials, balance, daysOverdue], index) => ({
+      customerId: String(customerId), name: String(name), initials: String(initials),
+      balance: Number(balance), daysOverdue: Number(daysOverdue),
+      phone: `9190000000${String([2, 1, 3, 5, 4, 6, 7, 8, 9, 10][index]).padStart(2, "0")}`,
+      isOld: Number(daysOverdue) > 15,
+      oldestUnpaidAt: now, lastReminderAt: null,
+    })),
+  } satisfies KhataOverview,
+  proposals: { proposals: [] as ProposalView[] },
+  stock: {
+    items: [{ itemId: ID.item, name: "Safed Til (1kg)", category: "groceries", unit: "kg",
+      packSize: 1, costPrice: 160, sellPrice: 190, currentQty: 3, onOrderQty: 0,
+      supplier: { id: ID.supplier, name: "Gupta Traders", leadDays: 2 },
+      sales30d: 15, avgDailySales: 0.5, daysOfCover: 6, deadStock: false, stockValue: 480 }],
+    deadStockCount: 2, deadStockValue: 9180,
+  } satisfies StockResponse,
+  regulars: {
+    summary: { regulars: 30, missing: 5, moneyAtRisk: 8467, winbackRate: 57 },
+    customers: [
+      [ID.mehta, "Mehta ji", 26, 3, 12, 1307],
+      ["2baf0000-0000-4000-8000-000000000012", "Anjali Deshmukh", 40, 2, 10, 2008],
+      ["2baf0000-0000-4000-8000-000000000013", "Rohit Pawar", 24, 3, 20, 1357],
+      ["2baf0000-0000-4000-8000-000000000014", "Farhan Shaikh", 20, 4, 15, 2041],
+      ["2baf0000-0000-4000-8000-000000000015", "Lakshmi Iyer", 18, 5, 18, 1754],
+    ].map(([customerId, name, visitDays, usualGapDays, daysSince, monthlySpend]) => ({
+      customerId: String(customerId), name: String(name), visitDays: Number(visitDays),
+      usualGapDays: Number(usualGapDays), daysSince: Number(daysSince),
+      monthlySpend: Number(monthlySpend), priority: "medium" as const,
+      suggestedOffer: { amount: 10, message: `Namaste ${name} ji, aapki kami mehsoos ho rahi hai!` },
+      visitTimeline: ["2026-11-01", "2026-11-04", "2026-11-07"], status: "new" as const,
+    })),
+  } satisfies RegularsResponse,
+  restock: {
+    festival: { name: "मकर संक्रांति (Makar Sankranti)", date: "2027-01-14", daysLeft: 47, orderBy: "2027-01-03" },
+    suppliers: [{ supplierId: ID.supplier, name: "Gupta Traders", items: [
+      { itemId: "32030000-0000-4000-8000-000000000004", name: "Moongfali (Peanuts, 1kg)", unit: "kg", currentStock: 2,
+        dailyAvg: 0.9, boost: 2.3, suggestedQty: 18, packSize: 1, unitCost: 120,
+        lineTotal: 2160, reason: "Roz 0.9 kg × 2.3 × 7 din + buffer → 18 kg" },
+      { itemId: ID.item, name: "Safed Til (1kg)", unit: "kg", currentStock: 3,
+        dailyAvg: 0.5, boost: 2.9, suggestedQty: 13, packSize: 1, unitCost: 160,
+        lineTotal: 2080, reason: "Roz 0.5 kg × 2.9 × 7 din + buffer → 13 kg" },
+      { itemId: "32030000-0000-4000-8000-000000000005", name: "Gud (Jaggery, 1kg)", unit: "kg", currentStock: 5,
+        dailyAvg: 0.6, boost: 2.2, suggestedQty: 14, packSize: 1, unitCost: 55,
+        lineTotal: 770, reason: "Festival demand ke liye 14 kg" },
+      { itemId: "32030000-0000-4000-8000-000000000006", name: "Sunflower Oil (1L)", unit: "pouch", currentStock: 24,
+        dailyAvg: 2.7, boost: 1, suggestedQty: 14, packSize: 1, unitCost: 135,
+        lineTotal: 1890, reason: "Roz 2.7 pouch bikta hai, sirf 8 din ka stock bacha" },
+    ], subtotal: 6900 },
+    { supplierId: "eeae0000-0000-4000-8000-000000000002", name: "Shree Patang Bhandar", items: [
+      { itemId: "32030000-0000-4000-8000-000000000007", name: "Manja Kite Thread (roll)", unit: "roll", currentStock: 4,
+        dailyAvg: 0.05, boost: 7.7, suggestedQty: 3, packSize: 1, unitCost: 90,
+        lineTotal: 270, reason: "Sankranti demand ke liye 3 roll" },
+    ], subtotal: 270 }],
+    deadStock: [{ itemId: "32030000-0000-4000-8000-000000000002", name: "Olive Oil (1L)", stock: 9, daysSinceLastSale: 42 },
+      { itemId: "32030000-0000-4000-8000-000000000003", name: "Oats (500g)", stock: 18, daysSinceLastSale: 35 }],
+    total: 7170, cashAvailable: 12000,
+  } satisfies RestockResponse,
+  briefing: {
+    date: "2026-11-28", text: "नमस्ते, आज की बिक्री 8,450 रुपये रही। पुराना उधार 6,750 रुपये वसूलना बाकी है। कल Deepak Tiwari को याद दिलाएँ।",
+    points: [
+      { icon: "sales", labelHi: "आज की बिक्री", labelEn: "Today's sales", value: "₹8,450 · +12%" },
+      { icon: "sales", labelHi: "आज के पेमेंट", labelEn: "Payments today", value: "40" },
+      { icon: "stock", labelHi: "आज सबसे ज़्यादा कमाई", labelEn: "Top item today", value: "Doodh (Milk, 500ml) · ₹1,302" },
+      { icon: "udhaar", labelHi: "पुराना उधार", labelEn: "Old dues", value: "₹6,750 · 3 ग्राहक" },
+      { icon: "regulars", labelHi: "AI सुझाव बाकी", labelEn: "Pending suggestions", value: "0" },
+    ],
+    tomorrowAction: { textHi: "Deepak Tiwari को याद दिलाएँ (₹2,100)", textEn: "Remind Deepak Tiwari (₹2,100)", navigateTo: "khata" },
+    audioAvailable: false,
+  } satisfies BriefingResponse,
+  loan: {
+    score: 87, label: "Excellent", labelHi: "बहुत अच्छा", eligibleAmount: 195000,
+    factors: [
+      { name: "Monthly UPI income", nameHi: "महीने की UPI आमदनी", value: "₹2,86,281/mahina", level: "high", explanation: "6 mahine ki ausat aamdani (20/25 ank)" },
+      { name: "Steady sales", nameHi: "स्थिर बिक्री", value: "81%", level: "high", explanation: "6 mahine se UPI bikri steady hai (20/25 ank)" },
+      { name: "Sales growth", nameHi: "बिक्री में बढ़त", value: "+11.9%", level: "high", explanation: "Pichhle 3 mahine 11.9% zyada (15/15 ank)" },
+      { name: "Active days", nameHi: "रोज़ का कारोबार", value: "90/90 din", level: "high", explanation: "90 din payment aaya (20/20 ank)" },
+      { name: "Old udhaar", nameHi: "पुराना उधार", value: "₹6,750 (2% aamdani)", level: "high", explanation: "Purana udhaar 2% aamdani (12/15 ank)" },
+    ],
+    monthlyIncome: [{ month: "2026-10", amount: 291840 }, { month: "2026-11", amount: 262310 }],
+    tip: "₹6,750 purana udhaar vasool karein — score +3 ho sakta hai.",
+  } satisfies LoanScoreResponse,
+};
+
+function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
+function bodyValue(body: BodyInit | null | undefined): Record<string, unknown> {
+  if (typeof body !== "string") return {};
+  try { return JSON.parse(body) as Record<string, unknown>; } catch { return {}; }
+}
+function demoProposal(): ProposalView {
+  return { id: ID.proposal, type: "winback_offer", typeLabel: "वापसी ऑफ़र",
+    title: "Mehta ji के लिए ऑफ़र", reason: "12 दिन से नहीं आए", payload: { offer_amount: 10, message: "Namaste Mehta ji" },
+    preview: { message: "Namaste Mehta ji", offerAmount: 10, amount: null, items: null },
+    priority: 10, status: "pending", createdBy: "merchant",
+    customer: { id: ID.mehta, name: "Mehta ji" }, supplier: null,
+    createdAt: now, approvedAt: null, executedAt: null, undoableUntil: null };
+}
+
+/** Every documented endpoint has a deterministic, isolated demo response. */
+export function getFixture<T>(path: string, method = "GET", body?: BodyInit | null): T | undefined {
+  const [pathname, rawQuery = ""] = path.split("?");
+  const query = new URLSearchParams(rawQuery);
+  const input = bodyValue(body);
+  let value: unknown;
+  if (method === "GET" && pathname === "/health") value = fixtures.health;
+  else if (method === "GET" && pathname === "/llm/test") value = { mock: true, model: "fixture", reply: "नमस्ते", ms: 0 };
+  else if (method === "GET" && pathname === "/home/summary") value = fixtures.home;
+  else if (method === "GET" && pathname === "/transactions") value = { transactions: payments, nextBefore: null };
+  else if (method === "GET" && pathname === "/payments/check") {
+    const amount = Number(query.get("amount"));
+    const matches = payments.filter((p) => p.amount === amount).map((p) => ({ ...p, verifiedWithPaytm: null }));
+    value = { status: matches.length ? "received" : "not_received", verified: false, amount,
+      minutes: Number(query.get("minutes") ?? 10), matches, recent: payments };
+  } else if (method === "POST" && ["/payments/links", "/payments/demo-link"].includes(pathname)) {
+    value = { id: ID.proposal, paytmLinkId: "1795864741353613", shortUrl: "https://example.invalid/mock-paytm/pay/1795864741353613",
+      orderId: "MOCK17958647413538249", amount: Number(input.amount ?? 50), purpose: input.purpose ?? "other",
+      description: input.description ?? "VyaparAI demo", customerId: input.customerId ?? null,
+      proposalId: input.proposalId ?? null, provider: "mock", status: "issued", qrDataUrl: "data:image/png;base64," };
+  } else if (method === "POST" && pathname === "/paytm/webhook/link")
+    value = { received: true, orderId: "MOCK17958647413538249", status: "SUCCESS", duplicate: false, transactionId: payments[0].id, khataEntryId: null, proposalStatus: null };
+  else if (method === "GET" && pathname === "/demo/live") value = "<!doctype html><html><body>VyaparAI Demo data</body></html>";
+  else if (method === "GET" && /^\/mock-paytm\/pay\/[^/]+$/.test(pathname)) value = "<!doctype html><html><body>Demo cashier</body></html>";
+  else if (method === "POST" && /^\/mock-paytm\/pay\/[^/]+\/complete$/.test(pathname))
+    value = { orderId: "MOCK17958647413538249", webhookStatus: 200, webhookResponse: { received: true }, webhookPayload: {} };
+  else if (method === "GET" && pathname === "/khata") {
+    const search = query.get("search")?.toLowerCase();
+    value = { ...fixtures.khata, customers: fixtures.khata.customers
+      .filter((c) => !search || c.name.toLowerCase().includes(search))
+      .sort((a, b) => query.get("sort") === "highest" ? b.balance - a.balance : b.daysOverdue - a.daysOverdue) };
+  } else if (method === "GET" && /^\/khata\/[^/]+$/.test(pathname)) {
+    const customer = fixtures.khata.customers.find((c) => c.customerId === decodeURIComponent(pathname.split("/")[2])) ?? fixtures.khata.customers[3];
+    value = { customer: { id: customer.customerId, name: customer.name, initials: customer.initials,
+      phone: customer.phone, language: "hi", optedIn: true }, balance: customer.balance,
+      daysOverdue: customer.daysOverdue, isOld: customer.isOld,
+      entries: [{ id: ID.entry, customerId: customer.customerId, type: "credit", amount: customer.balance,
+        note: "atta, dal, chawal", source: "voice", undone: false, createdAt: now }] };
+  } else if (method === "POST" && pathname === "/khata/entries") {
+    const customer = fixtures.khata.customers.find((c) => c.customerId === input.customerId) ?? fixtures.khata.customers[3];
+    value = { entry: { id: ID.entry, customerId: customer.customerId, type: input.type ?? "credit",
+      amount: Number(input.amount ?? 200), note: input.note ?? null, source: input.source ?? "manual",
+      undone: false, createdAt: now }, previousBalance: customer.balance,
+      newBalance: customer.balance + (input.type === "payment" ? -1 : 1) * Number(input.amount ?? 200), customerName: customer.name };
+  } else if (method === "POST" && /^\/khata\/entries\/[^/]+\/undo$/.test(pathname))
+    value = { entry: { id: ID.entry, customerId: ID.suresh, type: "credit", amount: 200,
+      note: "Suresh ka 200 udhaar", source: "voice", undone: true, createdAt: now }, newBalance: 450 };
+  else if (method === "POST" && /^\/khata\/[^/]+\/remind$/.test(pathname))
+    value = { proposalId: ID.proposal, status: "sent", messagePreview: "Namaste Deepak Tiwari ji, ₹2,100 baaki hai." };
+  else if (method === "POST" && pathname === "/khata/remind-all") value = { count: 3, proposalIds: [ID.proposal] };
+  else if (method === "GET" && pathname === "/customers/search") value = { candidates: fixtures.khata.customers
+    .filter((c) => c.name.toLowerCase().includes((query.get("name") ?? "").toLowerCase()))
+    .slice(0, 5).map((c) => ({ customerId: c.customerId, name: c.name, initials: c.initials,
+      phone: c.phone, balance: c.balance, score: 0 })) };
+  else if (method === "POST" && pathname === "/customers") value = { id: ID.suresh,
+    name: input.name ?? "Suresh Patil", initials: "SP", phone: input.phone ?? null,
+    language: input.language ?? "hi", optedIn: false, createdAt: now };
+  else if (method === "GET" && pathname === "/proposals") value = fixtures.proposals;
+  else if (method === "GET" && /^\/proposals\/[^/]+$/.test(pathname)) value = demoProposal();
+  else if (method === "POST" && /^\/proposals\/[^/]+\/approve$/.test(pathname))
+    value = { proposal: { ...demoProposal(), status: "sent", approvedAt: now, executedAt: now,
+      undoableUntil: "2026-11-28T09:40:10.000Z" }, execution: { status: "sent", details: { channel: "whatsapp" } } };
+  else if (method === "POST" && /^\/proposals\/[^/]+\/reject$/.test(pathname)) value = { ...demoProposal(), status: "rejected" };
+  else if (method === "POST" && /^\/proposals\/[^/]+\/undo$/.test(pathname))
+    value = { proposal: { ...demoProposal(), status: "undone" }, undo: { details: { channel: "whatsapp", messageCancelled: true, alreadySent: false, sentAt: null,
+      notice: "Message roka gaya, kuch nahi bheja", linksCancelled: 1 } } };
+  else if (method === "GET" && pathname === "/regulars") value = fixtures.regulars;
+  else if (method === "POST" && pathname === "/regulars/propose") value = { proposalIds: [ID.proposal] };
+  else if (method === "GET" && pathname === "/restock") value = fixtures.restock;
+  else if (method === "POST" && pathname === "/restock/propose") value = { proposalIds: [ID.proposal] };
+  else if (method === "POST" && /^\/restock\/[^/]+\/received$/.test(pathname))
+    value = { proposal: { ...demoProposal(), type: "restock_order", status: "done" },
+      stock: [{ itemId: ID.item, name: "Safed Til (1kg)", currentQty: 16, onOrderQty: 0 }] };
+  else if (method === "GET" && pathname === "/briefing/today/audio") value = { audioBase64: null, mimeType: null, cached: false };
+  else if (method === "GET" && pathname === "/briefing/today") value = fixtures.briefing;
+  else if (method === "GET" && pathname === "/loan-score") value = fixtures.loan;
+  else if (method === "POST" && /^\/dev\/jobs\/[^/]+\/run$/.test(pathname)) {
+    const name = pathname.split("/")[3];
+    value = name === "briefing" ? { job: name, date: fixtures.briefing.date, text: fixtures.briefing.text,
+      tomorrowAction: fixtures.briefing.tomorrowAction, audio: "none" } :
+      name === "restockScan" ? { job: name, created: 1, updated: 0,
+        proposalIds: [ID.proposal], festival: null, lowStock: ["Sunflower Oil (1L)"] } :
+        { job: name, created: 1, proposalIds: [ID.proposal], customers: ["Deepak Tiwari"], skipped: name === "regularsScan" ? 0 : [] };
+  } else if (method === "POST" && pathname === "/dev/simulate-visit") value = { transaction: payments[0], wonBack: [] };
+  else if (method === "POST" && pathname === "/dev/messages/dispatch") value = { handled: 1 };
+  else if (method === "POST" && pathname === "/dev/proposals/test") value = demoProposal();
+  else if (method === "GET" && pathname === "/audit") value = { entries: [] };
+  else if (method === "GET" && pathname === "/stock") value = fixtures.stock;
+  else if (method === "POST" && pathname === "/voice/command") value = {
+    transcript: String(input.text ?? "Suresh ka 200 udhaar likh do"), sttConverted: false,
+    language: input.language === "mr" || input.language === "en" ? input.language : "hi", intent: { intent: "khata_entry", customerName: "Suresh", amount: 200,
+      entryType: "credit", language: "hi", confidence: 0.95 }, intentSource: "fallback",
+    result: { kind: "khata_draft", customer: { customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 },
+      candidates: [{ customerId: ID.suresh, name: "Suresh Patil", initials: "SP", phone: "919000000005", balance: 450 }],
+      entryType: "credit", amount: 200, currentBalance: 450, newBalancePreview: 650, warning: null,
+      save: { method: "POST", path: "/khata/entries", body: { customerId: ID.suresh, type: "credit", amount: 200,
+        note: "Suresh ka 200 udhaar likh do", source: "voice" } } },
+    replyText: "Suresh Patil ka ₹200 udhaar likhun?", replySpeech: "Suresh Patil का 200 रुपये उधार लिखूँ?",
+    replyAudioBase64: null, replyAudioMimeType: null,
+    timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
+  } satisfies VoiceCommandResponse;
+  else if (method === "POST" && pathname === "/voice/tts") value = { audioBase64: null, mimeType: null, cached: false, ms: 0 };
+  return value === undefined ? undefined : clone(value as T);
+}

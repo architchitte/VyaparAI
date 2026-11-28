@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RecordingPresets,
@@ -32,6 +32,7 @@ import {
   EditorialCard,
   ErrorBanner,
   TabHeader,
+  SubScreenHeader,
   UndoSnackbar,
 } from "@/components/EditorialUI";
 import { MicIcon, VolumeIcon, WaveActivityIcon } from "@/components/Icons";
@@ -45,6 +46,7 @@ type Step = "listening" | "processing" | "confirm";
 
 export default function SpeakScreen() {
   const router = useRouter();
+  const standalone = usePathname() === "/voice";
   const insets = useSafeAreaInsets();
   const { bumpDataVersion, setPaymentHandoff, setLastVoiceResponse } = useApp();
   const { t, uiLanguage, isHindi } = useTranslation();
@@ -200,7 +202,7 @@ export default function SpeakScreen() {
         customerId: selectedCustomer.customerId,
         type: draftType,
         amount: draftAmount,
-        note: draftNote || response?.transcript || "Voice khata entry",
+        note: draftNote || response?.transcript || t.speak.voiceNoteFallback,
         source: "voice",
       });
       setUndoBanner({
@@ -257,28 +259,54 @@ export default function SpeakScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TabHeader
-        title={t.speak.title}
-        subtitle={t.speak.subtitle}
-        right={
-          response ? (
-            <Pressable
-              onPress={() =>
-                void playVoiceReply({
-                  audioBase64: response.replyAudioBase64,
-                  mimeType: response.replyAudioMimeType,
-                  fallbackText: response.replySpeech || response.replyText,
-                  language: response.language,
-                })
-              }
-              style={styles.iconBtn}
-              accessibilityLabel={t.speak.replayAccessibility}
-            >
-              <VolumeIcon size={18} color={COLORS.inkPrimary} />
-            </Pressable>
-          ) : undefined
-        }
-      />
+      {standalone ? (
+        <SubScreenHeader
+          title={t.speak.title}
+          subtitle={t.speak.subtitle}
+          onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          right={
+            response ? (
+              <Pressable
+                onPress={() =>
+                  void playVoiceReply({
+                    audioBase64: response.replyAudioBase64,
+                    mimeType: response.replyAudioMimeType,
+                    fallbackText: response.replySpeech || response.replyText,
+                    language: response.language,
+                  })
+                }
+                style={styles.iconBtn}
+                accessibilityLabel={t.speak.replayAccessibility}
+              >
+                <VolumeIcon size={18} color={COLORS.inkPrimary} />
+              </Pressable>
+            ) : undefined
+          }
+        />
+      ) : (
+        <TabHeader
+          title={t.speak.title}
+          subtitle={t.speak.subtitle}
+          right={
+            response ? (
+              <Pressable
+                onPress={() =>
+                  void playVoiceReply({
+                    audioBase64: response.replyAudioBase64,
+                    mimeType: response.replyAudioMimeType,
+                    fallbackText: response.replySpeech || response.replyText,
+                    language: response.language,
+                  })
+                }
+                style={styles.iconBtn}
+                accessibilityLabel={t.speak.replayAccessibility}
+              >
+                <VolumeIcon size={18} color={COLORS.inkPrimary} />
+              </Pressable>
+            ) : undefined
+          }
+        />
+      )}
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -593,7 +621,7 @@ export default function SpeakScreen() {
                       variant="secondary"
                       onPress={() => {
                         if (response.result.kind === "khata_balance") {
-                          router.push(`/khata/${response.result.customer.customerId}`);
+                          router.push({ pathname: "/customer/[id]", params: { id: response.result.customer.customerId } });
                         }
                       }}
                     />

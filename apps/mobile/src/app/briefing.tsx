@@ -103,13 +103,12 @@ export default function EveningBriefingScreen() {
 
     const salesAmt = Math.round(home?.todaySales ?? 0);
     const dueAmt = Math.round(khata?.totalDue ?? 0);
-    const topName = topItem?.name.split(" (")[0] ?? "Doodh";
-    const orderName = urgentRestock?.name.split(" (")[0] ?? "Til";
+    const topName = topItem ? topItem.name.split(" (")[0] || t.briefing.fallbackTopItem : t.briefing.fallbackTopItem;
+    const orderName = urgentRestock
+      ? urgentRestock.name.split(" (")[0] || t.briefing.fallbackSpeechOrder
+      : t.briefing.fallbackSpeechOrder;
 
-    const speechText =
-      uiLanguage === "en"
-        ? `Namaste Ramesh ji. Today's sales are ${salesAmt} rupees. Top item is ${topName}. Total udhaar due is ${dueAmt} rupees. Tomorrow, please reorder ${orderName}.`
-        : `नमस्ते रमेश जी। आज की कुल बिक्री ${salesAmt} रुपये रही। सबसे ज़्यादा ${topName} बिका। कुल ${dueAmt} रुपये उधार बाकी है। कल के लिए ${orderName} मंगवा लें।`;
+    const speechText = t.briefing.speechText(salesAmt, topName, dueAmt, orderName);
 
     try {
       const tts = await api.tts(speechText, uiLanguage);
@@ -131,7 +130,7 @@ export default function EveningBriefingScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <SubScreenHeader title={t.briefing.title} onBack={() => router.back()} />
+      <SubScreenHeader title={t.briefing.title} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
 
       <ScrollView
         contentContainerStyle={styles.content}

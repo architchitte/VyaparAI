@@ -8,6 +8,7 @@
     "@expo-google-fonts/noto-sans-devanagari": "^0.4.2",
     "@expo-google-fonts/playfair-display": "^0.4.2",
     "@expo/vector-icons": "^15.0.2",
+    "@tanstack/react-query": "^5.108.4",
     "expo": "~58.1.0",
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",

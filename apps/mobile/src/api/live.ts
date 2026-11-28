@@ -1,0 +1,51 @@
+import { useEffect, useState } from "react";
+import { io } from "socket.io-client";
+import { MERCHANT_ID, USE_MOCK_API } from "@/config/env";
+import { getApiBaseUrl } from "./client";
+import { queryClient } from "./queryClient";
+import type { BriefingEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent } from "./types";
+
+export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string } = {}) {
+  const apiUrl = options.apiUrl ?? getApiBaseUrl();
+  const merchantId = options.merchantId ?? MERCHANT_ID;
+  const scope = `${apiUrl}|${merchantId ?? ""}`;
+  const [connection, setConnection] = useState<{ scope: string; connected: boolean }>({ scope, connected: false });
+  const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent } | null>(null);
+  const [proposal, setProposal] = useState<{ scope: string; value: ProposalEvent } | null>(null);
+  const [khata, setKhata] = useState<{ scope: string; value: KhataEvent } | null>(null);
+  const [eventState, setEventState] = useState<{ scope: string; type: string; at: number } | null>(null);
+
+  useEffect(() => {
+    if (USE_MOCK_API) return;
+    const socket = io(apiUrl, {
+      transports: ["websocket", "polling"], query: merchantId ? { merchantId } : {},
+      reconnectionDelay: 2000,
+    });
+    const invalidate = (...groups: string[]) => {
+      for (const group of groups) void queryClient.invalidateQueries({ queryKey: [group] });
+    };
+    const event = (type: string) => setEventState({ scope, type, at: Date.now() });
+    socket.on("connect", () => {
+      setConnection({ scope, connected: true });
+      if (merchantId) socket.emit("join", { merchantId });
+      invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars", "restock", "stock", "briefing", "loanScore");
+    });
+    socket.on("disconnect", () => setConnection({ scope, connected: false }));
+    socket.on("payment:new", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:new"); invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars"); });
+    socket.on("payment:failed", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:failed"); invalidate("transactions"); });
+    socket.on("payment:pending", (payload: PaymentEvent) => { setPayment({ scope, value: payload }); event("payment:pending"); invalidate("transactions"); });
+    socket.on("proposal:updated", (payload: ProposalEvent) => { setProposal({ scope, value: payload }); event("proposal:updated"); invalidate("proposals", "home", "regulars", "restock"); });
+    socket.on("khata:updated", (payload: KhataEvent) => { setKhata({ scope, value: payload }); event("khata:updated"); invalidate("khata", "customerKhata", "home", "briefing", "loanScore"); });
+    socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing"); });
+    socket.on("briefing:ready", (_payload: BriefingEvent) => { event("briefing:ready"); invalidate("briefing"); });
+    return () => { socket.disconnect(); setConnection({ scope, connected: false }); };
+  }, [apiUrl, merchantId, scope]);
+
+  return {
+    connected: connection.scope === scope && connection.connected,
+    latestPayment: payment?.scope === scope ? payment.value : null,
+    latestProposal: proposal?.scope === scope ? proposal.value : null,
+    latestKhata: khata?.scope === scope ? khata.value : null,
+    lastEvent: eventState?.scope === scope ? { type: eventState.type, at: eventState.at } : null,
+  };
+}

@@ -208,7 +208,7 @@ export default function PaymentCheckScreen() {
       <SubScreenHeader
         title={t.paymentCheck.title}
         subtitle={t.paymentCheck.subtitle}
-        onBack={() => router.back()}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
       />
 
       <ScrollView

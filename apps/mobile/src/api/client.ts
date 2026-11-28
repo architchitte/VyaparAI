@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
-import { API_BASE_URL } from "@/config/env";
+import { useSyncExternalStore } from "react";
+import { API_BASE_URL, MERCHANT_ID, USE_MOCK_API } from "@/config/env";
+import { getFixture } from "./fixtures";
 import {
   ApiError,
   type AppLanguage,
@@ -21,10 +23,61 @@ import {
   type StockResponse,
   type TtsResponse,
   type VoiceCommandResponse,
+  type RegularsResponse,
+  type RestockResponse,
+  type BriefingResponse,
+  type BriefingAudioResponse,
+  type LoanScoreResponse,
+  type ReminderResult,
+  type RemindAllResult,
+  type ProposalIdsResponse,
+  type RestockReceivedResult,
+  type DevJobName,
+  type DevJobResult,
+  type LlmTestResponse,
+  type PaytmWebhookBody,
+  type PaytmWebhookResult,
+  type MockCashierResult,
+  type SimulateVisitResult,
+  type DispatchMessagesResult,
+  type CreateCustomerResult,
 } from "./types";
 
 let baseUrlOverride: string | null = null;
 let merchantIdOverride: string | null = null;
+let demoStatus: { active: boolean; reason: "forced" | "network" | null; endpoint: string | null } = {
+  active: USE_MOCK_API, reason: USE_MOCK_API ? "forced" : null, endpoint: null,
+};
+const demoListeners = new Set<() => void>();
+const demoEndpoints = new Map<string, "network" | "forced">();
+const emitDemo = () => demoListeners.forEach((listener) => listener());
+
+export function getDemoDataStatus() { return demoStatus; }
+export function isDemoEndpoint(path: string): boolean { return USE_MOCK_API || demoEndpoints.has(path.split("?")[0]); }
+export function subscribeDemoData(listener: () => void) {
+  demoListeners.add(listener);
+  return () => { demoListeners.delete(listener); };
+}
+export function useDemoData(): boolean {
+  return useSyncExternalStore(subscribeDemoData, () => demoStatus.active, () => USE_MOCK_API);
+}
+function setDemo(reason: "forced" | "network", endpoint: string) {
+  demoEndpoints.set(endpoint.split("?")[0], reason);
+  demoStatus = { active: true, reason, endpoint };
+  emitDemo();
+}
+function clearDemoFor(endpoint: string) {
+  demoEndpoints.delete(endpoint.split("?")[0]);
+  if (!demoEndpoints.size) {
+    demoStatus = { active: false, reason: null, endpoint: null };
+    emitDemo();
+  }
+}
+function resetDemo() {
+  demoEndpoints.clear();
+  demoStatus = { active: USE_MOCK_API, reason: USE_MOCK_API ? "forced" : null, endpoint: null };
+  emitDemo();
+}
 
 export function getApiBaseUrl(): string {
   return (baseUrlOverride ?? API_BASE_URL).replace(/\/+$/, "");
@@ -33,36 +86,69 @@ export function getApiBaseUrl(): string {
 export function setApiBaseUrlOverride(url: string | null): void {
   const cleaned = url?.trim().replace(/\/+$/, "");
   baseUrlOverride = cleaned || null;
+  resetDemo();
 }
 
 export function setMerchantIdOverride(id: string | null): void {
   merchantIdOverride = id?.trim() || null;
+  resetDemo();
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export function getMerchantId(): string | null { return merchantIdOverride ?? MERCHANT_ID; }
+
+export async function request<T>(path: string, init?: RequestInit, responseKind: "json" | "text" | "bare" = "json"): Promise<T> {
+  const fixture = () => getFixture<T>(path, init?.method ?? "GET", init?.body);
+  if (USE_MOCK_API) {
+    const data = fixture();
+    if (data === undefined) throw new ApiError(0, "FIXTURE_MISSING", `No demo data for ${path}`);
+    setDemo("forced", path);
+    return data;
+  }
   const headers = new Headers(init?.headers);
-  if (merchantIdOverride) {
-    headers.set("x-merchant-id", merchantIdOverride);
+  const merchantId = getMerchantId();
+  if (merchantId && !path.startsWith("/health") && !path.startsWith("/llm/test") && !path.startsWith("/demo/live") && !path.startsWith("/paytm/webhook/link")) {
+    headers.set("x-merchant-id", merchantId);
   }
   if (init?.body && !(init.body instanceof FormData) && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
 
   let res: Response;
+  const timeoutController = new AbortController();
+  const timer = setTimeout(() => timeoutController.abort(), 12_000);
+  const parentAbort = () => timeoutController.abort();
+  init?.signal?.addEventListener("abort", parentAbort, { once: true });
+  if (init?.signal?.aborted) timeoutController.abort();
+  let text: string;
   try {
-    res = await fetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
+    res = await fetch(`${getApiBaseUrl()}${path}`, { ...init, headers, signal: timeoutController.signal });
+    text = await res.text();
   } catch (err) {
+    const fallback = !init?.signal?.aborted ? fixture() : undefined;
+    if (fallback !== undefined) {
+      setDemo("network", path);
+      return fallback;
+    }
     const msg = err instanceof Error ? err.message : "Network error";
-    throw new ApiError(0, "NETWORK_ERROR", `API unreachable (${getApiBaseUrl()}): ${msg}`);
+    throw new ApiError(0, timeoutController.signal.aborted ? "TIMEOUT" : "NETWORK_ERROR", `API unreachable (${getApiBaseUrl()}): ${msg}`);
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener("abort", parentAbort);
   }
 
-  const text = await res.text();
-  let json: { data?: T; error?: { code?: string; message?: string; details?: unknown } } = {};
+  if (responseKind === "text") {
+    if (!res.ok) throw new ApiError(res.status, "HTTP_ERROR", `Request failed (${res.status})`);
+    clearDemoFor(path);
+    return text as T;
+  }
+  let json: { data?: T; error?: { code?: string; message?: string; details?: unknown } };
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
     throw new ApiError(res.status, "INVALID_RESPONSE", `Invalid JSON from server (HTTP ${res.status})`);
   }
+  if (!json || typeof json !== "object" || Array.isArray(json))
+    throw new ApiError(res.status, "INVALID_RESPONSE", `Invalid response envelope (HTTP ${res.status})`);
 
   if (!res.ok || json.error) {
     throw new ApiError(
@@ -72,11 +158,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       json.error?.details,
     );
   }
+  if (responseKind === "bare") { clearDemoFor(path); return json as T; }
+  if (!("data" in json)) throw new ApiError(res.status, "INVALID_RESPONSE", "Missing data in API response");
+  clearDemoFor(path);
   return json.data as T;
 }
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
+  llmTest: () => request<LlmTestResponse>("/llm/test"),
 
   homeSummary: () => request<HomeSummary>("/home/summary"),
 
@@ -106,7 +196,7 @@ export const api = {
     return request<KhataOverview>(`/khata?${qs.toString()}`);
   },
 
-  customerKhata: (customerId: string) => request<CustomerKhataDetail>(`/khata/${customerId}`),
+  customerKhata: (customerId: string) => request<CustomerKhataDetail>(`/khata/${encodeURIComponent(customerId)}`),
 
   createKhataEntry: (body: {
     customerId: string;
@@ -117,13 +207,13 @@ export const api = {
   }) => request<CreateKhataEntryResult>("/khata/entries", { method: "POST", body: JSON.stringify(body) }),
 
   undoKhataEntry: (entryId: string) =>
-    request<{ entry: KhataEntryView; newBalance: number }>(`/khata/entries/${entryId}/undo`, { method: "POST" }),
+    request<{ entry: KhataEntryView; newBalance: number }>(`/khata/entries/${encodeURIComponent(entryId)}/undo`, { method: "POST" }),
 
   searchCustomers: (name: string) =>
     request<{ candidates: CustomerCandidate[] }>(`/customers/search?name=${encodeURIComponent(name)}`),
 
   createCustomer: (body: { name: string; phone?: string; language?: AppLanguage }) =>
-    request<{ id: string; name: string; initials: string; phone: string | null; language: AppLanguage }>(
+    request<CreateCustomerResult>(
       "/customers",
       { method: "POST", body: JSON.stringify(body) },
     ),
@@ -137,22 +227,22 @@ export const api = {
     return request<{ proposals: ProposalView[] }>(`/proposals${q ? `?${q}` : ""}`);
   },
 
-  getProposal: (id: string) => request<ProposalView>(`/proposals/${id}`),
+  getProposal: (id: string) => request<ProposalView>(`/proposals/${encodeURIComponent(id)}`),
 
   approveProposal: (id: string, edits?: ProposalEdits) =>
     request<{ proposal: ProposalView; execution: { status: string; details: Record<string, unknown> } }>(
-      `/proposals/${id}/approve`,
+      `/proposals/${encodeURIComponent(id)}/approve`,
       { method: "POST", body: JSON.stringify(edits ? { edits } : {}) },
     ),
 
   rejectProposal: (id: string, reason?: string) =>
-    request<ProposalView>(`/proposals/${id}/reject`, {
+    request<ProposalView>(`/proposals/${encodeURIComponent(id)}/reject`, {
       method: "POST",
       body: JSON.stringify(reason ? { reason } : {}),
     }),
 
   undoProposal: (id: string) =>
-    request<{ proposal: ProposalView; undo: { details: Record<string, unknown> } }>(`/proposals/${id}/undo`, {
+    request<{ proposal: ProposalView; undo: { details: Record<string, unknown> } }>(`/proposals/${encodeURIComponent(id)}/undo`, {
       method: "POST",
     }),
 
@@ -201,4 +291,23 @@ export const api = {
 
   tts: (text: string, language: AppLanguage = "hi") =>
     request<TtsResponse>("/voice/tts", { method: "POST", body: JSON.stringify({ text, language }) }),
+
+  remindCustomer: (customerId: string) => request<ReminderResult>(`/khata/${encodeURIComponent(customerId)}/remind`, { method: "POST" }),
+  remindAll: () => request<RemindAllResult>("/khata/remind-all", { method: "POST" }),
+  regulars: () => request<RegularsResponse>("/regulars"),
+  proposeRegulars: (customerIds: string[]) => request<ProposalIdsResponse>("/regulars/propose", { method: "POST", body: JSON.stringify({ customerIds }) }),
+  restock: () => request<RestockResponse>("/restock"),
+  proposeRestock: (items: { itemId: string; qty: number }[]) => request<ProposalIdsResponse>("/restock/propose", { method: "POST", body: JSON.stringify({ items }) }),
+  restockReceived: (proposalId: string) => request<RestockReceivedResult>(`/restock/${encodeURIComponent(proposalId)}/received`, { method: "POST" }),
+  briefing: (refresh = false) => request<BriefingResponse>(`/briefing/today${refresh ? "?refresh=true" : ""}`),
+  briefingAudio: () => request<BriefingAudioResponse>("/briefing/today/audio"),
+  loanScore: (refresh = false) => request<LoanScoreResponse>(`/loan-score${refresh ? "?refresh=true" : ""}`),
+  runDevJob: (name: DevJobName) => request<DevJobResult>(`/dev/jobs/${encodeURIComponent(name)}/run`, { method: "POST" }),
+  simulateVisit: (customerId: string, amount = 150) => request<SimulateVisitResult>("/dev/simulate-visit", { method: "POST", body: JSON.stringify({ customerId, amount }) }),
+  dispatchMessages: () => request<DispatchMessagesResult>("/dev/messages/dispatch", { method: "POST" }),
+  paytmWebhook: (body: PaytmWebhookBody) => request<PaytmWebhookResult>("/paytm/webhook/link", { method: "POST", body: JSON.stringify(body) }),
+  mockCashier: (linkId: string) => request<string>(`/mock-paytm/pay/${encodeURIComponent(linkId)}`, undefined, "text"),
+  completeMockCashier: (linkId: string, outcome: "success" | "failure", payerName?: string) =>
+    request<MockCashierResult>(`/mock-paytm/pay/${encodeURIComponent(linkId)}/complete`, { method: "POST", body: JSON.stringify({ outcome, payerName }) }, "bare"),
+  demoLive: (merchantId?: string) => request<string>(`/demo/live${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ""}`, undefined, "text"),
 };

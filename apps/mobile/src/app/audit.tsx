@@ -48,7 +48,7 @@ export default function AuditScreen() {
       <SubScreenHeader
         title={t.audit.title}
         subtitle={t.audit.subtitle}
-        onBack={() => router.back()}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
       />
 
       <ScrollView

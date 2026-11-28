@@ -27,8 +27,9 @@ import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, formatShortTime, isWithinMinutes } from "@/utils/format";
 
-export default function CustomerKhataDetailScreen() {
-  const { customerId } = useLocalSearchParams<{ customerId: string }>();
+export default function CustomerKhataDetailScreen({ customerIdOverride }: { customerIdOverride?: string } = {}) {
+  const { customerId: routeCustomerId } = useLocalSearchParams<{ customerId: string }>();
+  const customerId = customerIdOverride ?? routeCustomerId;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { dataVersion, bumpDataVersion } = useApp();
@@ -152,7 +153,7 @@ export default function CustomerKhataDetailScreen() {
             ? t.khataDetail.phoneLabel(detail.customer.phone)
             : t.khataDetail.subtitle
         }
-        onBack={() => router.back()}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/khata"))}
       />
 
       <ScrollView

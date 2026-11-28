@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const BASE = (process.argv[2] ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
-const SRC = path.resolve(__dirname, "../apps/api/src");
+const SRC = path.join(__dirname, "..", "apps", "api", "src");
 
 type ApiResult<T = any> = { status: number; data?: T; error?: { code: string; message: string } };
 

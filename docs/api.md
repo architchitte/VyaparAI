@@ -193,7 +193,7 @@ Errors: `409 ALREADY_UNDONE`, `409 UNDO_WINDOW_EXPIRED`, `404 NOT_FOUND`.
 
 ### `GET /customers/search?name=suresh`
 
-Fuzzy, case-insensitive: exact first name → word prefix → partial → first-name Levenshtein (≤1 edit for ≤4 letters, else ≤2). Up to 5 candidates, best first (ties: higher balance, then most recently seen). For "Not this Suresh? Change".
+Accepts Latin or Devanagari (`name=सुरेश` matches "Suresh Patil": both sides are compared as phonetic Latin keys). Fuzzy, case-insensitive: exact first name → word prefix → partial → first-name Levenshtein (≤1 edit for ≤4 letters, else ≤2). Up to 5 candidates, best first (ties: higher balance, then most recently seen). For "Not this Suresh? Change".
 
 ```json
 { "data": { "candidates": [
@@ -355,3 +355,85 @@ Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal
 
 `deadStock` = no sales in the last 30 days. `daysOfCover` = currentQty ÷ 30-day average (null if it doesn't sell).
 `stockValue` = currentQty × cost price.
+
+---
+
+## Voice agent
+
+Flow: audio → Sarvam STT (`saaras:v4`, mode `codemix`) → intent (Gemini `generateJson`, raced against a rule
+parser) → existing services (**read-only**) → reply template (hi / mr / en) → Sarvam TTS (`bulbul:v3`, MP3).
+Upload types are normalised first (Expo's `audio/m4a` → `audio/x-m4a`, which Sarvam accepts; `application/octet-stream` → guessed from the file name). Formats Sarvam doesn't list (e.g. CAF) are converted with ffmpeg to 16 kHz mono WAV before upload, and if Sarvam still rejects a file (400) it is converted and retried once (`sttConverted: true`). Max 30 s of audio, 5 MB upload.
+
+Latency: STT timeout 6 s, Gemini 4 s (2 s when the rules already matched), TTS 2.5 s inside /voice/command (slower → no audio, `ttsError` set, speak `replyText` on-device) and 5 s for /voice/tts. Fixed replies are pre-generated at startup (TTS cache); replies whose speech is over 90 characters get no server audio (`ttsSkipped: "too_long"`, speak `replyText` on-device). Measured on the demo data: average 2.0 s, max 2.9 s per command.
+
+Intent sources: Gemini answers when it is fast. If the rule parser already recognised the phrase, Gemini gets at most
+2.5 s; otherwise up to 6 s. On timeout / quota / error the rule parser's answer is used (`intentSource: "fallback"`,
+`llmError.kind`: `slow` · `timeout` · `rate_limit` · `auth` · `model` · `api` · `schema` · `network` · `config`).
+`MOCK_LLM=true` → rules only. `MOCK_VOICE=true` → STT uses the `text` field, no reply audio (use on-device speech).
+
+### `POST /voice/command`
+
+Either **multipart** (`audio` file, optional `text`, `language` hint `hi|mr|en`, `tts` `"true"|"false"`) or **JSON**
+`{ "text": "Suresh ka 200 udhaar likh do", "language"?: "hi", "tts"?: true }` for typed input / MOCK_VOICE.
+
+```json
+{ "data": {
+  "transcript": "सुरेश का 200 उधार लिख दो।",
+  "language": "hi",
+  "intent": { "intent": "khata_entry", "customerName": "Suresh", "amount": 200, "entryType": "credit", "language": "hi", "confidence": 0.95 },
+  "intentSource": "llm",
+  "result": {
+    "kind": "khata_draft",
+    "customer": { "customerId": "…", "name": "Suresh Patil", "initials": "SP", "phone": "919000000005", "balance": 450 },
+    "candidates": [ { "customerId": "…", "name": "Suresh Patil", "initials": "SP", "phone": "…", "balance": 450 } ],
+    "entryType": "credit",
+    "amount": 200,
+    "currentBalance": 450,
+    "newBalancePreview": 650,
+    "warning": null,
+    "save": { "method": "POST", "path": "/khata/entries",
+              "body": { "customerId": "…", "type": "credit", "amount": 200, "note": "सुरेश का 200 उधार लिख दो।", "source": "voice" } }
+  },
+  "replyText": "Suresh Patil ka ₹200 udhaar likhun? Naya baaki ₹650 hoga.",
+  "replySpeech": "Suresh Patil का 200 रुपये उधार लिखूँ? नया बाकी 650 रुपये होगा।",
+  "replyAudioBase64": "<base64 mp3>",
+  "replyAudioMimeType": "audio/mpeg",
+  "timings": { "sttMs": 275, "llmMs": 1712, "actionMs": 271, "ttsMs": 0, "totalMs": 2261 }
+} }
+```
+
+**The khata draft is NOT saved.** After "Haan, save karo" the app sends `result.save.body` to `POST /khata/entries`.
+"Not this Suresh? Change" → pick from `result.candidates` (or `GET /customers/search`).
+Also always present: `sttConverted` (true if ffmpeg conversion was needed). Optional fields: `llmError` (why the rules answered), `ttsError` (TTS failed; speak `replyText` on-device), `ttsSkipped` (`too_long` / `disabled`; speak `replyText` on-device), `navigateTo`.
+
+`result.kind` by intent:
+
+| intent | result.kind | reply (hi) | navigateTo |
+| --- | --- | --- | --- |
+| `khata_entry` | `khata_draft` (`warning: "PAYMENT_EXCEEDS_BALANCE"` if a payment is above the balance) · `needs_input` (`missing: "amount" \| "customer"`) · `customer_not_found` | "Suresh Patil ka ₹200 udhaar likhun? Naya baaki ₹650 hoga." / "Kitne rupaye?" / "Yeh naya customer hai? Naam dobara boliye." | — |
+| `payment_check` | `payment_check` (same fields as `GET /payments/check`, 10-min window) | "Haan, ₹340 aaya, Priya Nair se, 2 minute pehle." / "Nahi aaya. Saaman mat dena." | — |
+| `khata_query` | `khata_balance` `{ customer, balance, daysOverdue, candidates }` · `khata_total` (no name) | "Deepak Tiwari ka ₹2,100 baaki hai, 21 din se." / "Kul ₹14,050 baaki hai, 10 logon par." | `khata` (total only) |
+| `sales_query` | `sales` `{ todaySales, changeVsSameWeekdayLastWeek, todayPaymentsCount }` | "Aaj ki bikri ₹8,450 hai, pichle shanivaar se 12% zyada." | — |
+| `restock_query` | `navigate` | "Kal ke liye mangwane ki list khol raha hoon." | `restock` |
+| `regulars_query` | `navigate` | "Jo regular customer nahi aa rahe, unki list dikha raha hoon." | `regulars` |
+| `briefing` | `navigate` | "Aaj ka hisaab khol raha hoon." | `briefing` |
+| `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |
+
+Replies come in the user's language (`hi` Hinglish, `mr` Marathi, `en` English). `replyText` is for the screen (₹2,100);
+`replySpeech` is what TTS reads (Devanagari, "2100 रुपये").
+
+Errors: `400 AUDIO_OR_TEXT_REQUIRED`, `400 UPLOAD_ERROR` (file too big / bad multipart), `502 STT_FAILED`
+(Sarvam STT down or MOCK_VOICE without `text`).
+
+### `POST /voice/tts`
+
+```json
+{ "text": "नमस्ते", "language": "hi" }
+```
+
+```json
+{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg", "cached": false, "ms": 640 } }
+```
+
+Replies are cached in memory by (text, language), so repeats are instant (`cached: true`). With `MOCK_VOICE=true`
+`audioBase64` and `mimeType` are `null`. Error: `502 TTS_FAILED`.

@@ -3,8 +3,8 @@ import dotenv from "dotenv";
 import { z } from "zod";
 
 // Load apps/api/.env first, then fall back to the repo-root .env.
-dotenv.config({ path: path.resolve(__dirname, "../../.env"), quiet: true });
-dotenv.config({ path: path.resolve(__dirname, "../../../../.env"), quiet: true });
+dotenv.config({ path: path.join(__dirname, "..", "..", ".env"), quiet: true });
+dotenv.config({ path: path.join(__dirname, "..", "..", "..", "..", ".env"), quiet: true });
 
 const boolFlag = (fallback: boolean) =>
   z
@@ -32,6 +32,8 @@ const envSchema = z.object({
   // LLM (Google Gemini) + voice (Sarvam AI)
   GEMINI_API_KEY: optionalString,
   GEMINI_MODEL: optionalString,
+  /** Thinking level for fast parsing calls (voice intents). "minimal" is the fastest. */
+  GEMINI_THINKING: z.enum(["minimal", "low", "medium", "high"]).default("low"),
   SARVAM_API_KEY: optionalString,
 
   // Paytm PG (staging)

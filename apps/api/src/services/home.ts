@@ -79,3 +79,25 @@ export async function getHomeSummary(merchant: MerchantContext): Promise<HomeSum
     pendingSuggestions: pending!.n,
   };
 }
+
+/** Today's sales vs the same weekday last week (same time of day), in one query (voice answers). */
+export async function getSalesSnapshot(merchantId: string) {
+  const now = new Date();
+  const todayStart = startOfToday(now);
+  const lastWeekStart = new Date(todayStart.getTime() - WEEK_MS);
+  const lastWeekNow = new Date(now.getTime() - WEEK_MS);
+  const [row] = await getDb()<{ today: number; today_n: number; last_week: number }[]>`
+    select
+      coalesce(sum(amount) filter (where paid_at >= ${todayStart} and paid_at <= ${now}), 0) as today,
+      count(*) filter (where paid_at >= ${todayStart} and paid_at <= ${now})::int as today_n,
+      coalesce(sum(amount) filter (where paid_at >= ${lastWeekStart} and paid_at <= ${lastWeekNow}), 0) as last_week
+    from transactions
+    where merchant_id = ${merchantId} and status = 'SUCCESS' and paid_at >= ${lastWeekStart}`;
+  const todaySales = Number(row!.today);
+  const lastWeek = Number(row!.last_week);
+  return {
+    todaySales,
+    todayPaymentsCount: row!.today_n,
+    changeVsSameWeekdayLastWeek: lastWeek > 0 ? Math.round(((todaySales - lastWeek) / lastWeek) * 1000) / 10 : null,
+  };
+}

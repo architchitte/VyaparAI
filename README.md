@@ -18,55 +18,61 @@ supabase/     schema.sql (schema snapshot) and migrations/*.sql
 ## Prerequisites
 
 - Node.js 20+ (tested on 24) and npm
+- Works on Windows (PowerShell), macOS and Linux. All npm scripts are cross-platform (`cross-env`, `run-s`, Node scripts; no bash syntax). Commands below are shown for PowerShell; on macOS/Linux use `cp` and `curl` instead of `Copy-Item` and `curl.exe`.
 - A Supabase project (for real data)
 - Expo Go on your phone, or an Android emulator / iOS simulator
 
 ## Setup
 
-1. **Install dependencies**
-   ```bash
-   npm run install:all
+1. **Install dependencies** (root tools, then `apps/api` and `apps/mobile` automatically)
+   ```powershell
+   npm install
    ```
+   `npm run install:all` re-installs the two apps. The bundled ffmpeg (`ffmpeg-static`, used only when Sarvam rejects an audio format) is downloaded during install; if it is missing, run `npm rebuild ffmpeg-static --prefix apps/api`.
 
 2. **Configure the API**
-   ```bash
-   cp apps/api/.env.example apps/api/.env
+   ```powershell
+   Copy-Item apps/api/.env.example apps/api/.env
    ```
    Fill in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API), plus any API keys you have. For the LLM, create a key in Google AI Studio and set `GEMINI_API_KEY` and `GEMINI_MODEL` (the current Flash / Flash-Lite model ID). The `MOCK_*` flags let you run without Gemini, Paytm, WhatsApp or Sarvam credentials. Set `DEMO_DATE=YYYY-MM-DD` to pin "today" for a demo.
 
 3. **Create the database**
    On a fresh Supabase project, run `supabase/schema.sql` in the SQL editor once. Then set `DATABASE_URL` (Supabase → Connect → Session pooler) in `apps/api/.env` and run the migrations and demo data:
-   ```bash
+   ```powershell
    npm run migrate   # idempotent, runs supabase/migrations/*.sql
    npm run seed      # creates the demo shop and prints verification checks
    ```
 
 4. **Configure the mobile app**
-   ```bash
-   cp apps/mobile/.env.example apps/mobile/.env
+   ```powershell
+   Copy-Item apps/mobile/.env.example apps/mobile/.env
    ```
    Set `EXPO_PUBLIC_API_BASE_URL`. On a physical phone use your computer's LAN IP (e.g. `http://192.168.1.10:4000`); on the Android emulator use `http://10.0.2.2:4000`. Never put backend secrets in this file: everything prefixed `EXPO_PUBLIC_` ends up in the app bundle.
 
 5. **Run**
-   ```bash
+   ```powershell
    npm run dev:api      # http://localhost:4000
    npm run dev:mobile   # scan the QR code with Expo Go
    ```
+   No keys or no internet? `npm run dev:api:mock` starts the API with every `MOCK_*` flag on.
+   Run only **one** API at a time: the Supabase session pooler allows 15 connections and each API keeps 5 open (a second copy exits with "Port 4000 is already in use").
 
 6. **Check the API**
-   ```bash
-   curl http://localhost:4000/health
+   ```powershell
+   curl.exe http://localhost:4000/health
+   # or: Invoke-RestMethod http://localhost:4000/health | ConvertTo-Json -Depth 5
    ```
+   (In Windows PowerShell 5.1 plain `curl` is an alias for `Invoke-WebRequest`; use `curl.exe`.)
    The response reports which integrations are configured or mocked. To check the Gemini key:
-   ```bash
-   curl http://localhost:4000/llm/test
+   ```powershell
+   curl.exe http://localhost:4000/llm/test
    ```
 
 ## Demo morning
 
 Re-create the demo shop so every number lines up with today's date:
 
-```bash
+```powershell
 npm run seed -- --reset
 ```
 
@@ -78,12 +84,15 @@ Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543
 
 | Command | What it does |
 | --- | --- |
-| `npm run install:all` | Install deps for api and mobile |
+| `npm install` | Install root tools, then api and mobile (postinstall) |
+| `npm run install:all` | Re-install deps for api and mobile |
 | `npm run dev:api` | Start the API with tsx watch |
+| `npm run dev:api:mock` | Same, with all `MOCK_*` flags on (no keys / offline) |
 | `npm run dev:mobile` | Start the Expo dev server |
 | `npm run migrate` | Run `supabase/migrations/*.sql` (idempotent) |
 | `npm run seed` | Create the demo shop (`-- --reset` to re-create it) |
 | `npm run smoke` | End-to-end API checks against the running API |
+| `npm run smoke:voice` | Voice agent checks (add `-- --pace=13` to stay under the Gemini free-tier limit) |
 | `npm run typecheck` | Type-check api, scripts and mobile |
 
 ## API
@@ -96,7 +105,7 @@ Every endpoint with request/response examples: [docs/api.md](docs/api.md).
 | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | Supabase (service role is backend only) |
 | `DATABASE_URL` | Postgres session pooler URL (migrate / seed) |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini (Flash-class model) for parsing voice commands |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_THINKING` | Google Gemini (Flash-class model) for parsing voice commands; thinking level minimal / low / medium / high |
 | `SARVAM_API_KEY` | Speech-to-text / text-to-speech |
 | `PAYTM_MID`, `PAYTM_KEY`, `PAYTM_ENV` | Paytm PG (staging) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | WhatsApp Cloud API |

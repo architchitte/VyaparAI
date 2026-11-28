@@ -21,13 +21,13 @@ async function verifyWithPaytm(_payment: PaymentView): Promise<boolean | null> {
 /** "Paisa aaya kya?" — did a payment of exactly `amount` arrive in the last `minutes` minutes? */
 export async function checkPayment(merchantId: string, amount: number, minutes: number): Promise<PaymentCheck> {
   const db = getDb();
-  const rows = await db<TransactionDbRow[]>`
+  const [rows, { transactions: recent }] = await Promise.all([db<TransactionDbRow[]>`
     select f.id, f.customer_id, c.name as customer_name, f.payer_name, f.amount, f.paid_at,
            f.payment_mode, f.source, f.status
     from find_recent_payment(${merchantId}, ${amount}, ${minutes}) f
     left join customers c on c.id = f.customer_id and c.merchant_id = ${merchantId}
     where f.status = 'SUCCESS'
-    order by f.paid_at desc`;
+    order by f.paid_at desc`, listPayments(merchantId, { limit: 4 })]);
 
   const matches = await Promise.all(
     rows.map(async (row) => {
@@ -35,7 +35,6 @@ export async function checkPayment(merchantId: string, amount: number, minutes: 
       return { ...view, verifiedWithPaytm: await verifyWithPaytm(view) };
     }),
   );
-  const { transactions: recent } = await listPayments(merchantId, { limit: 4 });
 
   return { status: matches.length > 0 ? "received" : "not_received", amount, minutes, matches, recent };
 }

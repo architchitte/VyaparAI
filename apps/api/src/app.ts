@@ -14,6 +14,7 @@ import { llmRouter } from "./routes/llm";
 import { proposalsRouter } from "./routes/proposals";
 import { stockRouter } from "./routes/stock";
 import { transactionsRouter } from "./routes/transactions";
+import { voiceRouter } from "./routes/voice";
 
 export function createApp() {
   const app = express();
@@ -35,6 +36,7 @@ export function createApp() {
   app.use(proposalsRouter);
   app.use(auditRouter);
   app.use(stockRouter);
+  app.use(voiceRouter);
   if (env.NODE_ENV !== "production") app.use(devRouter);
 
   app.use(routeNotFound);

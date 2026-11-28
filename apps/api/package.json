@@ -7,12 +7,16 @@
   "type": "commonjs",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:mock": "cross-env MOCK_LLM=true MOCK_VOICE=true MOCK_PAYTM=true MOCK_WHATSAPP=true tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ../../scripts/tsconfig.json",
+    "start": "cross-env NODE_ENV=production node dist/index.js",
+    "typecheck": "run-s typecheck:src typecheck:scripts",
+    "typecheck:src": "tsc -p tsconfig.json --noEmit",
+    "typecheck:scripts": "tsc -p ../../scripts/tsconfig.json",
     "migrate": "tsx ../../scripts/migrate.ts",
     "seed": "tsx ../../scripts/seed.ts",
-    "smoke": "tsx ../../scripts/smoke-api.ts"
+    "smoke": "tsx ../../scripts/smoke-api.ts",
+    "smoke:voice": "tsx ../../scripts/smoke-voice.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -20,13 +24,18 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "ffmpeg-static": "^5.3.0",
+    "multer": "^2.5.0",
     "postgres": "^4.1.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
+    "cross-env": "^10.1.0",
+    "npm-run-all2": "^8.0.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

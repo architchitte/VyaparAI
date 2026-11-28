@@ -21,7 +21,7 @@ import { generateTransactions } from "./seed/transactions";
 import { verify } from "./seed/verify";
 
 const BATCH_SIZE = 500;
-const ENV_FILE = path.resolve(__dirname, "../apps/api/.env");
+const ENV_FILE = path.join(__dirname, "..", "apps", "api", ".env");
 
 /** Child tables first, so foreign keys never block a delete. */
 const DELETE_ORDER = [
@@ -55,9 +55,12 @@ function assignPhones(): Array<string | null> {
 function saveMerchantIdToEnv(id: string): void {
   const line = `DEMO_MERCHANT_ID=${id}`;
   const text = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, "utf8") : "";
-  const updated = /^DEMO_MERCHANT_ID=.*$/m.test(text)
-    ? text.replace(/^DEMO_MERCHANT_ID=.*$/m, line)
-    : `${text.replace(/\s*$/, "")}\n\n# Demo shop created by npm run seed\n${line}\n`;
+  // Keep the file's own line endings (Windows editors write CRLF); [^\r\n]* never eats the \r.
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const existing = /^DEMO_MERCHANT_ID=[^\r\n]*/m;
+  const updated = existing.test(text)
+    ? text.replace(existing, line)
+    : `${text.replace(/\s*$/, "")}${eol}${eol}# Demo shop created by npm run seed${eol}${line}${eol}`;
   fs.writeFileSync(ENV_FILE, updated);
 }
 

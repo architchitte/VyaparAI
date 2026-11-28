@@ -30,11 +30,20 @@ Read this before every task.
 - `apps/api`: Node.js + Express + TypeScript (tsx for dev). Supabase via `@supabase/supabase-js` with the **service_role key, backend only, never in the app**. Folders: `src/routes`, `src/services`, `src/lib`, `src/jobs`. Env is validated with zod in `src/lib/env.ts`; Supabase client in `src/lib/supabase.ts`.
 - Database: Supabase Postgres. Schema snapshot in `supabase/schema.sql` (reconstructed from the live DB; the original `/vyaparai_schema.sql` was never in the repo). Has functions `lapsed_regulars`, `find_recent_payment` and view `customer_balances`. **Never drop tables**: schema changes go in idempotent `supabase/migrations/NNN_*.sql`, run with `npm run migrate`. Scripts use `DATABASE_URL` (session pooler) through `apps/api/src/lib/db.ts`.
 - External APIs, each with a MOCK mode controlled by env flags:
-  - LLM: **Google Gemini**, a Flash-class model whose ID comes from `GEMINI_MODEL` (never hardcode a model name), via `@google/genai` (`MOCK_LLM`). Wrapped in `apps/api/src/lib/llm.ts`: `generateText(prompt, systemInstruction?)` and `generateJson<T>(prompt, zodSchema, systemInstruction?)` (structured output + zod validation, 15 s timeout, one retry). **All other code must call these helpers, never the SDK directly.**
-  - Sarvam AI: speech-to-text + text-to-speech (`MOCK_VOICE`)
+  - LLM: **Google Gemini**, a Flash-class model whose ID comes from `GEMINI_MODEL` (never hardcode a model name), via `@google/genai` (`MOCK_LLM`). Wrapped in `apps/api/src/lib/llm.ts`: `generateText(prompt, systemInstruction?)` and `generateJson<T>(prompt, zodSchema, systemInstruction?, { thinking?, timeoutMs? })` (structured output + zod validation, default 15 s timeout, one retry; errors are `LlmError` with `kind`). Thinking level for voice parsing from `GEMINI_THINKING` (default low; `minimal` is ~4× faster on flash-lite). **All other code must call these helpers, never the SDK directly.**
+  - Sarvam AI (`apps/api/src/lib/sarvam.ts`, plain fetch): STT `saaras:v4` mode `codemix` (≤30 s; normalise the upload type first: Sarvam rejects `audio/m4a` but accepts the same bytes as `audio/x-m4a`; unlisted formats or a 400 → ffmpeg-static to 16 kHz mono WAV via `lib/audio.ts`), TTS `bulbul:v3` speaker `ritu`, MP3, `enable_preprocessing`, in-memory cache by (text, language) pre-warmed with fixed Hindi replies at startup; timeouts STT 6 s / TTS 5 s (`MOCK_VOICE`: STT returns the client's `text`, TTS returns no audio).
+  - **Gemini free tier is 5 requests/min and only 20 requests/day per model.** When it is out, slow or failing, the voice agent's rule parser answers (see Voice agent).
   - Paytm Payment Gateway STAGING: payment links, webhook, Transaction Status API (`MOCK_PAYTM`)
   - WhatsApp Cloud API (`MOCK_WHATSAPP`)
 - Forecasting is TypeScript only (moving average × festival boost). No Python.
+
+## Dev machine: Windows
+- The team develops on **Windows (PowerShell 5.1)**. Everything must run there as well as on macOS/Linux.
+- npm scripts: no bash-only syntax (`&&` chains, `rm -rf`, `export X=`, `$VAR`, `cp`). Use `cross-env` for env vars, `run-s` (npm-run-all2) for sequences, and small Node scripts (`scripts/*.mjs`) for anything else.
+- File paths: `path.join(__dirname, "..", "x")` segments, never hand-built `"a/b"` strings. Use `os.tmpdir()` for temp files.
+- Child processes: `execFile` / `spawn` with an args array (paths contain spaces, e.g. "New folder"); `shell: true` only for fixed commands such as `npm` (npm.cmd on Windows). ffmpeg comes from `ffmpeg-static` (ffmpeg.exe on Windows) via `ffmpegBinary()` in apps/api/src/lib/audio.ts.
+- Docs: show PowerShell commands (`Copy-Item`, `curl.exe`; plain `curl` is `Invoke-WebRequest` in PS 5.1). Don't pass inline JS through `node -e` in PowerShell (it strips quotes): put it in a file.
+- Text files the scripts edit (`.env`) may have CRLF line endings: keep them.
 
 ## Coding rules
 - TypeScript strict, small files, clear names.
@@ -58,15 +67,24 @@ Read this before every task.
 - Merchant: header `x-merchant-id`, else `DEMO_MERCHANT_ID` (lib/merchant.ts). **Every query filters by merchant_id.**
 - Time: use lib/time.ts (`startOfToday`, `startOfMonth`, `daysAgo`, `formatAgo`), IST boundaries only.
 - Writes: every write calls `logAudit(...)` inside the same transaction.
-- DB: `getDb()` (postgres.js, numeric → number). SQL helpers: `find_recent_payment`, `lapsed_regulars`, `customer_balances`, `khata_balances(merchant)` (FIFO ageing, migration 003).
-- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · dev only: `POST /dev/proposals/test`.
+- DB: `getDb()` (postgres.js, numeric → number, pool of 5 warmed at startup by `keepDbWarm()`). **Supabase session pooler allows only 15 clients in total**: never leave extra API copies running (index.ts exits if the port is taken). SQL helpers: `find_recent_payment`, `lapsed_regulars`, `customer_balances`, `khata_balances(merchant)` (FIFO ageing, migration 003).
+- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · dev only: `POST /dev/proposals/test`.
+
+## Voice agent (apps/api/src/services/agent/)
+- `POST /voice/command` (multipart `audio` or JSON `{ text }`) → STT → `intent.ts` → `handle.ts` → `replies.ts` → TTS. `POST /voice/tts`. Timings logged per request; target < 4 s (measured avg 2.0 s, max 2.9 s). Speech over 90 chars is not synthesised (`ttsSkipped`).
+- `intent.ts`: Gemini `generateJson` with few-shots, raced against `fallback.ts` (rules for all 9 example phrases, Latin + Devanagari, Hindi/Marathi number words in `numbers.ts`). Rules recognised the phrase → Gemini gets ≤ 2.5 s; else ≤ 6 s. Gemini gaps are filled from the rules when both agree. Never invent an amount (kept only if the text contains a number).
+- `handle.ts` is **read-only**: khata entries come back as a draft (`result.save` = the POST /khata/entries body); the app saves only after "Haan, save karo".
+- Every reply comes from `replies.ts` templates (hi Hinglish / mr / en): `text` for screen ("₹2,100"), `speech` for TTS (Devanagari, "2100 रुपये").
+- Names: STT gives Devanagari; `services/names.ts` transliterates and compares phonetic Latin keys ("सुरेश" = "Suresh").
 
 ## Commands
-- `npm run dev:api`: API on http://localhost:4000 (`GET /health`, `GET /llm/test`)
+- `npm install` at the root installs everything (postinstall → scripts/install-apps.mjs)
+- `npm run dev:api`: API on http://localhost:4000 (`GET /health`, `GET /llm/test`); `npm run dev:api:mock` with all MOCK_* flags on
 - `npm run dev:mobile`: Expo dev server
 - `npm run migrate`: run supabase/migrations (idempotent)
 - `npm run seed` / `npm run seed -- --reset`: demo data (reset = demo morning)
 - `npm run smoke`: end-to-end checks against the running API (run on freshly seeded data)
+- `npm run smoke:voice [-- --pace=13]`: voice agent checks (10 phrases, TTS→STT audio loop, payment check); `--pace` keeps Gemini under 5 req/min
 - `npm run typecheck`: api + scripts + mobile
 
 The original setup brief is kept in `docs/setup-brief.md`.

@@ -200,3 +200,11 @@ export async function undoKhataEntry(merchantId: string, entryId: string) {
     return { entry: toEntryView(updated!), newBalance };
   });
 }
+
+/** One customer's balance and age of the oldest unpaid credit, in a single query (voice answers). */
+export async function getCustomerDue(merchantId: string, customerId: string): Promise<{ balance: number; daysOverdue: number }> {
+  const [row] = await getDb()<{ balance: number; days_overdue: number | null }[]>`
+    select balance, days_overdue from khata_balances(${merchantId}) where customer_id = ${customerId}`;
+  const balance = row ? Number(row.balance) : 0;
+  return { balance, daysOverdue: balance > 0 ? row?.days_overdue ?? 0 : 0 };
+}

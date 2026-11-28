@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createSql } from "../apps/api/src/lib/db";
 
-const MIGRATIONS_DIR = path.resolve(__dirname, "../supabase/migrations");
+const MIGRATIONS_DIR = path.join(__dirname, "..", "supabase", "migrations");
 
 async function main(): Promise<void> {
   const files = fs

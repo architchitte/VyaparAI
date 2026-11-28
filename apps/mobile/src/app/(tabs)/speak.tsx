@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -14,6 +14,7 @@ import {
 import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  getRecordingPermissionsAsync,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -21,28 +22,50 @@ import {
   useAudioRecorderState,
 } from "expo-audio";
 import { api } from "@/api/client";
-import type {
-  CustomerCandidate,
-  KhataDraftResult,
-  VoiceCommandResponse,
+import { useAddKhataEntry, useUndoKhataEntry } from "@/api/hooks";
+import {
+  ApiError,
+  type CustomerCandidate,
+  type KhataDraftResult,
+  type VoiceCommandResponse,
 } from "@/api/types";
 import {
   EditorialBadge,
   EditorialButton,
   EditorialCard,
   ErrorBanner,
-  TabHeader,
   SubScreenHeader,
-  UndoSnackbar,
+  TabHeader,
 } from "@/components/EditorialUI";
-import { MicIcon, VolumeIcon, WaveActivityIcon } from "@/components/Icons";
+import {
+  Amount,
+  Avatar,
+  Chip,
+  PrimaryButton,
+  SecondaryButton,
+  Snackbar,
+  TextLink,
+} from "@/components/FoundationUI";
+import { KeyboardIcon, MicIcon, VolumeIcon, WaveActivityIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { playVoiceReply, stopAllSpeech } from "@/utils/audio";
-import { formatINR, getInitials } from "@/utils/format";
+import { formatINR } from "@/utils/format";
 
-type Step = "listening" | "processing" | "confirm";
+type Step = "idle" | "listening" | "processing" | "result";
+
+const LEVEL_WEIGHTS = [0.45, 0.72, 0.95, 1.0, 0.92, 0.7, 0.48];
+const MAX_RECORDING_MS = 10_000;
+const SILENCE_STOP_MS = 1_500;
+const SILENCE_DB_THRESHOLD = -40;
+
+function resolveRouteForNavigateTo(target: "restock" | "regulars" | "briefing" | "khata") {
+  if (target === "restock") return "/restock" as const;
+  if (target === "regulars") return "/regulars" as const;
+  if (target === "briefing") return "/briefing" as const;
+  return "/(tabs)/khata" as const;
+}
 
 export default function SpeakScreen() {
   const router = useRouter();
@@ -51,154 +74,304 @@ export default function SpeakScreen() {
   const { bumpDataVersion, setPaymentHandoff, setLastVoiceResponse } = useApp();
   const { t, uiLanguage, isHindi } = useTranslation();
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recorderState = useAudioRecorderState(recorder);
+  const addKhataMutation = useAddKhataEntry();
+  const undoKhataMutation = useUndoKhataEntry();
 
-  const [step, setStep] = useState<Step>("listening");
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const recorderState = useAudioRecorderState(recorder, 150);
+
+  const [step, setStep] = useState<Step>("idle");
+  const [keyboardMode, setKeyboardMode] = useState(false);
   const [typedText, setTypedText] = useState("");
-  const [customPreview, setCustomPreview] = useState<string | null>(null);
-  const livePreview = customPreview ?? t.speak.defaultPreview;
+  const [micExplainerOpen, setMicExplainerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<VoiceCommandResponse | null>(null);
+  const [followUpResponse, setFollowUpResponse] = useState<VoiceCommandResponse | null>(null);
 
-  // Editable draft overrides (before merchant clicks save)
+  // Editable khata draft state before saving
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerCandidate | null>(null);
   const [draftAmount, setDraftAmount] = useState<number>(0);
   const [draftType, setDraftType] = useState<"credit" | "payment">("credit");
   const [draftNote, setDraftNote] = useState("");
+
+  // Candidate / customer search bottom sheet modal
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<CustomerCandidate[]>([]);
+  const [searchingCust, setSearchingCust] = useState(false);
+
+  // Edit draft bottom sheet modal
   const [editOpen, setEditOpen] = useState(false);
   const [editAmtText, setEditAmtText] = useState("");
   const [editNoteText, setEditNoteText] = useState("");
   const [editTypeVal, setEditTypeVal] = useState<"credit" | "payment">("credit");
 
-  const [saving, setSaving] = useState(false);
   const [undoBanner, setUndoBanner] = useState<{ entryId: string; message: string } | null>(null);
-  const [undoing, setUndoing] = useState(false);
+  const [undoSuccessMsg, setUndoSuccessMsg] = useState<string | null>(null);
 
-  // Quick missing-amount input if agent says needs_input
-  const [missingInput, setMissingInput] = useState("");
+  const stoppingRef = useRef(false);
+  const recordingStartedAtRef = useRef<number>(0);
+  const lastSpeechAtRef = useRef<number>(0);
+  const heardSpeechRef = useRef(false);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Pulse animation while recording
   const [pulseAnim] = useState(() => new Animated.Value(0));
+
   useEffect(() => {
-    if (!recorderState.isRecording) {
+    if (step !== "listening") {
       pulseAnim.setValue(0);
       return;
     }
     const loop = Animated.loop(
       Animated.timing(pulseAnim, {
         toValue: 1,
-        duration: 1600,
+        duration: 1500,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
     );
     loop.start();
     return () => loop.stop();
-  }, [recorderState.isRecording, pulseAnim]);
+  }, [step, pulseAnim]);
 
   useEffect(() => {
     return () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
       stopAllSpeech();
     };
   }, []);
 
-  const handleOutcome = async (res: VoiceCommandResponse) => {
-    setResponse(res);
-    setLastVoiceResponse(res);
-    setUndoBanner(null);
-
-    if (res.result.kind === "khata_draft") {
-      setSelectedCustomer(res.result.customer);
-      setDraftAmount(res.result.amount);
-      setDraftType(res.result.entryType);
-      setDraftNote(res.result.save.body.note);
+  const clearPendingNav = useCallback(() => {
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
     }
+  }, []);
 
-    // Play audio reply (Sarvam MP3 or on-device TTS fallback)
+  const replayAudio = useCallback((res: VoiceCommandResponse) => {
     void playVoiceReply({
       audioBase64: res.replyAudioBase64,
       mimeType: res.replyAudioMimeType,
       fallbackText: res.replySpeech || res.replyText,
       language: res.language,
     });
+  }, []);
 
-    if (res.result.kind === "payment_check") {
-      setPaymentHandoff({
-        transcript: res.transcript,
-        check: res.result,
-        replyText: res.replyText,
-        replySpeech: res.replySpeech,
-        replyAudioBase64: res.replyAudioBase64,
-        replyAudioMimeType: res.replyAudioMimeType,
-      });
-      setStep("confirm");
-      router.push({ pathname: "/payment-check", params: { amount: String(res.result.amount) } });
+  const handleOutcome = useCallback(
+    async (res: VoiceCommandResponse) => {
+      clearPendingNav();
+      setResponse(res);
+      setLastVoiceResponse(res);
+      setUndoBanner(null);
+      setUndoSuccessMsg(null);
+
+      // Play audio reply (base64 file via expo-file-system + expo-audio, or expo-speech fallback)
+      replayAudio(res);
+
+      // 1) Payment check → hand off immediately with cached result + audio
+      if (res.result.kind === "payment_check") {
+        setPaymentHandoff({
+          transcript: res.transcript,
+          check: res.result,
+          replyText: res.replyText,
+          replySpeech: res.replySpeech,
+          replyAudioBase64: res.replyAudioBase64,
+          replyAudioMimeType: res.replyAudioMimeType,
+        });
+        setStep("result");
+        router.push({ pathname: "/payment-check", params: { amount: String(res.result.amount) } });
+        return;
+      }
+
+      // 2) Follow-up questions from API → show reply bubble & return to idle so user can speak again
+      if (res.result.kind === "needs_input" || res.result.kind === "customer_not_found") {
+        setFollowUpResponse(res);
+        setStep("idle");
+        return;
+      }
+
+      setFollowUpResponse(null);
+
+      // 3) Khata draft → populate editable draft state for Confirm Card
+      if (res.result.kind === "khata_draft") {
+        setSelectedCustomer(res.result.customer);
+        setDraftAmount(res.result.amount);
+        setDraftType(res.result.entryType);
+        setDraftNote(res.result.save.body.note);
+        setSearchResults(res.result.candidates);
+        setStep("result");
+        return;
+      }
+
+      setStep("result");
+
+      // 4) navigateTo present (restock / regulars / briefing / khata) → show reply bubble briefly, then navigate
+      if (res.navigateTo) {
+        const target = resolveRouteForNavigateTo(res.navigateTo);
+        navTimerRef.current = setTimeout(() => {
+          router.push(target);
+        }, 1400);
+      }
+    },
+    [clearPendingNav, replayAudio, router, setLastVoiceResponse, setPaymentHandoff],
+  );
+
+  const handleVoiceError = useCallback(
+    (err: unknown, fallbackMessage: string) => {
+      if (err instanceof ApiError && (err.code === "TIMEOUT" || err.code === "NETWORK_ERROR")) {
+        setError(t.speak.networkSlowError);
+      } else {
+        setError(err instanceof Error ? err.message : fallbackMessage);
+      }
+      setStep("idle");
+    },
+    [t.speak.networkSlowError],
+  );
+
+  const stopAndSubmitRecording = useCallback(async () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
+    setStep("processing");
+    try {
+      await recorder.stop();
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      const uri = recorder.uri;
+      if (!uri) {
+        throw new Error(t.speak.noAudioError);
+      }
+      const res = await api.voiceAudioCommand(uri, { language: uiLanguage, tts: true });
+      await handleOutcome(res);
+    } catch (err) {
+      handleVoiceError(err, t.speak.audioProcessError);
+    } finally {
+      stoppingRef.current = false;
+    }
+  }, [recorder, uiLanguage, handleOutcome, handleVoiceError, t.speak.noAudioError, t.speak.audioProcessError]);
+
+  const beginRecording = useCallback(async () => {
+    clearPendingNav();
+    setError(null);
+    stopAllSpeech();
+    try {
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      await recorder.prepareToRecordAsync();
+      stoppingRef.current = false;
+      recordingStartedAtRef.current = Date.now();
+      lastSpeechAtRef.current = Date.now();
+      heardSpeechRef.current = false;
+      recorder.record({ forDuration: MAX_RECORDING_MS / 1000 });
+      setStep("listening");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.speak.startRecordingError);
+      setStep("idle");
+    }
+  }, [clearPendingNav, recorder, t.speak.startRecordingError]);
+
+  const handleMicTap = async () => {
+    if (step === "listening" && recorderState.isRecording) {
+      await stopAndSubmitRecording();
       return;
     }
-
-    setStep("confirm");
+    const perm = await getRecordingPermissionsAsync();
+    if (!perm.granted) {
+      setMicExplainerOpen(true);
+      return;
+    }
+    await beginRecording();
   };
 
-  const runTextCommand = async (phrase: string, displayLabel?: string) => {
+  const handleConfirmPermission = async () => {
+    setMicExplainerOpen(false);
+    const perm = await requestRecordingPermissionsAsync();
+    if (!perm.granted) {
+      setError(t.speak.micDeniedError);
+      setKeyboardMode(true);
+      return;
+    }
+    await beginRecording();
+  };
+
+  // Auto-stop after 10s max OR ~1.5s of silence (when metering reports vocal activity then silence)
+  useEffect(() => {
+    if (step !== "listening" || !recorderState.isRecording) return;
+
+    if (recorderState.durationMillis >= MAX_RECORDING_MS) {
+      const timer = setTimeout(() => {
+        void stopAndSubmitRecording();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    const db = recorderState.metering;
+    if (typeof db === "number") {
+      const now = Date.now();
+      if (db > SILENCE_DB_THRESHOLD) {
+        heardSpeechRef.current = true;
+        lastSpeechAtRef.current = now;
+      } else if (
+        heardSpeechRef.current &&
+        now - recordingStartedAtRef.current > 1200 &&
+        now - lastSpeechAtRef.current >= SILENCE_STOP_MS
+      ) {
+        const timer = setTimeout(() => {
+          void stopAndSubmitRecording();
+        }, 0);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [step, recorderState.isRecording, recorderState.durationMillis, recorderState.metering, stopAndSubmitRecording]);
+
+  const runTextCommand = async (phrase: string) => {
     const clean = phrase.trim();
     if (!clean) return;
+    clearPendingNav();
     setError(null);
-    setCustomPreview(`“${displayLabel ?? clean}”`);
+    stopAllSpeech();
     setStep("processing");
     try {
       const res = await api.voiceTextCommand(clean, uiLanguage, true);
       setTypedText("");
       await handleOutcome(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.speak.voiceCommandError);
-      setStep("listening");
+      handleVoiceError(err, t.speak.voiceCommandError);
     }
   };
 
-  const toggleRecording = async () => {
-    setError(null);
-    if (recorderState.isRecording) {
-      setStep("processing");
-      try {
-        await recorder.stop();
-        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
-        const uri = recorder.uri;
-        if (!uri) {
-          throw new Error(t.speak.noAudioError);
-        }
-        const res = await api.voiceAudioCommand(uri, { language: uiLanguage, tts: true });
-        await handleOutcome(res);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : t.speak.audioProcessError);
-        setStep("listening");
-      }
-      return;
+  // Search customers when picker query changes
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const q = pickerSearch.trim();
+    const baseCandidates = response?.result.kind === "khata_draft" ? response.result.candidates : [];
+    if (!q) {
+      const timer = setTimeout(() => setSearchResults(baseCandidates), 0);
+      return () => clearTimeout(timer);
     }
-
-    try {
-      stopAllSpeech();
-      const perm = await requestRecordingPermissionsAsync();
-      if (!perm.granted) {
-        setError(t.speak.micDeniedError);
-        return;
-      }
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setStep("listening");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.speak.startRecordingError);
-    }
-  };
+    let active = true;
+    const timer = setTimeout(() => {
+      setSearchingCust(true);
+      api
+        .searchCustomers(q)
+        .then((res) => {
+          if (active) setSearchResults(res.candidates);
+        })
+        .catch(() => {
+          if (active) setSearchResults([]);
+        })
+        .finally(() => {
+          if (active) setSearchingCust(false);
+        });
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [pickerOpen, pickerSearch, response]);
 
   const handleSaveDraft = async () => {
     if (!selectedCustomer || draftAmount <= 0) return;
-    setSaving(true);
     setError(null);
     try {
-      const saved = await api.createKhataEntry({
+      const saved = await addKhataMutation.mutateAsync({
         customerId: selectedCustomer.customerId,
         type: draftType,
         amount: draftAmount,
@@ -212,22 +385,18 @@ export default function SpeakScreen() {
       bumpDataVersion();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.speak.saveEntryError);
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleUndoSave = async () => {
     if (!undoBanner) return;
-    setUndoing(true);
     try {
-      await api.undoKhataEntry(undoBanner.entryId);
+      await undoKhataMutation.mutateAsync(undoBanner.entryId);
       setUndoBanner(null);
+      setUndoSuccessMsg(t.speak.undoneSnackbar);
       bumpDataVersion();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.common.undoFailed);
-    } finally {
-      setUndoing(false);
     }
   };
 
@@ -257,55 +426,34 @@ export default function SpeakScreen() {
   const pulseScale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.38] });
   const pulseOpacity = pulseAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.45, 0, 0] });
 
+  // Live audio level normalized 0.18..1.0 from recording metering dBFS (-60 to 0)
+  const rawDb = recorderState.metering;
+  const liveLevel =
+    typeof rawDb === "number"
+      ? Math.max(0.18, Math.min(1, (rawDb + 60) / 50))
+      : 0.35;
+
+  const goToIdle = () => {
+    clearPendingNav();
+    stopAllSpeech();
+    setStep("idle");
+  };
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {standalone ? (
         <SubScreenHeader
           title={t.speak.title}
           subtitle={t.speak.subtitle}
-          onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-          right={
-            response ? (
-              <Pressable
-                onPress={() =>
-                  void playVoiceReply({
-                    audioBase64: response.replyAudioBase64,
-                    mimeType: response.replyAudioMimeType,
-                    fallbackText: response.replySpeech || response.replyText,
-                    language: response.language,
-                  })
-                }
-                style={styles.iconBtn}
-                accessibilityLabel={t.speak.replayAccessibility}
-              >
-                <VolumeIcon size={18} color={COLORS.inkPrimary} />
-              </Pressable>
-            ) : undefined
-          }
+          onBack={() => {
+            clearPendingNav();
+            stopAllSpeech();
+            if (router.canGoBack()) router.back();
+            else router.replace("/");
+          }}
         />
       ) : (
-        <TabHeader
-          title={t.speak.title}
-          subtitle={t.speak.subtitle}
-          right={
-            response ? (
-              <Pressable
-                onPress={() =>
-                  void playVoiceReply({
-                    audioBase64: response.replyAudioBase64,
-                    mimeType: response.replyAudioMimeType,
-                    fallbackText: response.replySpeech || response.replyText,
-                    language: response.language,
-                  })
-                }
-                style={styles.iconBtn}
-                accessibilityLabel={t.speak.replayAccessibility}
-              >
-                <VolumeIcon size={18} color={COLORS.inkPrimary} />
-              </Pressable>
-            ) : undefined
-          }
-        />
+        <TabHeader title={t.speak.title} subtitle={t.speak.subtitle} />
       )}
 
       <ScrollView
@@ -317,115 +465,167 @@ export default function SpeakScreen() {
         <View style={styles.stepper}>
           {(
             [
-              ["listening", t.speak.stepListen],
-              ["processing", t.speak.stepProcess],
-              ["confirm", t.speak.stepConfirm],
+              ["listen", step === "idle" || step === "listening", t.speak.stepListen],
+              ["processing", step === "processing", t.speak.stepProcess],
+              ["result", step === "result", t.speak.stepConfirm],
             ] as const
-          ).map(([key, label]) => {
-            const active = step === key;
-            return (
-              <Pressable
-                key={key}
-                onPress={() => {
-                  if (key === "confirm" && !response) return;
-                  if (key !== "processing") setStep(key);
-                }}
-                style={[styles.stepBtn, active && styles.stepBtnActive]}
-              >
-                <Text style={[styles.stepText, active && styles.stepTextActive]}>{label}</Text>
-              </Pressable>
-            );
-          })}
+          ).map(([key, active, label]) => (
+            <Pressable
+              key={key}
+              onPress={() => {
+                if (key === "listen" && step === "result") goToIdle();
+              }}
+              style={[styles.stepBtn, active && styles.stepBtnActive]}
+            >
+              <Text style={[styles.stepText, active && styles.stepTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
 
         {error && <ErrorBanner message={error} />}
 
-        {/* STEP 1: LISTENING */}
-        {step === "listening" && (
+        {/* STATE 1: IDLE */}
+        {step === "idle" && (
           <View style={styles.stepSection}>
-            <EditorialCard style={styles.listenCard}>
-              <EditorialBadge
-                tone="accent"
-                label={recorderState.isRecording ? t.speak.badgeListening : t.speak.badgeTapToSpeak}
-              />
+            {/* Follow-up question reply bubble from API (e.g. "Kitne rupaye?") */}
+            {followUpResponse && (
+              <EditorialCard borderColor={COLORS.saffron} style={styles.followUpCard}>
+                <View style={styles.replyBubbleHeader}>
+                  <Text style={styles.followUpTranscript}>“{followUpResponse.transcript}”</Text>
+                  <Pressable
+                    onPress={() => replayAudio(followUpResponse)}
+                    accessibilityLabel={t.speak.replayAccessibility}
+                    style={styles.speakerBtn}
+                  >
+                    <VolumeIcon size={18} color={COLORS.primary} />
+                  </Pressable>
+                </View>
+                <Text style={styles.replyMainText}>{followUpResponse.replyText}</Text>
+              </EditorialCard>
+            )}
 
-              <View style={styles.micStage}>
-                {recorderState.isRecording && (
-                  <Animated.View
-                    style={[
-                      styles.pulseRing,
-                      { transform: [{ scale: pulseScale }], opacity: pulseOpacity },
-                    ]}
-                  />
-                )}
+            <EditorialCard style={styles.listenCard}>
+              <EditorialBadge tone="neutral" label={t.speak.badgeIdle} />
+
+              <View style={styles.micRow}>
                 <Pressable
-                  onPress={() => void toggleRecording()}
-                  accessibilityLabel={
-                    recorderState.isRecording
-                      ? t.speak.stopRecordingAccessibility
-                      : t.speak.startRecordingAccessibility
-                  }
+                  onPress={() => void handleMicTap()}
+                  accessibilityLabel={t.speak.startRecordingAccessibility}
+                  style={({ pressed }) => [styles.bigMicBtn, pressed && { opacity: 0.9 }]}
+                >
+                  <MicIcon size={28} color={COLORS.white} />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setKeyboardMode((v) => !v)}
+                  accessibilityLabel={keyboardMode ? t.speak.backToMicLabel : t.speak.keyboardBtnLabel}
                   style={({ pressed }) => [
-                    styles.bigMicBtn,
-                    recorderState.isRecording && styles.bigMicRecording,
-                    pressed && { opacity: 0.9 },
+                    styles.keyboardToggleBtn,
+                    keyboardMode && styles.keyboardToggleActive,
+                    pressed && { opacity: 0.85 },
                   ]}
                 >
-                  <MicIcon size={26} color={COLORS.white} />
+                  <KeyboardIcon size={20} color={keyboardMode ? COLORS.white : COLORS.primary} />
                 </Pressable>
               </View>
 
-              <Text style={styles.micHint}>
-                {recorderState.isRecording
-                  ? t.speak.recordingDurationHint(Math.round(recorderState.durationMillis / 1000))
-                  : t.speak.micHint}
-              </Text>
-
-              <View style={styles.quoteBox}>
-                <Text style={styles.quoteText}>{livePreview}</Text>
-              </View>
+              <Text style={styles.micHint}>{t.speak.micHint}</Text>
             </EditorialCard>
 
-            {/* Typed / Demo Fallback Input */}
-            <EditorialCard style={{ gap: 10 }}>
-              <Text style={styles.uppercaseLabel}>{t.speak.typeOrTapLabel}</Text>
-              <View style={styles.typeRow}>
-                <TextInput
-                  value={typedText}
-                  onChangeText={setTypedText}
-                  onSubmitEditing={() => void runTextCommand(typedText)}
-                  placeholder={t.speak.typePlaceholder}
-                  placeholderTextColor={COLORS.inkMuted}
-                  style={styles.typeInput}
-                />
-                <EditorialButton
-                  title={t.speak.askBtn}
-                  disabled={!typedText.trim()}
-                  onPress={() => void runTextCommand(typedText)}
-                  style={{ paddingHorizontal: 16 }}
-                />
-              </View>
+            {/* Typed input mode (keyboard toggle) OR demo sample chips */}
+            {keyboardMode ? (
+              <EditorialCard style={{ gap: 10 }}>
+                <Text style={styles.uppercaseLabel}>{t.speak.typeOrTapLabel}</Text>
+                <View style={styles.typeRow}>
+                  <TextInput
+                    value={typedText}
+                    onChangeText={setTypedText}
+                    onSubmitEditing={() => void runTextCommand(typedText)}
+                    placeholder={t.speak.typePlaceholder}
+                    placeholderTextColor={COLORS.inkMuted}
+                    style={styles.typeInput}
+                    autoFocus
+                  />
+                  <EditorialButton
+                    title={t.speak.askBtn}
+                    disabled={!typedText.trim()}
+                    onPress={() => void runTextCommand(typedText)}
+                    style={{ paddingHorizontal: 16 }}
+                  />
+                </View>
 
+                <View style={styles.chipsWrap}>
+                  {t.speak.samplePhrases.map((phrase) => (
+                    <Pressable
+                      key={phrase.command}
+                      onPress={() => void runTextCommand(phrase.command)}
+                      style={({ pressed }) => [styles.sampleChip, pressed && styles.pressedChip]}
+                    >
+                      <Text style={styles.sampleChipText}>{phrase.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </EditorialCard>
+            ) : (
               <View style={styles.chipsWrap}>
-                {t.speak.samplePhrases.map((phrase) => (
+                {t.speak.samplePhrases.slice(0, 4).map((phrase) => (
                   <Pressable
                     key={phrase.command}
-                    onPress={() => void runTextCommand(phrase.command, phrase.label)}
+                    onPress={() => void runTextCommand(phrase.command)}
                     style={({ pressed }) => [styles.sampleChip, pressed && styles.pressedChip]}
                   >
                     <Text style={styles.sampleChipText}>{phrase.label}</Text>
                   </Pressable>
                 ))}
               </View>
-            </EditorialCard>
+            )}
           </View>
         )}
 
-        {/* STEP 2: PROCESSING */}
+        {/* STATE 2: LISTENING (never shown together with idle or result) */}
+        {step === "listening" && (
+          <EditorialCard borderColor={COLORS.primary} style={styles.listenCard}>
+            <EditorialBadge tone="accent" label={t.speak.badgeListening} />
+
+            <View style={styles.micStage}>
+              <Animated.View
+                style={[
+                  styles.pulseRing,
+                  { transform: [{ scale: pulseScale }], opacity: pulseOpacity },
+                ]}
+              />
+              <Pressable
+                onPress={() => void handleMicTap()}
+                accessibilityLabel={t.speak.stopRecordingAccessibility}
+                style={({ pressed }) => [
+                  styles.bigMicBtn,
+                  styles.bigMicRecording,
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <MicIcon size={28} color={COLORS.white} />
+              </Pressable>
+            </View>
+
+            {/* Live sound-level bars from recording metering */}
+            <View style={styles.waveBarsRow} accessibilityLabel="Audio level meter">
+              {LEVEL_WEIGHTS.map((weight, idx) => {
+                const height = Math.round(10 + 30 * Math.min(1, liveLevel * weight));
+                return <View key={idx} style={[styles.waveBar, { height }]} />;
+              })}
+            </View>
+
+            <Text style={styles.micHint}>
+              {t.speak.recordingDurationHint(Math.round(recorderState.durationMillis / 1000))}
+            </Text>
+          </EditorialCard>
+        )}
+
+        {/* STATE 3: PROCESSING */}
         {step === "processing" && (
           <EditorialCard style={styles.processingCard}>
             <View style={styles.waveBox}>
-              <WaveActivityIcon size={28} color={COLORS.accentInk} />
+              <WaveActivityIcon size={28} color={COLORS.primary} />
             </View>
             <Text
               style={[
@@ -436,91 +636,80 @@ export default function SpeakScreen() {
               {t.speak.processingTitle}
             </Text>
             <Text style={styles.processingSub}>{t.speak.processingSub}</Text>
-            <ActivityIndicator size="small" color={COLORS.inkPrimary} style={{ marginTop: 8 }} />
+            <ActivityIndicator size="small" color={COLORS.primary} style={{ marginTop: 8 }} />
           </EditorialCard>
         )}
 
-        {/* STEP 3: CONFIRMATION / RESULT */}
-        {step === "confirm" && response && (
+        {/* STATE 4: RESULT */}
+        {step === "result" && response && (
           <View style={styles.stepSection}>
-            {/* Spoken Transcript Chip */}
+            {/* Transcript Chat Bubble */}
             <View style={[styles.transcriptChip, CARD_SHADOW]}>
               <View style={styles.transcriptLeft}>
-                <MicIcon size={16} color={COLORS.inkSecondary} />
-                <Text style={styles.transcriptText} numberOfLines={2}>
+                <MicIcon size={16} color={COLORS.primary} />
+                <Text style={styles.transcriptText} numberOfLines={3}>
                   “{response.transcript}”
                 </Text>
               </View>
-              <Pressable onPress={() => setStep("listening")} hitSlop={8}>
+              <Pressable onPress={goToIdle} hitSlop={8}>
                 <Text style={styles.reRecordText}>{t.speak.reRecord}</Text>
               </Pressable>
             </View>
 
-            {/* A) KHATA DRAFT CARD (Stitch 02-voice-khata-entry.html) */}
+            {/* A) KHATA ENTRY -> CONFIRM CARD */}
             {response.result.kind === "khata_draft" && selectedCustomer && (
               <>
                 <EditorialCard borderColor={COLORS.inkPrimary} style={{ gap: 14 }}>
                   <View style={styles.cardHeaderBorder}>
-                    <Text
-                      style={[
-                        styles.cardTitle,
-                        { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                      ]}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.cardTitle,
+                          { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
+                        ]}
+                      >
+                        {t.speak.confirmCardTitle}
+                      </Text>
+                      <Text style={styles.uppercaseLabel}>{t.speak.confirmCardSub}</Text>
+                    </View>
+                    <Pressable
+                      onPress={() => replayAudio(response)}
+                      accessibilityLabel={t.speak.replayAccessibility}
+                      style={styles.speakerBtn}
                     >
-                      {t.speak.confirmCardTitle}
-                    </Text>
-                    <Text style={styles.uppercaseLabel}>{t.speak.confirmCardSub}</Text>
+                      <VolumeIcon size={18} color={COLORS.primary} />
+                    </Pressable>
                   </View>
 
                   <View style={styles.custRow}>
                     <View style={styles.custIdentity}>
-                      <View style={styles.custAvatar}>
-                        <Text style={styles.custAvatarText}>
-                          {selectedCustomer.initials || getInitials(selectedCustomer.name)}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
+                      <Avatar name={selectedCustomer.name} size={46} />
+                      <View style={{ flex: 1, gap: 3 }}>
                         <Text style={styles.custName}>{selectedCustomer.name}</Text>
-                        {response.result.candidates.length > 0 && (
-                          <Pressable onPress={() => setPickerOpen(!pickerOpen)}>
-                            <Text style={styles.changeCustLink}>
-                              {t.speak.notThisCustomer(selectedCustomer.name.split(" ")[0])}
-                            </Text>
-                          </Pressable>
-                        )}
+                        <Pressable
+                          onPress={() => {
+                            setPickerSearch("");
+                            setPickerOpen(true);
+                          }}
+                        >
+                          <Text style={styles.changeCustLink}>
+                            {t.speak.notThisCustomer(selectedCustomer.name.split(" ")[0])}
+                          </Text>
+                        </Pressable>
                       </View>
                     </View>
 
-                    <EditorialBadge
-                      tone={draftType === "credit" ? "warning" : "success"}
-                      label={draftType === "credit" ? t.common.creditType : t.common.paymentType}
+                    <Chip
+                      tone={draftType === "credit" ? "saffron" : "green"}
+                      label={draftType === "credit" ? t.speak.creditChip : t.speak.paidChip}
                     />
                   </View>
 
-                  {/* Candidate Switcher */}
-                  {pickerOpen && (
-                    <View style={styles.candidateBox}>
-                      {response.result.candidates.map((cand) => (
-                        <Pressable
-                          key={cand.customerId}
-                          onPress={() => {
-                            setSelectedCustomer(cand);
-                            setPickerOpen(false);
-                          }}
-                          style={styles.candidateRow}
-                        >
-                          <Text style={styles.candidateName}>{cand.name}</Text>
-                          <Text style={styles.candidateBal}>{formatINR(cand.balance)}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  )}
-
-                  {/* Amount & New Balance Box */}
+                  {/* Amount & New Balance Preview */}
                   <View style={styles.amountBox}>
                     <View>
                       <Text style={styles.uppercaseLabel}>{t.common.amount}</Text>
-                      <Text style={styles.draftAmount}>{formatINR(draftAmount)}</Text>
+                      <Amount value={draftAmount} size={32} />
                     </View>
                     <View style={{ alignItems: "flex-end" }}>
                       <Text style={styles.uppercaseLabel}>{t.speak.newBalance}</Text>
@@ -537,62 +726,49 @@ export default function SpeakScreen() {
                   )}
                 </EditorialCard>
 
-                {undoBanner && (
-                  <UndoSnackbar message={undoBanner.message} onAction={handleUndoSave} busy={undoing} />
-                )}
-
-                {!undoBanner && (
+                {!undoBanner && !undoSuccessMsg && (
                   <View style={{ gap: 8 }}>
                     <View style={styles.bottomBtnRow}>
-                      <EditorialButton
+                      <SecondaryButton
                         title={t.speak.editBtn}
-                        variant="secondary"
                         onPress={openEditModal}
+                        style={{ flex: 1, width: "auto" }}
                       />
-                      <EditorialButton
+                      <PrimaryButton
                         title={t.speak.confirmSaveBtn}
-                        loading={saving}
+                        loading={addKhataMutation.isPending}
                         disabled={paymentExceeds}
                         onPress={() => void handleSaveDraft()}
-                        style={{ flex: 1 }}
+                        style={{ flex: 1.4, width: "auto" }}
                       />
                     </View>
-                    <Pressable
-                      onPress={() => {
-                        stopAllSpeech();
-                        setStep("listening");
-                      }}
-                      style={styles.cancelLinkWrap}
-                    >
-                      <Text style={styles.cancelLinkText}>{t.speak.wrongCancel}</Text>
-                    </Pressable>
+                    <View style={styles.cancelLinkWrap}>
+                      <TextLink title={t.speak.wrongCancel} onPress={goToIdle} />
+                    </View>
                   </View>
                 )}
 
-                {undoBanner && (
-                  <EditorialButton
-                    title={t.speak.speakAnother}
-                    variant="secondary"
-                    onPress={() => {
-                      setUndoBanner(null);
-                      setStep("listening");
-                    }}
-                  />
+                {(undoBanner || undoSuccessMsg) && (
+                  <SecondaryButton title={t.speak.speakAnother} onPress={goToIdle} />
                 )}
               </>
             )}
 
-            {/* B) OTHER INTENTS (khata_balance, khata_total, sales, navigate, needs_input, unknown) */}
+            {/* B) OTHER INTENTS (khata_query, sales_query, navigate, unknown) -> REPLY BUBBLE WITH SPEAKER */}
             {response.result.kind !== "khata_draft" && (
-              <EditorialCard borderColor={COLORS.inkPrimary} style={{ gap: 12 }}>
+              <EditorialCard borderColor={COLORS.primary} style={{ gap: 12 }}>
                 <View style={styles.replyHeader}>
                   <EditorialBadge
                     tone="accent"
                     label={t.speak.intentLabels[response.intent.intent]}
                   />
-                  <Text style={styles.timingLabel}>
-                    {response.intentSource} · {(response.timings.totalMs / 1000).toFixed(1)}s
-                  </Text>
+                  <Pressable
+                    onPress={() => replayAudio(response)}
+                    accessibilityLabel={t.speak.replayAccessibility}
+                    style={styles.speakerBtn}
+                  >
+                    <VolumeIcon size={18} color={COLORS.primary} />
+                  </Pressable>
                 </View>
 
                 <Text style={styles.replyMainText}>{response.replyText}</Text>
@@ -601,7 +777,7 @@ export default function SpeakScreen() {
                   <View style={styles.amountBox}>
                     <View>
                       <Text style={styles.uppercaseLabel}>{t.speak.todaysSalesLabel}</Text>
-                      <Text style={styles.draftAmount}>{formatINR(response.result.todaySales)}</Text>
+                      <Amount value={response.result.todaySales} size={28} />
                     </View>
                     <View style={{ alignItems: "flex-end" }}>
                       <Text style={styles.uppercaseLabel}>{t.speak.paymentsLabel}</Text>
@@ -614,14 +790,17 @@ export default function SpeakScreen() {
                   <View style={styles.amountBox}>
                     <View>
                       <Text style={styles.uppercaseLabel}>{response.result.customer.name}</Text>
-                      <Text style={styles.draftAmount}>{formatINR(response.result.balance)}</Text>
+                      <Amount value={response.result.balance} size={28} />
                     </View>
                     <EditorialButton
                       title={t.speak.openLedger}
                       variant="secondary"
                       onPress={() => {
                         if (response.result.kind === "khata_balance") {
-                          router.push({ pathname: "/customer/[id]", params: { id: response.result.customer.customerId } });
+                          router.push({
+                            pathname: "/customer/[id]",
+                            params: { id: response.result.customer.customerId },
+                          });
                         }
                       }}
                     />
@@ -634,7 +813,7 @@ export default function SpeakScreen() {
                       <Text style={styles.uppercaseLabel}>
                         {t.speak.totalDueCustomers(response.result.customersWithDues)}
                       </Text>
-                      <Text style={styles.draftAmount}>{formatINR(response.result.totalDue)}</Text>
+                      <Amount value={response.result.totalDue} size={28} />
                     </View>
                     <EditorialButton
                       title={t.speak.openKhata}
@@ -644,59 +823,126 @@ export default function SpeakScreen() {
                   </View>
                 )}
 
-                {response.result.kind === "needs_input" && response.result.missing === "amount" && (
-                  <View style={styles.typeRow}>
-                    <TextInput
-                      value={missingInput}
-                      onChangeText={setMissingInput}
-                      keyboardType="numeric"
-                      placeholder={t.speak.enterAmountPlaceholder}
-                      style={styles.typeInput}
-                    />
-                    <EditorialButton
-                      title={t.common.send}
-                      onPress={() => {
-                        const prefix =
-                          response.result.kind === "needs_input" && response.result.customerName
-                            ? `${response.result.customerName} ka ${missingInput} ${
-                                response.result.entryType === "payment" ? "jama" : "udhaar"
-                              }`
-                            : `${missingInput} aaya kya?`;
-                        setMissingInput("");
-                        void runTextCommand(prefix);
-                      }}
-                    />
-                  </View>
-                )}
-
                 {response.navigateTo && (
-                  <EditorialButton
+                  <PrimaryButton
                     title={t.speak.openScreen(response.navigateTo)}
                     onPress={() => {
-                      if (response.navigateTo === "restock") router.push("/(tabs)/stock");
-                      else if (response.navigateTo === "regulars") {
-                        router.push({ pathname: "/(tabs)/suggestions", params: { filter: "regulars" } });
-                      } else if (response.navigateTo === "briefing") router.push("/briefing");
-                      else if (response.navigateTo === "khata") router.push("/(tabs)/khata");
+                      clearPendingNav();
+                      if (response.navigateTo) {
+                        router.push(resolveRouteForNavigateTo(response.navigateTo));
+                      }
                     }}
                   />
                 )}
 
-                <EditorialButton
-                  title={t.speak.askSomethingElse}
-                  variant="secondary"
-                  onPress={() => setStep("listening")}
-                />
+                <SecondaryButton title={t.speak.askSomethingElse} onPress={goToIdle} />
               </EditorialCard>
             )}
           </View>
         )}
       </ScrollView>
 
-      {/* Edit Khata Draft Modal */}
-      <Modal visible={editOpen} transparent animationType="fade" onRequestClose={() => setEditOpen(false)}>
+      {/* Undo Snackbar after saving Voice Khata entry */}
+      {undoBanner && (
+        <Snackbar
+          message={undoBanner.message}
+          onUndo={() => void handleUndoSave()}
+          undoLabel={undoKhataMutation.isPending ? "..." : t.common.undo}
+        />
+      )}
+      {!undoBanner && undoSuccessMsg && <Snackbar message={undoSuccessMsg} />}
+
+      {/* Mic Permission Friendly Hindi Explanation Modal */}
+      <Modal
+        visible={micExplainerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMicExplainerOpen(false)}
+      >
         <View style={styles.modalBackdrop}>
-          <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
+          <EditorialCard style={{ gap: 12 }} borderColor={COLORS.primary}>
+            <View style={styles.permIconWrap}>
+              <MicIcon size={24} color={COLORS.primary} />
+            </View>
+            <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+              {t.speak.micPermissionTitle}
+            </Text>
+            <Text style={styles.permBody}>{t.speak.micPermissionBody}</Text>
+            <View style={styles.bottomBtnRow}>
+              <SecondaryButton
+                title={t.common.cancel}
+                onPress={() => setMicExplainerOpen(false)}
+                style={{ flex: 1, width: "auto" }}
+              />
+              <PrimaryButton
+                title={t.speak.micPermissionAllow}
+                onPress={() => void handleConfirmPermission()}
+                style={{ flex: 1.4, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
+
+      {/* Change Customer Candidate Bottom Sheet */}
+      <Modal
+        visible={pickerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPickerOpen(false)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.inkPrimary}>
+            <View style={styles.sheetHeader}>
+              <Text style={[styles.cardTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.speak.changeCustomerTitle}
+              </Text>
+              <Pressable onPress={() => setPickerOpen(false)} hitSlop={8}>
+                <Text style={styles.closeX}>✕</Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={pickerSearch}
+              onChangeText={setPickerSearch}
+              placeholder={t.speak.searchCustomerPlaceholder}
+              placeholderTextColor={COLORS.inkMuted}
+              style={styles.sheetSearchInput}
+              autoFocus
+            />
+
+            <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">
+              {searchingCust ? (
+                <Text style={styles.micHint}>{t.speak.searchingCustomers}</Text>
+              ) : searchResults.length > 0 ? (
+                searchResults.map((cand) => (
+                  <Pressable
+                    key={cand.customerId}
+                    onPress={() => {
+                      setSelectedCustomer(cand);
+                      setPickerOpen(false);
+                    }}
+                    style={({ pressed }) => [styles.candidateRow, pressed && styles.pressedChip]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                      <Avatar name={cand.name} size={36} />
+                      <Text style={styles.candidateName}>{cand.name}</Text>
+                    </View>
+                    <Text style={styles.candidateBal}>{formatINR(cand.balance)}</Text>
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={styles.micHint}>{t.speak.noCustomersFound}</Text>
+              )}
+            </ScrollView>
+          </EditorialCard>
+        </View>
+      </Modal>
+
+      {/* Edit Khata Draft Bottom Sheet Modal */}
+      <Modal visible={editOpen} transparent animationType="slide" onRequestClose={() => setEditOpen(false)}>
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.inkPrimary}>
             <Text
               style={[
                 styles.cardTitle,
@@ -712,7 +958,7 @@ export default function SpeakScreen() {
                 style={[styles.stepBtn, editTypeVal === "credit" && styles.stepBtnActive]}
               >
                 <Text style={[styles.stepText, editTypeVal === "credit" && styles.stepTextActive]}>
-                  {t.common.creditType}
+                  {t.speak.creditChip}
                 </Text>
               </Pressable>
               <Pressable
@@ -720,7 +966,7 @@ export default function SpeakScreen() {
                 style={[styles.stepBtn, editTypeVal === "payment" && styles.stepBtnActive]}
               >
                 <Text style={[styles.stepText, editTypeVal === "payment" && styles.stepTextActive]}>
-                  {t.common.paymentType}
+                  {t.speak.paidChip}
                 </Text>
               </Pressable>
             </View>
@@ -730,18 +976,26 @@ export default function SpeakScreen() {
               onChangeText={setEditAmtText}
               keyboardType="numeric"
               placeholder={t.common.amountInRupees}
-              style={styles.typeInput}
+              style={styles.sheetSearchInput}
             />
             <TextInput
               value={editNoteText}
               onChangeText={setEditNoteText}
               placeholder={t.speak.notePlaceholder}
-              style={styles.typeInput}
+              style={styles.sheetSearchInput}
             />
 
             <View style={styles.bottomBtnRow}>
-              <EditorialButton title={t.common.cancel} variant="secondary" onPress={() => setEditOpen(false)} />
-              <EditorialButton title={t.common.apply} onPress={applyEditModal} style={{ flex: 1 }} />
+              <SecondaryButton
+                title={t.common.cancel}
+                onPress={() => setEditOpen(false)}
+                style={{ flex: 1, width: "auto" }}
+              />
+              <PrimaryButton
+                title={t.common.apply}
+                onPress={applyEditModal}
+                style={{ flex: 1, width: "auto" }}
+              />
             </View>
           </EditorialCard>
         </View>
@@ -755,19 +1009,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.canvasPrimary,
   },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   content: {
     padding: SPACING.md,
-    paddingBottom: 36,
+    paddingBottom: 120,
     gap: SPACING.md,
   },
   stepper: {
@@ -787,7 +1031,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepBtnActive: {
-    backgroundColor: COLORS.inkPrimary,
+    backgroundColor: COLORS.primary,
   },
   stepText: {
     fontFamily: FONTS.medium,
@@ -800,10 +1044,31 @@ const styles = StyleSheet.create({
   stepSection: {
     gap: SPACING.md,
   },
+  followUpCard: {
+    backgroundColor: COLORS.accentSoft,
+    gap: 8,
+  },
+  replyBubbleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  followUpTranscript: {
+    flex: 1,
+    fontFamily: FONTS.serifItalic,
+    fontSize: 14,
+    color: COLORS.inkSecondary,
+  },
   listenCard: {
     alignItems: "center",
     gap: 18,
     paddingVertical: 28,
+  },
+  micRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
   },
   micStage: {
     width: 96,
@@ -815,40 +1080,49 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: 96,
     height: 96,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.accentPrimary,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
   },
   bigMicBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.inkPrimary,
+    width: 72,
+    height: 72,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   bigMicRecording: {
-    backgroundColor: COLORS.errorInk,
+    backgroundColor: COLORS.warning,
+  },
+  keyboardToggleBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.white,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  keyboardToggleActive: {
+    backgroundColor: COLORS.primary,
+  },
+  waveBarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+  },
+  waveBar: {
+    width: 6,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
   },
   micHint: {
     fontFamily: FONTS.regular,
-    fontSize: 13,
+    fontSize: 14,
     color: COLORS.inkSecondary,
-    textAlign: "center",
-  },
-  quoteBox: {
-    width: "100%",
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.canvasAlt,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    padding: SPACING.md,
-    alignItems: "center",
-  },
-  quoteText: {
-    fontFamily: FONTS.serifItalic,
-    fontSize: 18,
-    lineHeight: 26,
-    color: COLORS.inkPrimary,
     textAlign: "center",
   },
   uppercaseLabel: {
@@ -865,14 +1139,14 @@ const styles = StyleSheet.create({
   },
   typeInput: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.white,
     paddingHorizontal: 12,
     fontFamily: FONTS.regular,
-    fontSize: 14,
+    fontSize: 16,
     color: COLORS.inkPrimary,
   },
   chipsWrap: {
@@ -881,9 +1155,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sampleChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: RADII.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.canvasAlt,
     borderWidth: 1,
     borderColor: COLORS.borderDefault,
@@ -893,7 +1167,7 @@ const styles = StyleSheet.create({
   },
   sampleChipText: {
     fontFamily: FONTS.regular,
-    fontSize: 12,
+    fontSize: 13,
     color: COLORS.inkPrimary,
   },
   processingCard: {
@@ -904,10 +1178,10 @@ const styles = StyleSheet.create({
   waveBox: {
     width: 56,
     height: 56,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.accentSoft,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.canvasAlt,
     borderWidth: 1,
-    borderColor: COLORS.accentPrimary,
+    borderColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -923,11 +1197,11 @@ const styles = StyleSheet.create({
   },
   transcriptChip: {
     borderRadius: RADII.lg,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.accentSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderDefault,
+    borderColor: COLORS.saffron,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -942,16 +1216,19 @@ const styles = StyleSheet.create({
   transcriptText: {
     flex: 1,
     fontFamily: FONTS.serifItalic,
-    fontSize: 14,
+    fontSize: 16,
     color: COLORS.inkPrimary,
   },
   reRecordText: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.inkPrimary,
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.primary,
     textDecorationLine: "underline",
   },
   cardHeaderBorder: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderSubtle,
@@ -960,6 +1237,16 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.hindiBold,
     fontSize: 18,
     color: COLORS.inkPrimary,
+  },
+  speakerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+    alignItems: "center",
+    justifyContent: "center",
   },
   custRow: {
     flexDirection: "row",
@@ -972,23 +1259,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 170,
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-  },
-  custAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.canvasAlt,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
     alignItems: "center",
-    justifyContent: "center",
-  },
-  custAvatarText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 17,
-    color: COLORS.inkPrimary,
+    gap: 10,
   },
   custName: {
     fontFamily: FONTS.bold,
@@ -997,28 +1269,22 @@ const styles = StyleSheet.create({
   },
   changeCustLink: {
     fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
+    fontSize: 13,
+    color: COLORS.primary,
     textDecorationLine: "underline",
-  },
-  candidateBox: {
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    backgroundColor: COLORS.canvasAlt,
-    overflow: "hidden",
   },
   candidateRow: {
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.borderDefault,
+    borderBottomColor: COLORS.borderSubtle,
   },
   candidateName: {
     fontFamily: FONTS.medium,
-    fontSize: 14,
+    fontSize: 15,
     color: COLORS.inkPrimary,
   },
   candidateBal: {
@@ -1037,15 +1303,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  draftAmount: {
-    fontFamily: FONTS.display,
-    fontSize: 32,
-    lineHeight: 38,
-    color: COLORS.inkPrimary,
-  },
   newBalText: {
     fontFamily: FONTS.bold,
-    fontSize: 18,
+    fontSize: 17,
     color: COLORS.inkPrimary,
   },
   warnBox: {
@@ -1057,38 +1317,27 @@ const styles = StyleSheet.create({
   },
   warnText: {
     fontFamily: FONTS.medium,
-    fontSize: 13,
+    fontSize: 14,
     color: COLORS.warningInk,
   },
   bottomBtnRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
   },
   cancelLinkWrap: {
     minHeight: 40,
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelLinkText: {
-    fontFamily: FONTS.medium,
-    fontSize: 14,
-    color: COLORS.inkSecondary,
-    textDecorationLine: "underline",
-  },
   replyHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  timingLabel: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    color: COLORS.inkSecondary,
-  },
   replyMainText: {
     fontFamily: FONTS.hindiSemibold,
     fontSize: 17,
-    lineHeight: 25,
+    lineHeight: 26,
     color: COLORS.inkPrimary,
   },
   modalBackdrop: {
@@ -1096,5 +1345,51 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(28, 25, 23, 0.45)",
     justifyContent: "center",
     padding: SPACING.md,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(28, 25, 23, 0.45)",
+    justifyContent: "flex-end",
+  },
+  sheetCard: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    gap: 12,
+    paddingBottom: 28,
+  },
+  sheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  closeX: {
+    fontSize: 18,
+    color: COLORS.inkSecondary,
+    paddingHorizontal: 6,
+  },
+  sheetSearchInput: {
+    minHeight: 46,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.regular,
+    fontSize: 16,
+    color: COLORS.inkPrimary,
+  },
+  permIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.canvasAlt,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  permBody: {
+    fontFamily: FONTS.hindiRegular,
+    fontSize: 16,
+    lineHeight: 24,
+    color: COLORS.inkSecondary,
   },
 });

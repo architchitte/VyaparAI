@@ -3,9 +3,23 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, getApiBaseUrl, getDemoDataStatus, useDemoData } from "@/api/client";
 import { diagnosticEndpoints, runDiagnosticEndpoint, type DiagnosticEndpoint } from "@/api/diagnostics";
+import type { VoiceCommandResponse } from "@/api/types";
 import { useApp } from "@/context/AppContext";
 import { Card, Chip, ScreenHeader, SecondaryButton } from "@/components/FoundationUI";
 import { COLORS, FONTS, SPACING } from "@/theme/tokens";
+
+const SMOKE_VOICE_PHRASES = [
+  "Suresh ka 200 udhaar likh do",
+  "Suresh ne 500 de diye",
+  "Sureshla don sho udhari lihi",
+  "500 aaya kya?",
+  "Deepak ka kitna baaki hai?",
+  "aaj kitna bika?",
+  "kal ke liye kya mangwana hai?",
+  "kaun customer nahi aa raha?",
+  "aaj ka hisaab sunao",
+  "340 aaya kya",
+];
 
 const exampleBodies: Record<string, unknown> = {
   paymentLink: { amount: 50, purpose: "other", description: "VyaparAI demo" },
@@ -41,12 +55,26 @@ export default function DevScreen() {
   const [input, setInput] = useState("{}");
   const [result, setResult] = useState<string>("");
   const [running, setRunning] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState<string | null>(null);
+  const [voiceOutput, setVoiceOutput] = useState<VoiceCommandResponse | { error: string } | null>(null);
 
   const readHealth = async () => {
     setHealthBusy(true);
     try { setHealth(await api.health()); }
     catch (error) { setHealth({ error: error instanceof Error ? error.message : String(error) }); }
     finally { setHealthBusy(false); }
+  };
+
+  const runVoicePhrase = async (phrase: string) => {
+    setVoiceBusy(phrase);
+    try {
+      const out = await api.voiceTextCommand(phrase, undefined, true);
+      setVoiceOutput(out);
+    } catch (error) {
+      setVoiceOutput({ error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setVoiceBusy(null);
+    }
   };
 
   const run = async (id: string) => {
@@ -92,6 +120,46 @@ export default function DevScreen() {
       <Card><View style={styles.row}><Text style={styles.heading}>/health</Text><SecondaryButton title={healthBusy ? "Checking…" : "Check"} onPress={() => void readHealth()} disabled={healthBusy} style={styles.smallButton} /></View>
         <Text selectable style={styles.json}>{health === null ? "Tap Check to call /health" : JSON.stringify(health, null, 2)}</Text>
       </Card>
+
+      {/* Voice Test Phrases (smoke-voice phrases with timings) */}
+      <Card>
+        <Text style={styles.heading}>Voice smoke test phrases</Text>
+        <Text style={styles.caption}>Tap a phrase to send {"{ text }"} to POST /voice/command and view timings.</Text>
+        <View style={styles.phrasesWrap}>
+          {SMOKE_VOICE_PHRASES.map((phrase) => (
+            <Pressable
+              key={phrase}
+              onPress={() => void runVoicePhrase(phrase)}
+              disabled={voiceBusy !== null}
+              style={[styles.phraseChip, voiceBusy === phrase && styles.phraseChipBusy]}
+            >
+              <Text style={styles.phraseChipText}>
+                {voiceBusy === phrase ? `⏳ ${phrase}` : phrase}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {voiceOutput && (
+          <View style={styles.voiceOutBox}>
+            {"error" in voiceOutput ? (
+              <Text style={styles.write}>{voiceOutput.error}</Text>
+            ) : (
+              <>
+                <Text style={styles.timingLine}>
+                  {`total: ${voiceOutput.timings.totalMs}ms · stt: ${voiceOutput.timings.sttMs}ms · llm: ${voiceOutput.timings.llmMs}ms · action: ${voiceOutput.timings.actionMs}ms · tts: ${voiceOutput.timings.ttsMs}ms`}
+                </Text>
+                <Text style={styles.caption}>
+                  {`${voiceOutput.intent.intent} (${voiceOutput.intentSource}) → ${voiceOutput.replyText}`}
+                </Text>
+                <Text selectable style={styles.json}>
+                  {JSON.stringify(voiceOutput, null, 2)}
+                </Text>
+              </>
+            )}
+          </View>
+        )}
+      </Card>
+
       <Text style={styles.heading}>API endpoints · एपीआई</Text>
       <Text style={styles.caption}>Tap an endpoint to load a sample. Replace PASTE_ID with an ID from Khata, Proposals or Restock, then run it. Write actions need an explicit confirmation.</Text>
       <TextInput multiline value={input} onChangeText={setInput} style={styles.input} placeholder='{"amount": 50}' accessibilityLabel="Endpoint JSON input" autoCapitalize="none" />
@@ -108,9 +176,15 @@ const styles = StyleSheet.create({
   label: { fontFamily: FONTS.semibold, color: COLORS.inkSecondary, fontSize: 12, letterSpacing: 0.7 },
   value: { fontFamily: FONTS.medium, color: COLORS.inkPrimary, fontSize: 16, marginTop: 4 },
   row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACING.sm, marginTop: SPACING.sm },
-  caption: { fontFamily: FONTS.regular, color: COLORS.inkSecondary, fontSize: 13, lineHeight: 19 },
+  caption: { fontFamily: FONTS.regular, color: COLORS.inkSecondary, fontSize: 13, lineHeight: 19, marginTop: 4 },
   heading: { fontFamily: FONTS.bold, color: COLORS.inkPrimary, fontSize: 18, flex: 1 },
   smallButton: { width: 120 },
+  phrasesWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  phraseChip: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: COLORS.borderDefault, backgroundColor: COLORS.canvasAlt },
+  phraseChipBusy: { borderColor: COLORS.primary, backgroundColor: COLORS.accentSoft },
+  phraseChipText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.inkPrimary },
+  voiceOutBox: { marginTop: 12, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: COLORS.borderDefault, backgroundColor: COLORS.canvasAlt },
+  timingLine: { fontFamily: FONTS.mono, fontSize: 12, color: COLORS.primary },
   json: { fontFamily: FONTS.mono, fontSize: 12, lineHeight: 18, color: COLORS.inkPrimary, marginTop: SPACING.sm },
   input: { minHeight: 74, borderColor: COLORS.borderStrong, borderWidth: 1, borderRadius: 12, padding: 12, fontFamily: FONTS.mono, fontSize: 14, color: COLORS.inkPrimary, backgroundColor: COLORS.white },
   endpoint: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, minHeight: 48, borderColor: COLORS.borderDefault, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, backgroundColor: COLORS.white },

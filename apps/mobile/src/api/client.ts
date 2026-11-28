@@ -277,7 +277,7 @@ export const api = {
     } else {
       const cleanUri = audioUri.split("?")[0];
       const ext = cleanUri.split(".").pop()?.toLowerCase() || "m4a";
-      const mime = ext === "wav" ? "audio/wav" : ext === "mp3" ? "audio/mpeg" : ext === "caf" ? "audio/x-caf" : "audio/x-m4a";
+      const mime = ext === "wav" ? "audio/wav" : ext === "mp3" ? "audio/mpeg" : ext === "caf" ? "audio/x-caf" : "audio/m4a";
       form.append("audio", {
         uri: audioUri,
         name: `voice.${ext}`,

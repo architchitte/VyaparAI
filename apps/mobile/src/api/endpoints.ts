@@ -43,8 +43,14 @@ export const dispatchMessages = api.dispatchMessages;
 export const createTestProposal = api.createTestProposal;
 export const getAudit = api.audit;
 export const getStock = api.stock;
-export const voiceCommand = (body: { text: string; language?: AppLanguage; tts?: boolean }) =>
-  api.voiceTextCommand(body.text, body.language, body.tts);
+export const voiceCommand = (
+  body:
+    | { text: string; language?: AppLanguage; tts?: boolean }
+    | { audioUri: string; text?: string; language?: AppLanguage; tts?: boolean },
+) =>
+  "audioUri" in body
+    ? api.voiceAudioCommand(body.audioUri, { language: body.language, text: body.text, tts: body.tts })
+    : api.voiceTextCommand(body.text, body.language, body.tts);
 export const voiceAudioCommand = api.voiceAudioCommand;
 export const tts = api.tts;
 

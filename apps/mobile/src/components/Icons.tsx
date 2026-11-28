@@ -47,6 +47,15 @@ export function MicIcon({ size = 20, color = COLORS.inkPrimary, strokeWidth = 1.
   );
 }
 
+export function KeyboardIcon({ size = 20, color = COLORS.inkPrimary, strokeWidth = 1.5 }: IconProps) {
+  return (
+    <Svg {...base(size, color, strokeWidth)}>
+      <Rect width="20" height="14" x="2" y="5" rx="2" />
+      <Path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 13h10" />
+    </Svg>
+  );
+}
+
 export function BulbIcon({ size = 20, color = COLORS.inkPrimary, strokeWidth = 1.5 }: IconProps) {
   return (
     <Svg {...base(size, color, strokeWidth)}>

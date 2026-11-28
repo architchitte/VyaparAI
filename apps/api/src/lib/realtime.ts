@@ -17,7 +17,15 @@ let io: Server | undefined;
 export const merchantRoom = (merchantId: string) => `merchant:${merchantId}`;
 
 export function initRealtime(server: HttpServer): Server {
-  io = new Server(server, { cors: { origin: "*" } });
+  io = new Server(server, {
+    cors: { origin: "*" }, // Expo app / LAN phone / tunnel URL are all other origins
+    // WebSocket first, long-polling fallback. Both pass through `cloudflared tunnel` (it proxies
+    // WebSocket upgrades); polling also works through proxies that strip upgrades.
+    transports: ["websocket", "polling"],
+    allowUpgrades: true,
+    pingInterval: 20_000, // below cloudflared / mobile-network idle timeouts
+    pingTimeout: 20_000,
+  });
   io.on("connection", (socket) => {
     const join = (id: unknown) => {
       const merchantId = typeof id === "string" && UUID_RE.test(id) ? id : env.DEMO_MERCHANT_ID;

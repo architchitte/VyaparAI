@@ -5,6 +5,7 @@ import { errorHandler, routeNotFound } from "./lib/errors";
 import { requestLogger } from "./lib/logger";
 import { merchantContext } from "./lib/merchant";
 import { auditRouter } from "./routes/audit";
+import { briefingRouter } from "./routes/briefing";
 import { customersRouter } from "./routes/customers";
 import { demoRouter } from "./routes/demo";
 import { devRouter } from "./routes/dev";
@@ -12,10 +13,14 @@ import { healthRouter } from "./routes/health";
 import { homeRouter } from "./routes/home";
 import { khataRouter } from "./routes/khata";
 import { llmRouter } from "./routes/llm";
+import { loanScoreRouter } from "./routes/loanScore";
 import { mockPaytmRouter } from "./routes/mockPaytm";
 import { paymentLinksRouter } from "./routes/paymentLinks";
 import { paytmRouter } from "./routes/paytm";
 import { proposalsRouter } from "./routes/proposals";
+import { regularsRouter } from "./routes/regulars";
+import { remindersRouter } from "./routes/reminders";
+import { restockRouter } from "./routes/restock";
 import { stockRouter } from "./routes/stock";
 import { transactionsRouter } from "./routes/transactions";
 import { voiceRouter } from "./routes/voice";
@@ -46,6 +51,12 @@ export function createApp() {
   app.use(auditRouter);
   app.use(stockRouter);
   app.use(voiceRouter);
+  // Stubs (meta.stub = true): final shapes, fixture data. Real logic replaces the bodies later.
+  app.use(remindersRouter);
+  app.use(regularsRouter);
+  app.use(restockRouter);
+  app.use(briefingRouter);
+  app.use(loanScoreRouter);
   if (env.NODE_ENV !== "production") app.use(devRouter);
 
   app.use(routeNotFound);

@@ -1,5 +1,6 @@
-# dependencies
+# dependencies (each app has its own package-lock.json; the root has none, see .npmrc)
 node_modules/
+/package-lock.json
 
 # env / secrets
 .env
@@ -11,6 +12,7 @@ dist/
 build/
 
 # expo / react native
+.expo
 .expo/
 .expo-shared/
 web-build/
@@ -29,6 +31,9 @@ yarn-error.log*
 *.log
 .DS_Store
 Thumbs.db
+
+# Claude Code: personal settings stay local (shared .claude/settings.json is committed)
+.claude/settings.local.json
 
 # editors
 .vscode/*

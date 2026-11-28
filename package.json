@@ -6,23 +6,19 @@
   "scripts": {
     "postinstall": "node scripts/install-apps.mjs",
     "install:all": "node scripts/install-apps.mjs",
-    "dev:api": "npm run dev --prefix apps/api",
-    "dev:api:mock": "npm run dev:mock --prefix apps/api",
-    "dev:mobile": "npm run start --prefix apps/mobile",
-    "typecheck": "run-s typecheck:api typecheck:mobile",
-    "typecheck:api": "npm run typecheck --prefix apps/api",
-    "typecheck:mobile": "npm run typecheck --prefix apps/mobile",
-    "migrate": "npm run migrate --prefix apps/api",
-    "seed": "npm run seed --prefix apps/api --",
-    "smoke": "npm run smoke --prefix apps/api --",
-    "smoke:voice": "npm run smoke:voice --prefix apps/api --",
-    "smoke:payments": "npm run smoke:payments --prefix apps/api --"
+    "dev:api": "npm --prefix apps/api run dev",
+    "dev:api:mock": "npm --prefix apps/api run dev:mock",
+    "dev:mobile": "npm --prefix apps/mobile run start",
+    "typecheck": "node scripts/run-seq.mjs typecheck:api typecheck:mobile",
+    "typecheck:api": "npm --prefix apps/api run typecheck",
+    "typecheck:mobile": "npm --prefix apps/mobile run typecheck",
+    "migrate": "npm --prefix apps/api run migrate",
+    "seed": "npm --prefix apps/api run seed --",
+    "smoke": "npm --prefix apps/api run smoke --",
+    "smoke:voice": "npm --prefix apps/api run smoke:voice --",
+    "smoke:payments": "npm --prefix apps/api run smoke:payments --"
   },
   "engines": {
     "node": ">=20"
-  },
-  "devDependencies": {
-    "cross-env": "^10.1.0",
-    "npm-run-all2": "^8.0.4"
   }
 }

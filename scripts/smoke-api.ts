@@ -6,11 +6,18 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { briefingAudioResponse, briefingResponse } from "../apps/api/src/contracts/briefing";
+import { envelope, type Schema } from "../apps/api/src/contracts/common";
+import { loanScoreResponse } from "../apps/api/src/contracts/loanScore";
+import { regularsProposeResponse, regularsResponse } from "../apps/api/src/contracts/regulars";
+import { remindAllResponse, remindResponse } from "../apps/api/src/contracts/reminders";
+import { restockProposeResponse, restockResponse } from "../apps/api/src/contracts/restock";
+import { io } from "../apps/api/src/lib/realtimeClient";
 
 const BASE = (process.argv[2] ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 const SRC = path.join(__dirname, "..", "apps", "api", "src");
 
-type ApiResult<T = any> = { status: number; data?: T; error?: { code: string; message: string } };
+type ApiResult<T = any> = { status: number; data?: T; meta?: { stub?: boolean }; error?: { code: string; message: string } };
 
 let passed = 0;
 const failures: string[] = [];
@@ -31,8 +38,26 @@ async function api<T = any>(method: string, url: string, body?: unknown, headers
     headers: { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const json = (await res.json()) as { data?: T; error?: { code: string; message: string } };
+  const json = (await res.json()) as { data?: T; meta?: { stub?: boolean }; error?: { code: string; message: string } };
   return { status: res.status, ...json };
+}
+
+/** Status + full envelope validated against the contract schema (docs/api.md). */
+function checkContract(name: string, result: ApiResult, status: number, schema: Schema): void {
+  const parsed = envelope(schema).safeParse({ data: result.data, ...(result.meta ? { meta: result.meta } : {}) });
+  const issue = parsed.success ? "" : parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+  check(name, result.status === status && parsed.success,
+    result.status !== status ? `status ${result.status} ${result.error?.code ?? ""}` : issue || (result.meta?.stub ? "stub" : "live"));
+}
+
+/** Connect with one Socket.IO transport and wait for the "joined" ack (room merchant:<id>). */
+function socketJoins(transport: "websocket" | "polling"): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = io(BASE, { transports: [transport], reconnection: false, timeout: 5000 });
+    const timer = setTimeout(() => { socket.close(); reject(new Error("no joined event in 5 s")); }, 5000);
+    socket.on("joined", (e: { room: string }) => { clearTimeout(timer); socket.close(); resolve(e.room); });
+    socket.on("connect_error", (err: Error) => { clearTimeout(timer); socket.close(); reject(err); });
+  });
 }
 
 function section(title: string): void {
@@ -152,6 +177,52 @@ async function main(): Promise<void> {
   const stock = await api("GET", "/stock");
   const dead = (stock.data?.items ?? []).filter((i: any) => i.deadStock).map((i: any) => i.name);
   check("dead stock = Oats + Olive Oil", dead.includes("Oats (500g)") && dead.includes("Olive Oil (1L)"), dead.join(", "));
+
+  section("Real-time (Socket.IO)");
+  for (const transport of ["websocket", "polling"] as const) {
+    const room = await socketJoins(transport).catch((err: Error) => `error: ${err.message}`);
+    check(`${transport} → joined merchant room`, room.startsWith("merchant:"), room);
+  }
+
+  section("Upcoming endpoints (contracts; stubs until implemented)");
+  const regulars = await api("GET", "/regulars");
+  checkContract("GET /regulars", regulars, 200, regularsResponse);
+  check("regulars: Mehta ji first, 5 missing", regulars.data?.customers?.[0]?.name === "Mehta ji" && regulars.data?.summary?.missing === 5,
+    `${regulars.data?.customers?.[0]?.name}, missing ${regulars.data?.summary?.missing}`);
+  const regularIds = (regulars.data?.customers ?? []).slice(0, 2).map((c: any) => c.customerId);
+  const proposeRegulars = await api("POST", "/regulars/propose", { customerIds: regularIds });
+  checkContract("POST /regulars/propose → 201", proposeRegulars, 201, regularsProposeResponse);
+  check("one proposal per customer", proposeRegulars.data?.proposalIds?.length === regularIds.length);
+  const badPropose = await api("POST", "/regulars/propose", { customerIds: [] });
+  check("POST /regulars/propose with no ids → 400", badPropose.status === 400);
+
+  const deepak = (khata.data?.customers ?? []).find((c: any) => c.name === "Deepak Tiwari");
+  const remind = await api("POST", `/khata/${deepak?.customerId}/remind`);
+  checkContract("POST /khata/:customerId/remind", remind, 200, remindResponse);
+  check("reminder preview names Deepak Tiwari ₹2,100", /Deepak Tiwari/.test(remind.data?.messagePreview ?? "") && /2,100/.test(remind.data?.messagePreview ?? ""),
+    remind.data?.messagePreview);
+  const remindAll = await api("POST", "/khata/remind-all");
+  checkContract("POST /khata/remind-all", remindAll, 200, remindAllResponse);
+  check("remind-all = 3 customers overdue > 15 days", remindAll.data?.count === 3, `count ${remindAll.data?.count}`);
+
+  const restock = await api("GET", "/restock");
+  checkContract("GET /restock", restock, 200, restockResponse);
+  const restockSuppliers = (restock.data?.suppliers ?? []).map((s: any) => s.name);
+  check("restock: Gupta Traders + Shree Patang Bhandar, Sankranti",
+    restockSuppliers.join() === "Gupta Traders,Shree Patang Bhandar" && /Sankranti/.test(restock.data?.festival?.name ?? ""),
+    `${restockSuppliers.join(", ")}; total ₹${restock.data?.total}`);
+  const restockItems = (restock.data?.suppliers ?? []).flatMap((s: any) => s.items).map((i: any) => ({ itemId: i.itemId, qty: i.suggestedQty }));
+  const proposeRestock = await api("POST", "/restock/propose", { items: restockItems });
+  checkContract("POST /restock/propose → 201", proposeRestock, 201, restockProposeResponse);
+  check("one proposal per supplier", proposeRestock.data?.proposalIds?.length === 2, `${proposeRestock.data?.proposalIds?.length}`);
+
+  checkContract("GET /briefing/today", await api("GET", "/briefing/today"), 200, briefingResponse);
+  checkContract("GET /briefing/today/audio", await api("GET", "/briefing/today/audio"), 200, briefingAudioResponse);
+  checkContract("GET /loan-score", await api("GET", "/loan-score"), 200, loanScoreResponse);
+
+  const pendingAfter = await api("GET", "/proposals?status=pending");
+  check("stubs created no pending proposals", (pendingAfter.data?.proposals ?? []).length === 0,
+    `${pendingAfter.data?.proposals?.length ?? 0} pending`);
 
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) {

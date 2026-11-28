@@ -6,6 +6,13 @@ Read this before every task.
 - Voice-first AI copilot for small Indian kirana shops on Paytm.
 - Paytm Build for India AI Hackathon, Track 1: Merchant Growth AI. Team: **"sudo rm -rf"**.
 
+## Team & ownership (two developers on `main` at the same time)
+- **PraDy (backend):** `apps/api/`, `supabase/`, `scripts/`, `docs/api.md`, root `package.json`, root `CLAUDE.md`, `.gitignore`, `.env.example` files, `design/` (read-only for others).
+- **Harshvardhan (mobile):** `apps/mobile/` (incl. `apps/mobile/CLAUDE.md` and its own `package-lock.json`), `docs/mobile.md`.
+- Nobody edits the other person's files. Commit only your own folders (never `git add .`). Pull with rebase before every push. Commit prefixes `api:` / `mobile:`.
+- No npm workspaces and **no root lockfile** (`.npmrc` has `package-lock=false`; the root has no dependencies). apps/api and apps/mobile each have their own package.json + package-lock.json; install packages inside the app (`npm --prefix apps/api install <pkg>`).
+- **`docs/api.md` is the contract** with mobile: change a shape there first, in the same commit as the code. Zod response schemas for the new feature endpoints are in `apps/api/src/contracts/`; `npm run smoke` validates them.
+
 ## Safety layer (core rule, never break it)
 - The AI only **proposes** actions. Nothing that spends money or messages a customer runs until the merchant approves.
 - Every executed action is written to `audit_log` and can be undone.
@@ -68,7 +75,8 @@ Read this before every task.
 - Time: use lib/time.ts (`startOfToday`, `startOfMonth`, `daysAgo`, `formatAgo`), IST boundaries only.
 - Writes: every write calls `logAudit(...)` inside the same transaction.
 - DB: `getDb()` (postgres.js, numeric → number, pool of 5 warmed at startup by `keepDbWarm()`). **Supabase session pooler allows only 15 clients in total**: never leave extra API copies running (index.ts exits if the port is taken). SQL helpers: `find_recent_payment`, `lapsed_regulars`, `customer_balances`, `khata_balances(merchant)` (FIFO ageing, migration 003).
-- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · `GET /demo/live` · mock only: `GET /mock-paytm/pay/:linkId`, `POST /mock-paytm/pay/:linkId/complete` · dev only: `POST /dev/proposals/test`.
+- Stubs: `GET /regulars`, `POST /regulars/propose`, `POST /khata/:customerId/remind`, `POST /khata/remind-all`, `GET /restock`, `POST /restock/propose`, `GET /briefing/today`, `GET /briefing/today/audio`, `GET /loan-score` answer in their final shape with fixture data from `services/stubs/` and `meta: { stub: true }` (`okStub()` in lib/http.ts). They never write or send anything. A feature task replaces the stub service with real logic (via `createProposal()` for proposals) and switches the route to `ok()`; the contract schema stays.
+- Endpoints: `GET /health` · `GET /llm/test` · `GET /home/summary` · `GET /transactions` · `GET /payments/check` (TODO hook `verifyWithPaytm()` for Task 5) · `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo` · `GET /customers/search` · `POST /customers` · `GET /proposals` · `GET /proposals/:id` · `POST /proposals/:id/approve|reject|undo` · `GET /audit` · `GET /stock` · `POST /voice/command` · `POST /voice/tts` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · `GET /demo/live` · stubs above · mock only: `GET /mock-paytm/pay/:linkId`, `POST /mock-paytm/pay/:linkId/complete` · dev only: `POST /dev/proposals/test`.
 
 ## Payments (Paytm) — apps/api/src/lib/paytm/, services/paymentLinks.ts, services/paytmWebhook.ts
 - `lib/paytm/index.ts` picks `real.ts` (MOCK_PAYTM=false) or `mock.ts` (true); same signatures: `createPaymentLink`, `getTransactionStatus`, `verifyChecksum`. Merchant key server-side only.
@@ -89,7 +97,7 @@ Read this before every task.
 - Names: STT gives Devanagari; `services/names.ts` transliterates and compares phonetic Latin keys ("सुरेश" = "Suresh").
 
 ## Commands
-- `npm install` at the root installs everything (postinstall → scripts/install-apps.mjs)
+- `npm install` at the root installs everything (postinstall → scripts/install-apps.mjs runs `npm install` in apps/api and apps/mobile)
 - `npm run dev:api`: API on http://localhost:4000 (`GET /health`, `GET /llm/test`); `npm run dev:api:mock` with all MOCK_* flags on
 - `npm run dev:mobile`: Expo dev server
 - `npm run migrate`: run supabase/migrations (idempotent)
@@ -97,6 +105,6 @@ Read this before every task.
 - `npm run smoke`: end-to-end checks against the running API (run on freshly seeded data)
 - `npm run smoke:payments [-- --keep]`: Paytm pipeline in MOCK mode (link → cashier → webhook → DB → socket, duplicate + tampered webhooks, udhaar auto-khata, proposal won_back); cleans up its rows
 - `npm run smoke:voice [-- --pace=13]`: voice agent checks (10 phrases, TTS→STT audio loop, payment check); `--pace` keeps Gemini under 5 req/min
-- `npm run typecheck`: api + scripts + mobile
+- `npm run typecheck`: api + scripts + mobile (scripts/run-seq.mjs)
 
 The original setup brief is kept in `docs/setup-brief.md`.

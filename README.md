@@ -10,7 +10,7 @@ The AI only *proposes* actions. Anything that spends money or messages a custome
 apps/api      Express + TypeScript backend (Supabase, Gemini, Sarvam, Paytm, WhatsApp)
 apps/mobile   Expo (React Native + expo-router) app
 design/       Stitch HTML exports the UI is based on
-docs/         Notes and docs
+docs/         api.md (the API contract), mobile.md
 scripts/      migrate.ts, seed.ts (demo data generator) and helpers in scripts/seed/
 supabase/     schema.sql (schema snapshot) and migrations/*.sql
 ```
@@ -24,7 +24,7 @@ supabase/     schema.sql (schema snapshot) and migrations/*.sql
 
 ## Setup
 
-1. **Install dependencies** (root tools, then `apps/api` and `apps/mobile` automatically)
+1. **Install dependencies** (runs `npm install` inside `apps/api` and `apps/mobile`; the root itself has no dependencies and no lockfile)
    ```powershell
    npm install
    ```
@@ -107,7 +107,7 @@ To use the real **Paytm staging** gateway:
 
 | Command | What it does |
 | --- | --- |
-| `npm install` | Install root tools, then api and mobile (postinstall) |
+| `npm install` | Install api and mobile (postinstall; each app has its own lockfile) |
 | `npm run install:all` | Re-install deps for api and mobile |
 | `npm run dev:api` | Start the API with tsx watch |
 | `npm run dev:api:mock` | Same, with all `MOCK_*` flags on (no keys / offline) |
@@ -121,7 +121,39 @@ To use the real **Paytm staging** gateway:
 
 ## API
 
-Every endpoint with request/response examples: [docs/api.md](docs/api.md).
+Every endpoint with request/response examples: [docs/api.md](docs/api.md). It is the contract between backend and mobile.
+Regulars, restock, briefing, loan score and the reminder buttons are **stubs** for now: final response shape, fixture data, `meta: { stub: true }`.
+
+## Team workflow
+
+Two developers push to the same branch (`main`) at the same time. Conflicts are avoided by ownership, not by branches:
+
+| Owner | Files |
+| --- | --- |
+| PraDy (backend) | `apps/api/`, `supabase/`, `scripts/`, `docs/api.md`, root `package.json`, root `CLAUDE.md`, `.gitignore`, `.env.example` files, `design/` (read-only for others) |
+| Harshvardhan (mobile) | `apps/mobile/` (incl. `apps/mobile/CLAUDE.md` and its `package-lock.json`), `docs/mobile.md` |
+
+Rules: nobody edits the other person's files (ask the owner instead); commit only your own folders, **never `git add .`**;
+pull with rebase before every push; commit messages start with `api:` or `mobile:`. API shape changes go into `docs/api.md` first.
+There is no root lockfile and no npm workspaces: install packages inside your app (`npm --prefix apps/api install <pkg>`).
+
+Once per clone:
+
+```powershell
+git config pull.rebase true
+git config rebase.autoStash true
+```
+
+Every push (backend shown; mobile uses `git add apps/mobile docs/mobile.md` and `mobile:`):
+
+```powershell
+git add apps/api supabase scripts docs/api.md
+git commit -m "api: ..."
+git pull --rebase origin main
+git push origin main
+```
+
+If the rebase stops on a conflict, it is in a file you both touched: fix it, `git add <file>`, `git rebase --continue`, then push.
 
 ## Environment variables (API)
 

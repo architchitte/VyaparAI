@@ -1,13 +1,34 @@
 # VyaparAI API
 
 Base URL: `http://localhost:4000` (on a phone: the LAN URL the API prints at startup, e.g. `http://192.168.1.10:4000`).
-The server listens on `0.0.0.0` with CORS enabled.
+The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tunnel: the `https://….trycloudflare.com` URL works for REST and Socket.IO.
+
+**This file is the contract between backend (apps/api) and mobile (apps/mobile).** Shapes change here first, in the same commit as the code. Endpoints marked **STUB** already answer in their final shape with fixture data and `meta: { stub: true }`; when the real logic lands only the data changes. Their zod schemas live in `apps/api/src/contracts/` and `npm run smoke` validates every one.
+
+## Contents
+
+- [Conventions](#conventions)
+- [Health](#health): `GET /health` · `GET /llm/test`
+- [Home](#home): `GET /home/summary`
+- [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
+- [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
+- [Khata (udhaar)](#khata-udhaar): `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo`
+- [Udhaar reminders](#udhaar-reminders-stub) **STUB**: `POST /khata/:customerId/remind` · `POST /khata/remind-all`
+- [Customers](#customers): `GET /customers/search` · `POST /customers`
+- [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo · `POST /dev/proposals/test`
+- [Regulars Radar](#regulars-radar-stub) **STUB**: `GET /regulars` · `POST /regulars/propose`
+- [Festival restock](#festival-restock-stub) **STUB**: `GET /restock` · `POST /restock/propose`
+- [Evening briefing](#evening-briefing-stub) **STUB**: `GET /briefing/today` · `GET /briefing/today/audio`
+- [Loan readiness](#loan-readiness-stub) **STUB**: `GET /loan-score`
+- [Audit](#audit): `GET /audit`
+- [Stock](#stock): `GET /stock`
+- [Voice agent](#voice-agent): `POST /voice/command` · `POST /voice/tts`
 
 ## Conventions
 
 | | |
 | --- | --- |
-| Success | `{ "data": ... }` |
+| Success | `{ "data": ... }`; stub endpoints add `"meta": { "stub": true }` (ignore it or show a "demo data" hint) |
 | Failure | `{ "error": { "code": "SOME_CODE", "message": "Readable text", "details"?: ... } }` |
 | Merchant | Header `x-merchant-id: <uuid>`. If missing, `DEMO_MERCHANT_ID` is used. Every query is scoped to this merchant. |
 | Money | ₹ as JSON numbers (`340`, `14050`) |
@@ -181,20 +202,37 @@ RESPCODE, RESPMSG, PAYMENTMODE, TXNDATE, MERC_UNQ_REF (link id), LINKNOTES (our 
 Projector page: big ₹50 QR (creates a demo link on load and after each payment), live feed animating on `payment:new`
 with a "✓ Verified by Paytm" badge, failed payments in red. Light theme, teal `#0F766E`.
 
-### Real-time (Socket.IO, same port)
+---
+
+## Real-time (Socket.IO)
+
+Socket.IO v4 on the **same URL and port as the REST API** (`EXPO_PUBLIC_API_BASE_URL`, e.g. `http://192.168.1.10:4000` or the `https://….trycloudflare.com` tunnel URL; path `/socket.io`). Transports: WebSocket first, HTTP long-polling fallback (both pass through cloudflared). Server ping every 20 s.
 
 ```js
 import { io } from "socket.io-client";
-const socket = io(API_BASE_URL, { query: { merchantId } }); // joins room merchant:<id> (default DEMO_MERCHANT_ID)
+const socket = io(API_BASE_URL, {
+  transports: ["websocket", "polling"],
+  query: { merchantId },              // optional; default DEMO_MERCHANT_ID
+});
+socket.on("joined", ({ room }) => …); // "merchant:<id>": you now receive this shop's events
+socket.emit("join", { merchantId });  // switch shop / re-join without reconnecting
 socket.on("payment:new", (e) => …);
 ```
 
-| event | payload |
-| --- | --- |
-| `payment:new` | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
-| `payment:failed` / `payment:pending` | same shape |
-| `khata:updated` | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` (also after POST /khata/entries and undo) |
-| `proposal:updated` | `{ proposalId, status }` (e.g. `won_back` after an offer link is paid) |
+On reconnect the client joins again automatically (the `query` is re-sent). Refetch the screen's REST data after a reconnect: events sent while offline are not replayed.
+
+| event | when | payload |
+| --- | --- | --- |
+| `joined` | right after connect / `join` | `{ room: "merchant:<id>" }` |
+| `payment:new` | a Paytm payment succeeded (webhook + status API) | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
+| `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
+| `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
+| `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status }` (e.g. `done` / `won_back` after a link is paid) |
+
+```json
+{ "transaction": { "id": "…", "name": "Smoke Tester", "amount": 50, "ago": "just now", "status": "SUCCESS", "source": "payment_link", "…": "…" },
+  "displayName": "Smoke Tester", "minutesAgo": 0, "verified": true, "purpose": "udhaar" }
+```
 
 We use Socket.IO instead of Supabase Realtime because the app has no login, so RLS would block it.
 
@@ -269,6 +307,43 @@ Only within **10 minutes** of creation.
 ```
 
 Errors: `409 ALREADY_UNDONE`, `409 UNDO_WINDOW_EXPIRED`, `404 NOT_FOUND`.
+
+---
+
+## Udhaar reminders (STUB)
+
+The merchant taps "Yaad dilao" on a khata row: **that tap is the merchant's approval**. The real version creates an
+`udhaar_reminder` proposal via `createProposal()` and approves it in the same request (proposals service → executor:
+WhatsApp message with a Paytm payment link), so it shows up in `/audit` and can be undone for 10 minutes with
+`POST /proposals/:id/undo`. Socket: `proposal:updated` later, when the link is paid (`done`).
+
+**Stub now:** reads the real khata (names / amounts are real), sends nothing, stores nothing; `proposalId`s are random uuids.
+
+### `POST /khata/:customerId/remind`
+
+No body.
+
+```json
+{ "data": {
+  "proposalId": "7c1f6f0e-3b8a-4f7e-9a51-2d7f0c9b6e10",
+  "status": "sent",
+  "messagePreview": "नमस्ते Deepak Tiwari जी, Sharma Kirana Store पर आपका ₹2,100 उधार बाकी है। Paytm से भुगतान करें: https://paytm.me/demo-link"
+}, "meta": { "stub": true } }
+```
+
+Errors: `400 INVALID_ID`, `404 NOT_FOUND` (not this shop's customer), `400 NO_DUES` (balance 0).
+
+### `POST /khata/remind-all`
+
+No body. Reminds every customer with `isOld` (oldest unpaid credit > 15 days). On the demo data: Deepak Tiwari (21 d),
+Sunita Devi (18 d), Mohanlal Yadav (16 d).
+
+```json
+{ "data": {
+  "count": 3,
+  "proposalIds": ["0b6e…", "5d2a…", "c9f1…"]
+}, "meta": { "stub": true } }
+```
 
 ---
 
@@ -394,6 +469,186 @@ Errors: `409 ALREADY_UNDONE`, `409 NOT_UNDOABLE`, `409 UNDO_WINDOW_EXPIRED`.
 ### `POST /dev/proposals/test` (only when `NODE_ENV != production`) → `201`
 
 Creates a pending test `winback_offer` (no customer, `payload.test = true`). Body optional: `{ "offerAmount": 10 }`.
+
+---
+
+## Regulars Radar (STUB)
+
+Regular customers who stopped coming (`daysSince` well past their `usualGapDays`). **Stub now:** the 5 lapsed regulars
+from the seed with fixture `customerId`s (`00000000-0000-4000-8000-00000000c00N`, not database rows); dates are relative
+to today.
+
+### `GET /regulars`
+
+| field | meaning |
+| --- | --- |
+| `summary.regulars` | customers who visit at least weekly |
+| `summary.missing` | lapsed regulars listed below |
+| `summary.moneyAtRisk` | sum of their `monthlySpend` (₹/month) |
+| `summary.winbackRate` | % of win-back offers in the last 90 days that brought the customer back (seed: 4 of 7) |
+| `visitDays` | days with a visit in the last 90 days |
+| `visitTimeline` | visit dates (IST, `YYYY-MM-DD`), oldest first, last 60 days |
+| `priority` | `high` \| `medium` \| `low` (list is sorted by it) |
+| `suggestedOffer.amount` | ₹, never above the shop's `max_offer_amount` (30) |
+| `status` | `new` (no offer yet) · `pending` (proposal waiting in Suggestions) · `sent` · `won_back` (came back after the offer) |
+
+```json
+{ "data": {
+  "summary": { "regulars": 30, "missing": 5, "moneyAtRisk": 10050, "winbackRate": 57 },
+  "customers": [
+    { "customerId": "00000000-0000-4000-8000-00000000c001", "name": "Mehta ji",
+      "visitDays": 27, "usualGapDays": 3, "daysSince": 12, "monthlySpend": 1400, "priority": "high",
+      "suggestedOffer": { "amount": 20, "message": "नमस्ते Mehta ji, काफ़ी दिन से Sharma Kirana Store नहीं आए! अगली ख़रीद पर ₹20 की छूट आपके लिए।" },
+      "visitTimeline": ["2026-09-29", "2026-10-02", "2026-10-05", "…", "2026-11-13", "2026-11-16"],
+      "status": "new" },
+    { "customerId": "00000000-0000-4000-8000-00000000c002", "name": "Rohit Pawar", "visitDays": 24, "usualGapDays": 3, "daysSince": 20,
+      "monthlySpend": 1800, "priority": "high", "suggestedOffer": { "amount": 20, "message": "…" }, "visitTimeline": ["…"], "status": "new" },
+    { "customerId": "…c003", "name": "Anjali Deshmukh", "usualGapDays": 2, "daysSince": 10, "monthlySpend": 2300, "priority": "medium", "…": "…" },
+    { "customerId": "…c004", "name": "Farhan Shaikh", "usualGapDays": 4, "daysSince": 15, "monthlySpend": 2250, "priority": "medium", "…": "…" },
+    { "customerId": "…c005", "name": "Lakshmi Iyer", "usualGapDays": 5, "daysSince": 18, "monthlySpend": 2300, "priority": "low", "…": "…" }
+  ]
+}, "meta": { "stub": true } }
+```
+
+### `POST /regulars/propose` → `201`
+
+```json
+{ "customerIds": ["00000000-0000-4000-8000-00000000c001", "00000000-0000-4000-8000-00000000c002"] }
+```
+
+1–20 ids. Creates one pending `winback_offer` proposal per customer (shown in Suggestions; nothing is sent until approved).
+
+```json
+{ "data": { "proposalIds": ["3e0d…", "91ab…"] }, "meta": { "stub": true } }
+```
+
+Errors: `400 VALIDATION_ERROR` (empty / not uuids), `400 UNKNOWN_CUSTOMER` (not a lapsed regular, `details.customerIds`).
+**Stub:** stores nothing; the ids are random.
+
+---
+
+## Festival restock (STUB)
+
+Forecast = 30-day moving average × festival boost (TypeScript only). `suggestedQty` ≈ `dailyAvg × boost × 14 days − currentStock`,
+rounded up to `packSize`. `lineTotal = suggestedQty × unitCost`. `festival` is `null` when none is within 60 days.
+`orderBy` = last day to order so stock arrives in time. `cashAvailable` = today's collections so far.
+**Stub now:** Makar Sankranti items from the seed with fixture ids (`…a00N` items, `…b00N` suppliers); `daysLeft` is live.
+
+### `GET /restock`
+
+```json
+{ "data": {
+  "festival": { "name": "मकर संक्रांति (Makar Sankranti)", "date": "2027-01-14", "daysLeft": 47, "orderBy": "2027-01-04" },
+  "suppliers": [
+    { "supplierId": "00000000-0000-4000-8000-00000000b001", "name": "Gupta Traders",
+      "items": [
+        { "itemId": "00000000-0000-4000-8000-00000000a001", "name": "Safed Til (1kg)", "unit": "kg",
+          "currentStock": 3, "dailyAvg": 0.5, "boost": 3, "suggestedQty": 18, "packSize": 1, "unitCost": 160, "lineTotal": 2880,
+          "reason": "संक्रांति पर तिल की बिक्री 3 गुना होती है; सिर्फ़ 3 kg बचा है" },
+        { "itemId": "…a002", "name": "Gud (Jaggery, 1kg)", "unit": "kg", "currentStock": 5, "dailyAvg": 1, "boost": 2.5,
+          "suggestedQty": 30, "packSize": 1, "unitCost": 55, "lineTotal": 1650, "reason": "तिल-गुड़ के लड्डू: गुड़ की माँग 2.5 गुना; 5 kg बचा है" },
+        { "itemId": "…a003", "name": "Moongfali (Peanuts, 1kg)", "unit": "kg", "currentStock": 2, "dailyAvg": 0.8, "boost": 2,
+          "suggestedQty": 20, "packSize": 1, "unitCost": 120, "lineTotal": 2400, "reason": "चिक्की के लिए मूंगफली की माँग दोगुनी; सिर्फ़ 2 kg बचा है" }
+      ],
+      "subtotal": 6930 },
+    { "supplierId": "00000000-0000-4000-8000-00000000b002", "name": "Shree Patang Bhandar",
+      "items": [
+        { "itemId": "…a004", "name": "Manja Kite Thread (roll)", "unit": "roll", "currentStock": 4, "dailyAvg": 0.15, "boost": 6,
+          "suggestedQty": 9, "packSize": 1, "unitCost": 90, "lineTotal": 810, "reason": "संक्रांति पर मांजा 6 गुना बिकता है; 4 रोल बचे हैं" },
+        { "itemId": "…a005", "name": "Patang (Kite)", "unit": "pcs", "currentStock": 40, "dailyAvg": 0.4, "boost": 10,
+          "suggestedQty": 16, "packSize": 1, "unitCost": 6, "lineTotal": 96, "reason": "पतंग की बिक्री 10 गुना; 40 बची हैं, त्योहार के हफ़्ते में कम पड़ेंगी" }
+      ],
+      "subtotal": 906 }
+  ],
+  "deadStock": [
+    { "itemId": "00000000-0000-4000-8000-00000000a065", "name": "Oats (500g)", "stock": 18, "daysSinceLastSale": 35 },
+    { "itemId": "00000000-0000-4000-8000-00000000a066", "name": "Olive Oil (1L)", "stock": 9, "daysSinceLastSale": 35 }
+  ],
+  "total": 7836,
+  "cashAvailable": 8450
+}, "meta": { "stub": true } }
+```
+
+### `POST /restock/propose` → `201`
+
+The merchant's edited list (qty > 0; drop a line by leaving it out):
+
+```json
+{ "items": [ { "itemId": "00000000-0000-4000-8000-00000000a001", "qty": 18 }, { "itemId": "00000000-0000-4000-8000-00000000a004", "qty": 9 } ] }
+```
+
+Creates one pending `restock_order` proposal **per supplier** (here: Gupta Traders + Shree Patang Bhandar). Approving one in
+Suggestions sends the order to that supplier.
+
+```json
+{ "data": { "proposalIds": ["a7c2…", "e410…"] }, "meta": { "stub": true } }
+```
+
+Errors: `400 VALIDATION_ERROR`, `400 UNKNOWN_ITEM` (`details.itemIds`). **Stub:** stores nothing; the ids are random.
+
+---
+
+## Evening briefing (STUB)
+
+### `GET /briefing/today`
+
+`text` is the full Hindi briefing (what the audio says). `points` are the cards; `icon` is one of
+`sales` · `udhaar` · `recovered` · `regulars` · `stock` · `festival`. `tomorrowAction.navigateTo` is one of
+`home` · `khata` · `suggestions` · `stock` · `restock` · `regulars` · `loan`.
+
+```json
+{ "data": {
+  "date": "2026-11-28",
+  "text": "नमस्ते रमेश जी। आज की बिक्री 8,450 रुपये रही, पिछले हफ़्ते इसी दिन से 12 प्रतिशत ज़्यादा। कुल उधार 14,050 रुपये बाकी है, इस महीने 6,800 रुपये वापस आए। Mehta ji 12 दिन से नहीं आए। संक्रांति के लिए तिल और गुड़ कम है, कल Gupta Traders को ऑर्डर दें।",
+  "points": [
+    { "icon": "sales", "labelHi": "आज की बिक्री", "labelEn": "Today's sales", "value": "₹8,450 · +12%" },
+    { "icon": "udhaar", "labelHi": "कुल उधार", "labelEn": "Udhaar due", "value": "₹14,050" },
+    { "icon": "recovered", "labelHi": "इस महीने वसूली", "labelEn": "Recovered this month", "value": "₹6,800" },
+    { "icon": "regulars", "labelHi": "नहीं आए ग्राहक", "labelEn": "Regulars missing", "value": "5 · Mehta ji" },
+    { "icon": "stock", "labelHi": "कम स्टॉक", "labelEn": "Low stock", "value": "तिल 3 kg · गुड़ 5 kg" }
+  ],
+  "tomorrowAction": { "textHi": "संक्रांति के लिए तिल, गुड़ और मूंगफली का ऑर्डर दें", "textEn": "Order til, gud and peanuts for Sankranti", "navigateTo": "restock" },
+  "audioAvailable": true
+}, "meta": { "stub": true } }
+```
+
+### `GET /briefing/today/audio`
+
+Sarvam TTS (`bulbul:v3`) of `text`, cached per day. If `audioAvailable` is false (TTS down / `MOCK_VOICE`), speak `text` on-device.
+
+```json
+{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg" }, "meta": { "stub": true } }
+```
+
+**Stub:** 0.3 s of silence (a valid MP3), so playback code can be tested.
+
+---
+
+## Loan readiness (STUB)
+
+### `GET /loan-score`
+
+`score` 0–100; `label` `Excellent` (≥ 85) · `Good` (65–84) · `Fair` (45–64) · `Weak`, with `labelHi`. Each factor has a `level`
+(`high` \| `medium` \| `low`, i.e. good / ok / needs work). `monthlyIncome` = last 6 IST months of Paytm collections, oldest first;
+the current month is month-to-date.
+
+```json
+{ "data": {
+  "score": 72, "label": "Good", "labelHi": "अच्छा", "eligibleAmount": 75000,
+  "factors": [
+    { "name": "Regular UPI income", "nameHi": "नियमित UPI आमदनी", "value": "29/30 days", "level": "high", "explanation": "पिछले 30 में से 29 दिन Paytm पर पैसा आया" },
+    { "name": "Sales growth", "nameHi": "बिक्री में बढ़त", "value": "+12%", "level": "medium", "explanation": "बिक्री पिछले हफ़्ते से 12% ज़्यादा, पिछले 6 महीने स्थिर" },
+    { "name": "Udhaar recovery", "nameHi": "उधार वसूली", "value": "₹6,800 this month", "level": "medium", "explanation": "₹14,050 अभी बाकी है; 3 ग्राहकों का उधार 15 दिन से पुराना" },
+    { "name": "Business history", "nameHi": "कारोबार का रिकॉर्ड", "value": "13 months", "level": "high", "explanation": "13 महीने का लगातार Paytm रिकॉर्ड" },
+    { "name": "Dead stock", "nameHi": "फँसा हुआ माल", "value": "₹9,180", "level": "low", "explanation": "Oats और Olive Oil 35 दिन से नहीं बिके" }
+  ],
+  "monthlyIncome": [
+    { "month": "2026-06", "amount": 268400 }, { "month": "2026-07", "amount": 259700 }, { "month": "2026-08", "amount": 281300 },
+    { "month": "2026-09", "amount": 276800 }, { "month": "2026-10", "amount": 318600 }, { "month": "2026-11", "amount": 271250 }
+  ],
+  "tip": "Deepak Tiwari, Sunita Devi और Mohanlal Yadav का पुराना उधार वसूल करें: स्कोर लगभग 5 अंक बढ़ सकता है"
+}, "meta": { "stub": true } }
+```
 
 ---
 

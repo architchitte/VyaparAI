@@ -1,7 +1,9 @@
 import cors from "cors";
 import express from "express";
+import type { RequestHandler } from "express";
+import { devRoutesEnabled, requireDevAdmin } from "./lib/devAccess";
 import { env } from "./lib/env";
-import { errorHandler, routeNotFound } from "./lib/errors";
+import { AppError, errorHandler, routeNotFound } from "./lib/errors";
 import { requestLogger } from "./lib/logger";
 import { merchantContext } from "./lib/merchant";
 import { auditRouter } from "./routes/audit";
@@ -25,6 +27,12 @@ import { stockRouter } from "./routes/stock";
 import { transactionsRouter } from "./routes/transactions";
 import { voiceRouter } from "./routes/voice";
 
+/** The mock cashier exists only while MOCK_PAYTM is on (checked per request: panic switches). */
+const onlyInMockPaytm: RequestHandler = (req, _res, next) => {
+  if (env.MOCK_PAYTM) return next();
+  next(new AppError(404, "ROUTE_NOT_FOUND", `No route for ${req.method} ${req.originalUrl.split("?")[0]} (MOCK_PAYTM is off)`));
+};
+
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
@@ -38,7 +46,9 @@ export function createApp() {
   app.use(llmRouter);
   app.use(paytmRouter); // Paytm → us; the payment link identifies the merchant
   app.use(demoRouter); // projector page
-  if (env.MOCK_PAYTM) app.use(mockPaytmRouter); // test cashier, only in mock mode
+  app.use("/mock-paytm", onlyInMockPaytm); // test cashier, only while MOCK_PAYTM is on (POST /dev/mode can flip it)
+  app.use(mockPaytmRouter);
+  app.use("/dev", requireDevAdmin); // x-admin-token; 404 in production unless DEMO_MODE=true
 
   // Everything below runs for one merchant (x-merchant-id or DEMO_MERCHANT_ID)
   app.use(merchantContext);
@@ -57,7 +67,7 @@ export function createApp() {
   // Stubs (meta.stub = true): final shapes, fixture data. Real logic replaces the bodies later.
   app.use(briefingRouter);
   app.use(loanScoreRouter);
-  if (env.NODE_ENV !== "production") app.use(devRouter);
+  if (devRoutesEnabled()) app.use(devRouter);
 
   app.use(routeNotFound);
   app.use(errorHandler);

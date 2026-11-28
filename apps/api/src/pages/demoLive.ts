@@ -1,6 +1,7 @@
 /**
  * GET /demo/live — projector page: big ₹50 QR + live payment feed (Socket.IO "payment:new").
  * Plain HTML; the socket.io client is served by the API at /socket.io/socket.io.js.
+ * Status bar: GET /health/full every 30 s (green/red dot + mock/real per service).
  */
 export function demoLivePage(p: { shopName: string; merchantId: string; mock: boolean }): string {
   return `<!doctype html>
@@ -39,6 +40,13 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
   .new { animation: pop .9s cubic-bezier(.2,.9,.3,1.3); border-color: var(--teal); box-shadow: 0 10px 40px rgba(15,118,110,.25); }
   @keyframes pop { 0% { transform: translateY(-30px) scale(.9); opacity: 0; background: var(--teal-soft); } 60% { transform: scale(1.03); } 100% { transform: none; opacity: 1; } }
   .empty { font-size: 22px; color: var(--muted); padding: 40px 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 18px; padding: 6px 48px 0; font-size: 15px; color: var(--muted); }
+  .svc { display: inline-flex; align-items: center; gap: 6px; }
+  .svc .dot { width: 10px; height: 10px; border-radius: 50%; background: #CBD5E1; }
+  .svc.ok .dot { background: #16A34A; }
+  .svc.bad .dot { background: var(--red); }
+  .svc .m { font-size: 12px; padding: 1px 7px; border-radius: 999px; background: #EEF2F1; }
+  .svc .m.mock { background: #FEF3C7; color: #92400E; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } header { padding: 20px 16px 0; } }
 </style>
 </head>
@@ -47,6 +55,12 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
   <div><h1>Paisa aaya? <span class="mode">${p.mock ? "MOCK Paytm" : "Paytm staging"}</span></h1></div>
   <div class="shop">${p.shopName.replace(/</g, "&lt;")}</div>
 </header>
+<div class="bar" id="bar" aria-label="Service status">
+  ${["gemini:Gemini", "sarvam:Sarvam", "paytm:Paytm", "whatsapp:WhatsApp", "db:DB"].map((s) => {
+    const [key, label] = s.split(":");
+    return `<span class="svc" id="svc-${key}"><span class="dot"></span>${label} <span class="m">…</span></span>`;
+  }).join("")}
+</div>
 <main>
   <section class="qr">
     <img id="qr" alt="Payment QR">
@@ -102,6 +116,26 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
   socket.on("payment:new", (e) => add(e, false));
   socket.on("payment:failed", (e) => add(e, true));
   document.getElementById("refresh").onclick = newQr;
+
+  async function checkServices() {
+    try {
+      const r = await fetch("/health/full");
+      const j = await r.json();
+      for (const [key, s] of Object.entries(j.data.services)) {
+        const el = document.getElementById("svc-" + key);
+        if (!el) continue;
+        el.className = "svc " + (s.ok ? "ok" : "bad");
+        el.title = s.detail + (s.latencyMs != null ? " · " + s.latencyMs + " ms" : "");
+        const m = el.querySelector(".m");
+        m.textContent = s.mode === "mock" ? "mock" : key === "paytm" ? j.data.paytmEnv : "real";
+        m.className = "m" + (s.mode === "mock" ? " mock" : "");
+      }
+    } catch {
+      document.querySelectorAll(".svc").forEach((el) => { el.className = "svc bad"; el.title = "API not reachable"; });
+    }
+  }
+  checkServices();
+  setInterval(checkServices, 30000);
   newQr();
 </script>
 </body>

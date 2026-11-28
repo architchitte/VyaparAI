@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ffmpegBinary } from "../apps/api/src/lib/audio";
+import { adminHeaders } from "./lib/envFile";
 
 const args = process.argv.slice(2);
 const BASE = (args.find((a) => !a.startsWith("--")) ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
@@ -51,11 +52,11 @@ type VoiceData = {
 };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data?: T; error?: { code: string; message: string } }> {
-  const init: RequestInit = { method };
+  const init: RequestInit = { method, headers: adminHeaders() };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
-    init.headers = { "content-type": "application/json" };
+    init.headers = { "content-type": "application/json", ...adminHeaders() };
   }
   const res = await fetch(BASE + path, init);
   return { status: res.status, ...((await res.json()) as object) };

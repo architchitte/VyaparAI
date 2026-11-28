@@ -241,3 +241,29 @@ export function prewarmSpeech(phrases: Array<{ text: string; language: AppLangua
     console.log(`sarvam: pre-warmed ${ok}/${phrases.length} TTS replies in ${Date.now() - started}ms`);
   })();
 }
+
+export type ServicePing = { ok: boolean; mode: "mock" | "real"; detail: string; latencyMs: number | null };
+
+/**
+ * Lightweight live check for GET /health/full: an empty TTS request. Sarvam answers 400/422
+ * (validation) when the key is accepted and 401/403 when it is not; no audio is generated.
+ */
+export async function pingSarvam(timeoutMs = 4000): Promise<ServicePing> {
+  if (env.MOCK_VOICE) return { ok: true, mode: "mock", detail: "MOCK_VOICE on (typed text, on-device speech)", latencyMs: null };
+  if (!env.SARVAM_API_KEY) return { ok: false, mode: "real", detail: "SARVAM_API_KEY not set", latencyMs: null };
+  const started = Date.now();
+  try {
+    const res = await fetch(`${BASE_URL}/text-to-speech`, {
+      method: "POST",
+      headers: { "api-subscription-key": env.SARVAM_API_KEY, "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const latencyMs = Date.now() - started;
+    if (res.status === 401 || res.status === 403) return { ok: false, mode: "real", detail: `key rejected (HTTP ${res.status})`, latencyMs };
+    if (res.status >= 500) return { ok: false, mode: "real", detail: `Sarvam error HTTP ${res.status}`, latencyMs };
+    return { ok: true, mode: "real", detail: `reachable, key accepted (HTTP ${res.status})`, latencyMs };
+  } catch (err) {
+    return { ok: false, mode: "real", detail: err instanceof Error && err.name === "TimeoutError" ? `no answer in ${timeoutMs / 1000}s` : "unreachable (network)", latencyMs: null };
+  }
+}

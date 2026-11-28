@@ -10,6 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { env } from "./env";
+import { maskPhone } from "./redact";
 
 const GRAPH_VERSION = "v27.0";
 const TIMEOUT_MS = 8000;
@@ -62,7 +63,7 @@ function reasonFor(code: string | undefined, fallback: string): string {
 
 function mockSent(to: string, body: string, note?: string): SendResult {
   const waMessageId = `wamid.MOCK-${randomUUID()}`;
-  console.log(`[whatsapp] mock-sent to ${to}${note ? ` (${note})` : ""}: ${body.slice(0, 80)}${body.length > 80 ? "…" : ""}`);
+  console.log(`[whatsapp] mock-sent to ${maskPhone(to)}${note ? ` (${note})` : ""}: ${body.slice(0, 80)}${body.length > 80 ? "…" : ""}`);
   return { status: "sent", waMessageId, mock: true, ...(note ? { note } : {}) };
 }
 
@@ -102,4 +103,27 @@ export async function sendText(toPhone: string, body: string): Promise<SendResul
   const detail = json?.error?.error_data?.details ?? json?.error?.message ?? `HTTP ${res.status}`;
   console.warn(`[whatsapp] send failed ${code ?? res.status}: ${detail}`);
   return { status: "failed", reason: reasonFor(code, detail), ...(code ? { code } : {}), mock: false };
+}
+
+/**
+ * Lightweight live check for GET /health/full: reads our own phone-number object from the Graph
+ * API. Catches the most common demo failure, an expired WHATSAPP_TOKEN (code 190). Sends nothing.
+ */
+export async function pingWhatsapp(timeoutMs = 4000): Promise<{ ok: boolean; mode: "mock" | "real"; detail: string; latencyMs: number | null }> {
+  if (env.MOCK_WHATSAPP) return { ok: true, mode: "mock", detail: "MOCK_WHATSAPP on (all messages mock-sent)", latencyMs: null };
+  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_ID) return { ok: false, mode: "real", detail: "WHATSAPP_TOKEN / WHATSAPP_PHONE_ID not set", latencyMs: null };
+  const started = Date.now();
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${env.WHATSAPP_PHONE_ID}?fields=id`, {
+      headers: { authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const latencyMs = Date.now() - started;
+    if (res.ok) return { ok: true, mode: "real", detail: `token valid, ${allowlist().size} allowlisted number(s)`, latencyMs };
+    const json = (await res.json().catch(() => null)) as { error?: { code?: number; message?: string } } | null;
+    const code = json?.error?.code !== undefined ? String(json.error.code) : undefined;
+    return { ok: false, mode: "real", detail: reasonFor(code, `HTTP ${res.status}`), latencyMs };
+  } catch (err) {
+    return { ok: false, mode: "real", detail: err instanceof Error && err.name === "TimeoutError" ? `no answer in ${timeoutMs / 1000}s` : "unreachable (network)", latencyMs: null };
+  }
 }

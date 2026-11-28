@@ -14,6 +14,7 @@ import { regularsProposeResponse, regularsResponse } from "../apps/api/src/contr
 import { remindAllResponse, remindResponse } from "../apps/api/src/contracts/reminders";
 import { restockProposeResponse, restockResponse } from "../apps/api/src/contracts/restock";
 import { io } from "../apps/api/src/lib/realtimeClient";
+import { adminHeaders, readEnvFile } from "./lib/envFile";
 
 const BASE = (process.argv[2] ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 const SRC = path.join(__dirname, "..", "apps", "api", "src");
@@ -36,7 +37,7 @@ function check(name: string, condition: boolean, detail = ""): void {
 async function api<T = any>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<ApiResult<T>> {
   const res = await fetch(BASE + url, {
     method,
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", ...adminHeaders(), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await res.json()) as { data?: T; meta?: { stub?: boolean }; error?: { code: string; message: string } };
@@ -234,6 +235,29 @@ async function main(): Promise<void> {
   checkContract("GET /briefing/today", await api("GET", "/briefing/today"), 200, briefingResponse);
   checkContract("GET /briefing/today/audio", await api("GET", "/briefing/today/audio"), 200, briefingAudioResponse);
   checkContract("GET /loan-score", await api("GET", "/loan-score"), 200, loanScoreResponse);
+
+  section("Security + panic switches (P5)");
+
+  const noToken = await fetch(`${BASE}/dev/proposals/test`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check("POST /dev/* without x-admin-token → 401", noToken.status === 401, `status ${noToken.status}`);
+  const mode = await api("GET", "/dev/mode");
+  check("GET /dev/mode with token → flags", mode.status === 200 && typeof mode.data?.flags?.mockPaytm === "boolean",
+    mode.status === 200 ? JSON.stringify(mode.data.flags) : `status ${mode.status} ${mode.error?.code ?? ""}`);
+  const full = await api("GET", "/health/full");
+  const svc = Object.keys(full.data?.services ?? {}).sort().join(",");
+  check("GET /health/full → 5 services", full.status === 200 && svc === "db,gemini,paytm,sarvam,whatsapp",
+    Object.entries(full.data?.services ?? {}).map(([k, v]: [string, any]) => `${k} ${v.ok ? "ok" : "DOWN"} ${v.mode}`).join(", "));
+
+  // No secret from apps/api/.env may appear in any response body.
+  const envValues = readEnvFile();
+  const secretKeys = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY", "PAYTM_KEY", "WHATSAPP_TOKEN", "DEV_ADMIN_TOKEN", "DATABASE_URL"];
+  const secrets = secretKeys.map((k) => [k, envValues[k]] as const).filter(([, v]) => v && v.length >= 6);
+  const leaks: string[] = [];
+  for (const url of ["/health", "/health/full", "/dev/mode", "/home/summary", "/khata", "/proposals", "/audit", "/demo/live", "/regulars", "/briefing/today", "/loan-score"]) {
+    const body = await fetch(BASE + url, { headers: adminHeaders() }).then((r) => r.text());
+    for (const [k, v] of secrets) if (body.includes(v!)) leaks.push(`${k} in ${url}`);
+  }
+  check("no secret (service-role key, Paytm key, tokens) in responses", leaks.length === 0, leaks.join("; ") || `${secrets.length} secrets × 11 endpoints`);
 
   const pendingAfter = await api("GET", "/proposals?status=pending");
   check("smoke left no pending proposals", (pendingAfter.data?.proposals ?? []).length === 0,

@@ -21,6 +21,10 @@
     "smoke:p2": "tsx ../../scripts/smoke-p2.ts",
     "smoke:p3": "tsx ../../scripts/smoke-p3.ts",
     "smoke:p4": "tsx ../../scripts/smoke-p4.ts",
+    "smoke:all": "tsx ../../scripts/smoke-all.ts",
+    "demo:prepare": "tsx ../../scripts/demo-prepare.ts",
+    "mode": "tsx ../../scripts/mode.ts",
+    "tunnel:url": "tsx ../../scripts/tunnel-url.ts",
     "test": "tsx --test src/services/restock/engine.test.ts src/services/loanScore/scorecard.test.ts"
   },
   "dependencies": {

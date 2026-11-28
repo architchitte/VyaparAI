@@ -8,7 +8,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 ## Contents
 
 - [Conventions](#conventions)
-- [Health](#health): `GET /health` · `GET /llm/test`
+- [Health](#health): `GET /health` · `GET /health/full` · `GET /llm/test`
 - [Home](#home): `GET /home/summary`
 - [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
 - [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
@@ -21,7 +21,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Festival restock](#festival-restock): `GET /restock` · `POST /restock/propose` · `POST /restock/:proposalId/received`
 - [Evening briefing](#evening-briefing): `GET /briefing/today` · `GET /briefing/today/audio`
 - [Loan readiness](#loan-readiness): `GET /loan-score`
-- [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test`
+- [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test` · `GET|POST /dev/mode`
 - [Audit](#audit): `GET /audit`
 - [Stock](#stock): `GET /stock`
 - [Voice agent](#voice-agent): `POST /voice/command` · `POST /voice/tts`
@@ -60,6 +60,30 @@ Common error codes: `VALIDATION_ERROR` 400, `INVALID_CHECKSUM` 400 (webhook), `P
   "demoMerchantId": "aa396511-2040-41b3-9b74-a4600f27856e",
   "config": { "supabase": true, "llm": "live", "voice": "live", "paytm": "mock", "whatsapp": "mock" },
   "whatsapp": { "sendDelaySeconds": 20, "allowlisted": 2 }
+} }
+```
+
+### `GET /health/full[?refresh=true]` (no merchant needed)
+
+One lightweight live check per service, mock or real, cached 30 s (a `/dev/mode` change refreshes it). Nothing
+spends quota, money or sends a message: Gemini `models.get` (no prompt), Sarvam an empty TTS request (400 = key
+accepted, 401/403 = rejected), Paytm both staging hosts answer over HTTPS (reachability only, not that the MID can
+create links), WhatsApp reads our phone-number object (catches an expired token), DB `select 1`. Always `200`;
+`allOk` false when any service is down. `llm` = model order and this process's call counters (reset on restart).
+Used by the status bar on `/demo/live`.
+
+```json
+{ "data": {
+  "allOk": true, "checkedAt": "2026-11-28T17:54:11.540Z", "cached": false, "paytmEnv": "staging",
+  "services": {
+    "gemini":   { "ok": true, "mode": "real", "detail": "gemini-3.5-flash-lite reachable", "latencyMs": 528 },
+    "sarvam":   { "ok": true, "mode": "real", "detail": "reachable, key accepted (HTTP 400)", "latencyMs": 104 },
+    "paytm":    { "ok": true, "mode": "real", "detail": "staging hosts reachable (HTTP 404/503)", "latencyMs": 333 },
+    "whatsapp": { "ok": true, "mode": "mock", "detail": "MOCK_WHATSAPP on (all messages mock-sent)", "latencyMs": null },
+    "db":       { "ok": true, "mode": "real", "detail": "Supabase Postgres ok", "latencyMs": 143 }
+  },
+  "llm": { "order": ["gemini-3.5-flash-lite"], "maxPerMinute": 5, "cacheEntries": 0, "cacheHits": 0,
+           "models": [{ "model": "gemini-3.5-flash-lite", "callsToday": 0, "callsLastMinute": 0, "coolingDownSec": 0 }] }
 } }
 ```
 
@@ -192,7 +216,7 @@ RESPCODE, RESPMSG, PAYMENTMODE, TXNDATE, MERC_UNQ_REF (link id), LINKNOTES (our 
             "khataEntryId": null, "proposalStatus": null } }
 ```
 
-### Mock Paytm (only when `MOCK_PAYTM=true`)
+### Mock Paytm (only while `MOCK_PAYTM` is on, also when switched on at runtime with `POST /dev/mode`; otherwise `404`)
 
 - `GET /mock-paytm/pay/:linkId` → mobile "test cashier" page: shop, amount, payer name, **Pay (Success)** / **Fail**.
 - `POST /mock-paytm/pay/:linkId/complete` `{ "outcome": "success" | "failure", "payerName"?: "Rahul" }` → plays Paytm: records the
@@ -203,7 +227,8 @@ RESPCODE, RESPMSG, PAYMENTMODE, TXNDATE, MERC_UNQ_REF (link id), LINKNOTES (our 
 ### `GET /demo/live` (no merchant header; `?merchantId=` optional)
 
 Projector page: big ₹50 QR (creates a demo link on load and after each payment), live feed animating on `payment:new`
-with a "✓ Verified by Paytm" badge, failed payments in red. Light theme, teal `#0F766E`.
+with a "✓ Verified by Paytm" badge, failed payments in red. Light theme, teal `#0F766E`. A status bar under the title
+shows a green/red dot and mock/real for Gemini, Sarvam, Paytm, WhatsApp and DB (`GET /health/full` every 30 s).
 
 ---
 
@@ -809,7 +834,25 @@ Jobs only **propose** (pending); nothing is sent until the merchant approves. no
 | `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (offer as in Regulars Radar). Reason "Har 3 din aate the, 12 din se nahi aaye". No duplicate while one is pending / sent (30 d). |
 | `briefing` | daily 21:00 | not a detection job: rebuilds today's [evening briefing](#evening-briefing) + its audio, emits `briefing:ready`. Proposes nothing. |
 
-Dev-only routes (mounted when `NODE_ENV != production`):
+Dev routes: mounted when `NODE_ENV != production`, or in production only with `DEMO_MODE=true` (else `404`). **Every
+`/dev/*` request needs header `x-admin-token: <DEV_ADMIN_TOKEN>`**: missing/wrong → `401 ADMIN_TOKEN_REQUIRED`,
+`DEV_ADMIN_TOKEN` not set in apps/api/.env → `503 DEV_ADMIN_TOKEN_MISSING` (`npm run demo:prepare` creates one; the API
+hot-reloads it). Response shapes are unchanged.
+
+### `GET /dev/mode` · `POST /dev/mode` (panic switches)
+
+Flip the mock flags at runtime, no restart. Overrides live in memory until the API restarts; then `.env` applies again.
+Body (all optional, unknown keys → `400`): `{ "mockPaytm"?: true, "mockWhatsapp"?: true, "mockVoice"?: false, "mockLlm"?: true }`.
+`GET` returns the same shape without `changed`. CLI: `npm run mode -- paytm=mock` (`whatsapp=`, `voice=`, `llm=`, `reset`).
+
+```json
+{ "data": {
+  "flags":   { "mockPaytm": true,  "mockWhatsapp": true, "mockVoice": false, "mockLlm": false },
+  "envFile": { "mockPaytm": false, "mockWhatsapp": true, "mockVoice": false, "mockLlm": false },
+  "overridden": ["mockPaytm"], "changed": ["mockPaytm"],
+  "note": "Overrides live in memory until the API restarts; then apps/api/.env applies again."
+} }
+```
 
 ### `POST /dev/jobs/:name/run` (`restockScan` | `udhaarScan` | `regularsScan` | `briefing`)
 

@@ -1,6 +1,8 @@
 import http from "node:http";
 import os from "node:os";
 import { env } from "./lib/env";
+import { watchEnvFile } from "./lib/envReload";
+import { installConsoleRedaction } from "./lib/redact";
 import { createApp } from "./app";
 import { keepDbWarm } from "./lib/db";
 import { apiBaseUrl, isLocalBaseUrl } from "./lib/publicUrl";
@@ -9,6 +11,8 @@ import { prewarmSpeech } from "./lib/sarvam";
 import { fixedSpeech } from "./services/agent/replies";
 import { startJobs } from "./services/jobs";
 import { startDispatcher } from "./services/messageQueue";
+
+installConsoleRedaction(); // no secrets / full phone numbers in the console
 
 const HOST = "0.0.0.0"; // reachable from a phone on the same Wi-Fi
 
@@ -42,5 +46,8 @@ server.listen(env.PORT, HOST, () => {
   }
   console.log(`  WhatsApp: ${env.MOCK_WHATSAPP ? "MOCK (all mock-sent)" : "live for DEMO_PHONES only, others mock-sent"}, send delay ${env.SEND_DELAY_SECONDS}s`);
   prewarmSpeech(fixedSpeech()); // fixed voice replies become instant
+  watchEnvFile(); // API_BASE_URL (npm run tunnel) and DEV_ADMIN_TOKEN hot-reload from .env
+  if (!env.DEV_ADMIN_TOKEN) console.warn("  ⚠ DEV_ADMIN_TOKEN not set: /dev/* answers 503 (npm run demo:prepare creates one)");
+  if (env.GEMINI_FALLBACK_MODEL) console.log(`  LLM: ${env.GEMINI_MODEL} → fallback ${env.GEMINI_FALLBACK_MODEL} → rules; guard ${env.LLM_MAX_PER_MINUTE}/min per model`);
   console.log(`  demo merchant: ${env.DEMO_MERCHANT_ID ?? "not set (run npm run seed)"}  ·  projector: http://localhost:${env.PORT}/demo/live`);
 });

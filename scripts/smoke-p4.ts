@@ -12,6 +12,7 @@ import { createSql } from "../apps/api/src/lib/db";
 import { io } from "../apps/api/src/lib/realtimeClient";
 import type { StoredLoanScore } from "../apps/api/src/services/loanScore/build";
 import { improve, scoreFeatures } from "../apps/api/src/services/loanScore/scorecard";
+import { adminHeaders } from "./lib/envFile";
 
 const BASE = (process.argv[2] ?? "http://localhost:4000").replace(/\/+$/, "");
 type Res = { status: number; ms: number; data?: any; meta?: unknown; error?: { code: string; message: string } };
@@ -26,7 +27,7 @@ function check(step: string, ok: boolean, detail = ""): boolean {
 async function api(method: string, url: string, body?: unknown): Promise<Res> {
   const started = Date.now();
   const res = await fetch(BASE + url, {
-    method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    method, headers: { "content-type": "application/json", ...adminHeaders() }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await res.json()) as object;
   return { status: res.status, ms: Date.now() - started, ...json };

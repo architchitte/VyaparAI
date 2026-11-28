@@ -6,6 +6,7 @@ import { AppError, notFound } from "../lib/errors";
 import { ok, parseBody } from "../lib/http";
 import { currentMerchant } from "../lib/merchant";
 import { emitToMerchant } from "../lib/realtime";
+import { modeView, setFlags } from "../lib/runtimeFlags";
 import { minutesAgo } from "../lib/time";
 import { JOB_NAMES, runJob, type JobName } from "../services/jobs";
 import { dispatchDue } from "../services/messageQueue";
@@ -13,8 +14,28 @@ import { createProposal } from "../services/proposals";
 import { onTransactionCreated } from "../services/regulars";
 import { toPaymentView, type TransactionDbRow } from "../services/transactions";
 
-/** Development-only helpers. Mounted only when NODE_ENV !== "production". */
+/**
+ * Development / demo helpers. Mounted when NODE_ENV !== "production" or DEMO_MODE=true, and every
+ * request needs header x-admin-token = DEV_ADMIN_TOKEN (lib/devAccess.ts, applied in app.ts).
+ */
 export const devRouter = Router();
+
+/** Panic switches: current MOCK_* values (runtime overrides vs .env). */
+devRouter.get("/dev/mode", (_req, res) => {
+  ok(res, modeView());
+});
+
+/** Flip MOCK_* flags without a restart, e.g. { "mockPaytm": true } when Paytm staging fails on stage. */
+devRouter.post("/dev/mode", (req, res) => {
+  const body = parseBody(req, z.object({
+    mockPaytm: z.boolean().optional(),
+    mockWhatsapp: z.boolean().optional(),
+    mockVoice: z.boolean().optional(),
+    mockLlm: z.boolean().optional(),
+  }).strict());
+  const changed = setFlags(body);
+  ok(res, { ...modeView(), changed });
+});
 
 devRouter.post("/dev/proposals/test", async (req, res) => {
   const body = parseBody(req, z.object({ offerAmount: z.number().positive().default(10) }));

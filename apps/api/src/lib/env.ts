@@ -2,8 +2,11 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { z } from "zod";
 
+/** apps/api/.env (also watched for API_BASE_URL / DEV_ADMIN_TOKEN changes, lib/envReload.ts). */
+export const ENV_FILE = path.join(__dirname, "..", "..", ".env");
+
 // Load apps/api/.env first, then fall back to the repo-root .env.
-dotenv.config({ path: path.join(__dirname, "..", "..", ".env"), quiet: true });
+dotenv.config({ path: ENV_FILE, quiet: true });
 dotenv.config({ path: path.join(__dirname, "..", "..", "..", "..", ".env"), quiet: true });
 
 const boolFlag = (fallback: boolean) =>
@@ -32,6 +35,10 @@ const envSchema = z.object({
   // LLM (Google Gemini) + voice (Sarvam AI)
   GEMINI_API_KEY: optionalString,
   GEMINI_MODEL: optionalString,
+  /** Second Flash-class model tried once when GEMINI_MODEL is rate-limited, slow or failing. */
+  GEMINI_FALLBACK_MODEL: optionalString,
+  /** Local guard: at most this many Gemini calls per minute per model (free tier: 5). */
+  LLM_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(5),
   /** Thinking level for fast parsing calls (voice intents). "minimal" is the fastest. */
   GEMINI_THINKING: z.enum(["minimal", "low", "medium", "high"]).default("low"),
   SARVAM_API_KEY: optionalString,
@@ -55,6 +62,11 @@ const envSchema = z.object({
   MOCK_WHATSAPP: boolFlag(true),
   MOCK_VOICE: boolFlag(false),
   MOCK_LLM: boolFlag(false),
+
+  // /dev/* routes + panic switches (POST /dev/mode) need header x-admin-token = DEV_ADMIN_TOKEN.
+  DEV_ADMIN_TOKEN: optionalString,
+  // /dev/* stays available with NODE_ENV=production only when DEMO_MODE=true (e.g. a Render demo).
+  DEMO_MODE: boolFlag(false),
 
   // Optional fixed "today" for demos, YYYY-MM-DD (Asia/Kolkata)
   DEMO_DATE: z

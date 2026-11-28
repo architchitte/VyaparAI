@@ -4,6 +4,7 @@ import { env } from "../lib/env";
 import { allowlist } from "../lib/whatsapp";
 import { ok } from "../lib/http";
 import { isSupabaseConfigured } from "../lib/supabase";
+import { fullHealth } from "../services/healthFull";
 
 export const healthRouter = Router();
 
@@ -47,4 +48,9 @@ healthRouter.get("/health", async (_req, res) => {
     },
     whatsapp: { sendDelaySeconds: env.SEND_DELAY_SECONDS, allowlisted: allowlist().size },
   }, database.ok ? 200 : 503);
+});
+
+/** Live check of Gemini, Sarvam, Paytm, WhatsApp and the DB (mock or real), cached 30 s. */
+healthRouter.get("/health/full", async (req, res) => {
+  ok(res, await fullHealth(req.query.refresh === "true"));
 });

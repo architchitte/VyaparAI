@@ -8,6 +8,7 @@
 import { createSql } from "../apps/api/src/lib/db";
 import { envelope, type Schema } from "../apps/api/src/contracts/common";
 import { restockProposeResponse, restockResponse } from "../apps/api/src/contracts/restock";
+import { adminHeaders } from "./lib/envFile";
 
 const BASE = (process.argv[2] ?? "http://localhost:4000").replace(/\/+$/, "");
 type Res = { status: number; data?: any; meta?: unknown; error?: { code: string; message: string } };
@@ -21,7 +22,7 @@ function check(step: string, ok: boolean, detail = ""): boolean {
 
 async function api(method: string, url: string, body?: unknown): Promise<Res> {
   const res = await fetch(BASE + url, {
-    method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    method, headers: { "content-type": "application/json", ...adminHeaders() }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, ...((await res.json()) as object) };
 }

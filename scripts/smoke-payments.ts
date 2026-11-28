@@ -7,6 +7,7 @@
 import { createSql } from "../apps/api/src/lib/db";
 import { env } from "../apps/api/src/lib/env";
 import { io, type Socket } from "../apps/api/src/lib/realtimeClient";
+import { adminHeaders } from "./lib/envFile";
 
 const args = process.argv.slice(2);
 // Default: this machine (pass the tunnel URL as an argument to test through cloudflared).
@@ -20,7 +21,7 @@ const created = { orderIds: [] as string[], linkPaytmIds: [] as string[], propos
 async function call<T = any>(method: string, path: string, body?: unknown, form = false): Promise<Api<T>> {
   const res = await fetch(BASE + path, {
     method,
-    headers: body === undefined ? {} : { "content-type": form ? "application/x-www-form-urlencoded" : "application/json" },
+    headers: { ...adminHeaders(), ...(body === undefined ? {} : { "content-type": form ? "application/x-www-form-urlencoded" : "application/json" }) },
     body: body === undefined ? undefined : form ? new URLSearchParams(body as Record<string, string>).toString() : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as object;

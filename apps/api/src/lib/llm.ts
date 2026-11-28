@@ -1,11 +1,17 @@
 /**
  * The ONLY place that talks to the LLM (Google Gemini via @google/genai).
  * All other code must use generateText / generateJson from here.
+ *
+ * Resilience (P5): GEMINI_MODEL first; on 429 / quota / timeout / model or API error it tries
+ * GEMINI_FALLBACK_MODEL once; if that fails too the LlmError reaches the caller, which uses its
+ * rule-based parser or fixed template. A local per-model rate guard (llmGuard.ts) skips a model
+ * before it is called, and identical prompts are answered from a 10-minute cache.
  */
 import { ApiError, GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
 import { z } from "zod";
 import { env } from "./env";
 import { MOCK_TEXT, sampleFromJsonSchema } from "./llm-mock";
+import { blockedReason, cacheGet, cacheKey, cacheSet, coolDown, llmUsage, recordCall } from "./llmGuard";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -40,7 +46,7 @@ const THINKING: Record<NonNullable<LlmOptions["thinking"]>, ThinkingLevel> = {
 
 let client: GoogleGenAI | undefined;
 
-function getClient(): { ai: GoogleGenAI; model: string } {
+function getClient(): GoogleGenAI {
   if (!env.GEMINI_API_KEY) {
     throw new LlmError("GEMINI_API_KEY is not set. Add it to apps/api/.env or set MOCK_LLM=true.", "config");
   }
@@ -48,8 +54,17 @@ function getClient(): { ai: GoogleGenAI; model: string } {
     throw new LlmError("GEMINI_MODEL is not set. Add a Flash-class model name to apps/api/.env.", "config");
   }
   client ??= new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
-  return { ai: client, model: env.GEMINI_MODEL };
+  return client;
 }
+
+/** GEMINI_MODEL, then GEMINI_FALLBACK_MODEL (if set and different). */
+export function llmModels(): string[] {
+  const models = [env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL].filter((m): m is string => Boolean(m));
+  return [...new Set(models)];
+}
+
+/** Errors worth one more try on the fallback model (auth/config/network would fail there too). */
+const TRY_FALLBACK_ON = new Set<LlmErrorKind>(["rate_limit", "timeout", "model", "api"]);
 
 /** Turns the SDK's ApiError (whose message is a raw JSON body) into one readable LlmError. */
 function fromApiError(err: ApiError): LlmError {
@@ -76,8 +91,8 @@ function fromApiError(err: ApiError): LlmError {
 }
 
 /** One Gemini call with a hard timeout and readable errors. Returns the raw text. */
-async function callGemini(prompt: string, config: GenerateContentConfig, options: LlmOptions): Promise<string> {
-  const { ai, model } = getClient();
+async function callGemini(model: string, prompt: string, config: GenerateContentConfig, options: LlmOptions): Promise<string> {
+  const ai = getClient();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -113,10 +128,51 @@ async function callGemini(prompt: string, config: GenerateContentConfig, options
   }
 }
 
+/**
+ * Primary model, then the fallback model (once), then throw (the caller's rules/template take over).
+ * Logs which path answered.
+ */
+async function callWithFallback(prompt: string, config: GenerateContentConfig, options: LlmOptions): Promise<string> {
+  getClient(); // config errors first
+  let lastError: LlmError | undefined;
+  for (const [i, model] of llmModels().entries()) {
+    const role = i === 0 ? "primary" : "fallback";
+    const blocked = blockedReason(model);
+    if (blocked) {
+      console.warn(`[llm] ${role} skipped: ${blocked}`);
+      lastError = new LlmError(`Gemini skipped: ${blocked}.`, "rate_limit");
+      continue;
+    }
+    recordCall(model);
+    const started = Date.now();
+    try {
+      const text = await callGemini(model, prompt, config, options);
+      console.log(`[llm] ${role} ${model} ok ${Date.now() - started}ms`);
+      return text;
+    } catch (err) {
+      if (!(err instanceof LlmError)) throw err;
+      lastError = err;
+      if (err.kind === "rate_limit") coolDown(model, err.retryAfterSec);
+      console.warn(`[llm] ${role} ${model} failed (${err.kind}) after ${Date.now() - started}ms`);
+      if (!TRY_FALLBACK_ON.has(err.kind)) break;
+    }
+  }
+  console.warn("[llm] no model answered: caller uses its rule parser / fixed template");
+  throw lastError ?? new LlmError("No Gemini model configured.", "config");
+}
+
 /** Plain-text generation. */
 export async function generateText(prompt: string, systemInstruction?: string, options: LlmOptions = {}): Promise<string> {
   if (env.MOCK_LLM) return MOCK_TEXT;
-  return callGemini(prompt, systemInstruction ? { systemInstruction } : {}, options);
+  const key = cacheKey(["text", prompt, systemInstruction ?? null, options.thinking ?? null]);
+  const hit = cacheGet(key);
+  if (hit !== undefined) {
+    console.log("[llm] cache hit (same prompt in the last 10 min)");
+    return hit;
+  }
+  const text = await callWithFallback(prompt, systemInstruction ? { systemInstruction } : {}, options);
+  cacheSet(key, text);
+  return text;
 }
 
 /** zod schema → JSON Schema for Gemini's responseJsonSchema (without the $schema key). */
@@ -166,11 +222,59 @@ export async function generateJson<T>(
     ...(systemInstruction ? { systemInstruction } : {}),
   };
 
+  const key = cacheKey(["json", prompt, systemInstruction ?? null, jsonSchema, options.thinking ?? null]);
+  const hit = cacheGet(key);
+  if (hit !== undefined) {
+    const cached = parseJson(hit, schema);
+    if (cached.ok) {
+      console.log("[llm] cache hit (same prompt in the last 10 min)");
+      return cached.data;
+    }
+  }
+
   let lastError = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const parsed = parseJson(await callGemini(prompt, config, options), schema);
-    if (parsed.ok) return parsed.data;
+    const raw = await callWithFallback(prompt, config, options);
+    const parsed = parseJson(raw, schema);
+    if (parsed.ok) {
+      cacheSet(key, raw);
+      return parsed.data;
+    }
     lastError = parsed.error;
   }
   throw new LlmError(`Gemini JSON did not match the expected schema after 2 attempts: ${lastError}`, "schema");
+}
+
+export type LlmPing = { ok: boolean; mode: "mock" | "real"; detail: string; latencyMs: number | null };
+
+/**
+ * Lightweight live check for GET /health/full: reads the model's metadata (models.get), which uses
+ * no generate quota. Never sends a prompt.
+ */
+export async function pingGemini(timeoutMs = 4000): Promise<LlmPing> {
+  if (env.MOCK_LLM) return { ok: true, mode: "mock", detail: "MOCK_LLM on (rule parser + fixed templates)", latencyMs: null };
+  const started = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const ai = getClient();
+    const model = env.GEMINI_MODEL!;
+    await Promise.race([
+      ai.models.get({ model }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new LlmError(`Gemini did not answer within ${timeoutMs / 1000}s`, "timeout")), timeoutMs);
+      }),
+    ]);
+    const blocked = blockedReason(model);
+    return { ok: true, mode: "real", detail: blocked ? `${model} reachable, but ${blocked}` : `${model} reachable`, latencyMs: Date.now() - started };
+  } catch (err) {
+    const e = err instanceof ApiError ? fromApiError(err) : err;
+    return { ok: false, mode: "real", detail: e instanceof Error ? e.message : String(e), latencyMs: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Model order (primary, fallback) + per-model call counters (since the API started, IST day) + cache stats. */
+export function llmStats() {
+  return { order: llmModels(), ...llmUsage(llmModels()) };
 }

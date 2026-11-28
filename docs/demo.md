@@ -37,14 +37,17 @@ Every step has a fallback: if something fails, take the fallback straight away. 
 
 - **Laptop + phone on one hotspot**, API on the laptop. With `npm run mode -- paytm=mock whatsapp=mock llm=mock` the
   whole flow works with only Supabase reachable (voice: type the lines if Sarvam is unreachable, `voice=mock`).
-- If Supabase itself is unreachable there is no backend fallback. A "Use demo data" toggle in the app (fixtures from
-  `docs/api.md`) is **not built yet** (mobile: Harshvardhan); until then, use a screen recording of this run as the last resort.
+- If the API or Supabase is unreachable: switch the app to **demo data** (bundled fixtures, `apps/mobile/src/api/fixtures`).
+  Screens keep working, but live parts don't (payments on `/demo/live`, WhatsApp, real voice). Keep a screen recording of a
+  full run as the last resort.
 
 ### Mobile items to confirm before the demo (Harshvardhan)
 
-- The "Test proposal" button calls `POST /dev/proposals/test`, which now needs header `x-admin-token`; without it the
-  API answers 401. Hide the button for the demo, or send the token from the `/dev` screen (never from `EXPO_PUBLIC_*`).
-- Soundbox-style announcement of `payment:new` (step 2) and the "Use demo data" toggle are not in the app yet.
+- Since P5 every `/dev/*` route needs header `x-admin-token: <DEV_ADMIN_TOKEN>`, otherwise the API answers `401
+  ADMIN_TOKEN_REQUIRED`. The app calls `/dev/proposals/test`, `/dev/jobs/:name/run`, `/dev/simulate-visit` and
+  `/dev/messages/dispatch` (Suggestions "Test proposal", diagnostics screen). Let the `/dev` screen take the token as a
+  typed setting (never an `EXPO_PUBLIC_*` var), or hide those buttons for the demo. PraDy shares the token in person.
+- A Soundbox-style voice for `payment:new` (step 2) isn't in the app yet: without it, the projector card is the "wow".
 
 ## Q&A prep (short answers)
 

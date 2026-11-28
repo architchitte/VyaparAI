@@ -1,0 +1,17 @@
+{
+  "name": "vyaparai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VyaparAI — voice-first AI copilot for kirana shops on Paytm (team sudo rm -rf)",
+  "scripts": {
+    "install:all": "npm install --prefix apps/api && npm install --prefix apps/mobile",
+    "dev:api": "npm run dev --prefix apps/api",
+    "dev:mobile": "npm run start --prefix apps/mobile",
+    "typecheck": "npm run typecheck --prefix apps/api && npm run typecheck --prefix apps/mobile",
+    "migrate": "npm run migrate --prefix apps/api",
+    "seed": "npm run seed --prefix apps/api --"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

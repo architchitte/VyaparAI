@@ -1,0 +1,102 @@
+# VyaparAI
+
+Voice-first AI copilot for kirana shops on Paytm. Built by team **sudo rm -rf** for the Paytm Build for India AI Hackathon (Track 1: Merchant Growth AI).
+
+The AI only *proposes* actions. Anything that spends money or messages a customer waits for the merchant's approval, and every action is logged to `audit_log` so it can be undone.
+
+## Repo layout
+
+```
+apps/api      Express + TypeScript backend (Supabase, Gemini, Sarvam, Paytm, WhatsApp)
+apps/mobile   Expo (React Native + expo-router) app
+design/       Stitch HTML exports the UI is based on
+docs/         Notes and docs
+scripts/      migrate.ts, seed.ts (demo data generator) and helpers in scripts/seed/
+supabase/     schema.sql (schema snapshot) and migrations/*.sql
+```
+
+## Prerequisites
+
+- Node.js 20+ (tested on 24) and npm
+- A Supabase project (for real data)
+- Expo Go on your phone, or an Android emulator / iOS simulator
+
+## Setup
+
+1. **Install dependencies**
+   ```bash
+   npm run install:all
+   ```
+
+2. **Configure the API**
+   ```bash
+   cp apps/api/.env.example apps/api/.env
+   ```
+   Fill in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API), plus any API keys you have. For the LLM, create a key in Google AI Studio and set `GEMINI_API_KEY` and `GEMINI_MODEL` (the current Flash / Flash-Lite model ID). The `MOCK_*` flags let you run without Gemini, Paytm, WhatsApp or Sarvam credentials. Set `DEMO_DATE=YYYY-MM-DD` to pin "today" for a demo.
+
+3. **Create the database**
+   On a fresh Supabase project, run `supabase/schema.sql` in the SQL editor once. Then set `DATABASE_URL` (Supabase → Connect → Session pooler) in `apps/api/.env` and run the migrations and demo data:
+   ```bash
+   npm run migrate   # idempotent, runs supabase/migrations/*.sql
+   npm run seed      # creates the demo shop and prints verification checks
+   ```
+
+4. **Configure the mobile app**
+   ```bash
+   cp apps/mobile/.env.example apps/mobile/.env
+   ```
+   Set `EXPO_PUBLIC_API_BASE_URL`. On a physical phone use your computer's LAN IP (e.g. `http://192.168.1.10:4000`); on the Android emulator use `http://10.0.2.2:4000`. Never put backend secrets in this file: everything prefixed `EXPO_PUBLIC_` ends up in the app bundle.
+
+5. **Run**
+   ```bash
+   npm run dev:api      # http://localhost:4000
+   npm run dev:mobile   # scan the QR code with Expo Go
+   ```
+
+6. **Check the API**
+   ```bash
+   curl http://localhost:4000/health
+   ```
+   The response reports which integrations are configured or mocked. To check the Gemini key:
+   ```bash
+   curl http://localhost:4000/llm/test
+   ```
+
+## Demo morning
+
+Re-create the demo shop so every number lines up with today's date:
+
+```bash
+npm run seed -- --reset
+```
+
+This deletes **only** the demo merchant's rows ("Sharma Kirana Store"), regenerates 400 days of data ending right now (IST), and fails loudly if any check is off (today's sales ₹8,450, udhaar total ₹14,050, recovered this month ₹6,800, 5 lapsed regulars incl. Mehta ji, Priya Nair's ₹340 two minutes ago, ...). Run it a few minutes before the demo: "Paisa aaya kya?" looks for payments in the last 10 minutes.
+
+Put your own WhatsApp numbers in `DEMO_PHONES` (comma-separated, e.g. `919876543210,919812345678`) before seeding, so test messages to Mehta ji, Deepak Tiwari, ... reach your phones.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run install:all` | Install deps for api and mobile |
+| `npm run dev:api` | Start the API with tsx watch |
+| `npm run dev:mobile` | Start the Expo dev server |
+| `npm run migrate` | Run `supabase/migrations/*.sql` (idempotent) |
+| `npm run seed` | Create the demo shop (`-- --reset` to re-create it) |
+| `npm run typecheck` | Type-check api, scripts and mobile |
+
+## Environment variables (API)
+
+| Var | Purpose |
+| --- | --- |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | Supabase (service role is backend only) |
+| `DATABASE_URL` | Postgres session pooler URL (migrate / seed) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini (Flash-class model) for parsing voice commands |
+| `SARVAM_API_KEY` | Speech-to-text / text-to-speech |
+| `PAYTM_MID`, `PAYTM_KEY`, `PAYTM_ENV` | Paytm PG (staging) |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | WhatsApp Cloud API |
+| `MOCK_PAYTM`, `MOCK_WHATSAPP`, `MOCK_VOICE`, `MOCK_LLM` | Mock switches |
+| `DEMO_DATE` | Optional fixed date for demos |
+| `DEMO_MERCHANT_ID` | Demo shop id (written by `npm run seed`) |
+| `DEMO_PHONES` | Optional real numbers for scenario customers |
+| `API_BASE_URL` | Public URL of the API (webhooks) |

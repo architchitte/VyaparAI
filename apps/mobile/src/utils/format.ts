@@ -49,3 +49,23 @@ export function minutesRemaining(untilIso: string | null | undefined): number {
 export function sameWeekdayLabel(date = new Date(), lang: UiLanguage = "en"): string {
   return date.toLocaleDateString(lang === "hi" ? "hi-IN" : "en-US", { weekday: "long" });
 }
+
+export function isTodayIST(iso: string | null | undefined): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(d) === fmt.format(new Date());
+  } catch {
+    const istOffsetMs = 5.5 * 60 * 60_000;
+    const dIst = new Date(d.getTime() + istOffsetMs);
+    const nIst = new Date(Date.now() + istOffsetMs);
+    return dIst.toISOString().slice(0, 10) === nIst.toISOString().slice(0, 10);
+  }
+}

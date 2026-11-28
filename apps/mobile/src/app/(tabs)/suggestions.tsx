@@ -12,7 +12,13 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
-import { queryKeys, useProposals } from "@/api/hooks";
+import {
+  queryKeys,
+  useApproveProposal,
+  useProposals,
+  useRejectProposal,
+  useUndoProposal,
+} from "@/api/hooks";
 import { queryClient } from "@/api/queryClient";
 import type { ProposalType, ProposalView } from "@/api/types";
 import {
@@ -21,8 +27,16 @@ import {
   EditorialCard,
   ErrorBanner,
   TabHeader,
-  UndoSnackbar,
 } from "@/components/EditorialUI";
+import {
+  Chip,
+  EmptyState,
+  PrimaryButton,
+  SecondaryButton,
+  Skeleton,
+  Snackbar,
+  TextLink,
+} from "@/components/FoundationUI";
 import { BoxIcon, CheckCircleIcon, HeartIcon, SparkleIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
@@ -30,6 +44,7 @@ import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, minutesRemaining } from "@/utils/format";
 
 type FilterKey = "all" | "udhaar" | "regulars" | "restock";
+type SegmentMode = "pending" | "history";
 
 export default function SuggestionsScreen() {
   const router = useRouter();
@@ -38,6 +53,10 @@ export default function SuggestionsScreen() {
   const { setPendingSuggestions, dataVersion, bumpDataVersion } = useApp();
   const { t, isHindi } = useTranslation();
 
+  const approveMutation = useApproveProposal();
+  const rejectMutation = useRejectProposal();
+  const undoMutation = useUndoProposal();
+
   const filters: { key: FilterKey; label: string; type?: ProposalType }[] = [
     { key: "all", label: t.suggestions.filterAll },
     { key: "udhaar", label: t.suggestions.filterUdhaar, type: "udhaar_reminder" },
@@ -45,6 +64,7 @@ export default function SuggestionsScreen() {
     { key: "restock", label: t.suggestions.filterRestock, type: "restock_order" },
   ];
 
+  const [segment, setSegment] = useState<SegmentMode>("pending");
   const [filter, setFilter] = useState<FilterKey>(() =>
     params.filter === "udhaar" || params.filter === "regulars" || params.filter === "restock"
       ? params.filter
@@ -57,6 +77,7 @@ export default function SuggestionsScreen() {
       setFilter(params.filter);
     }
   }
+
   const proposalsQuery = useProposals({ limit: 50 });
   const [localProposals, setProposals] = useState<ProposalView[]>([]);
   const proposals = proposalsQuery.data?.proposals
@@ -67,25 +88,38 @@ export default function SuggestionsScreen() {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       })
     : localProposals;
+
+  // Keep newly approved cards visible in place inside Pending with Sent ✓ + Undo
+  const [justApprovedIds, setJustApprovedIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Snackbar after approve / undo
-  const [snackbar, setSnackbar] = useState<{ proposalId: string; message: string; canUndo: boolean } | null>(null);
-  const [undoing, setUndoing] = useState(false);
+  // Snackbar above bottom nav mic
+  const [snackbar, setSnackbar] = useState<{
+    proposalId: string;
+    message: string;
+    canUndo: boolean;
+  } | null>(null);
 
-  // Edit modal state
+  // Edit bottom sheet modal
   const [editing, setEditing] = useState<ProposalView | null>(null);
   const [editMessage, setEditMessage] = useState("");
   const [editOffer, setEditOffer] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Reject bottom sheet modal (optional reason)
+  const [rejecting, setRejecting] = useState<ProposalView | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
   const load = useCallback(async () => {
     try {
-      const res = await queryClient.fetchQuery({ queryKey: queryKeys.proposals({ limit: 50 }), queryFn: () => api.listProposals({ limit: 50 }), staleTime: 0 });
-      // Pending proposals always appear first, sorted by priority
+      const res = await queryClient.fetchQuery({
+        queryKey: queryKeys.proposals({ limit: 50 }),
+        queryFn: () => api.listProposals({ limit: 50 }),
+        staleTime: 0,
+      });
       const sorted = [...res.proposals].sort((a, b) => {
         if (a.status === "pending" && b.status !== "pending") return -1;
         if (a.status !== "pending" && b.status === "pending") return 1;
@@ -109,6 +143,7 @@ export default function SuggestionsScreen() {
     }, [load]),
   );
 
+  // Live refresh on socket proposal:updated / khata:updated (via dataVersion)
   useEffect(() => {
     if (dataVersion === 0) return;
     let active = true;
@@ -132,12 +167,16 @@ export default function SuggestionsScreen() {
     };
   }, [dataVersion, setPendingSuggestions]);
 
-  const handleApprove = async (p: ProposalView, edits?: { message?: string; offerAmount?: number }) => {
+  const handleApprove = async (
+    p: ProposalView,
+    edits?: { message?: string; offerAmount?: number },
+  ) => {
     setBusyId(p.id);
     setError(null);
     try {
-      const res = await api.approveProposal(p.id, edits);
+      const res = await approveMutation.mutateAsync({ id: p.id, edits });
       setEditing(null);
+      setJustApprovedIds((prev) => new Set(prev).add(p.id));
       setSnackbar({
         proposalId: res.proposal.id,
         message: t.suggestions.executedSnackbar(res.proposal.typeLabel),
@@ -154,11 +193,21 @@ export default function SuggestionsScreen() {
     }
   };
 
-  const handleReject = async (p: ProposalView) => {
+  const handleConfirmReject = async () => {
+    if (!rejecting) return;
+    const p = rejecting;
+    const reason = rejectReason.trim() || undefined;
     setBusyId(p.id);
     setError(null);
     try {
-      await api.rejectProposal(p.id);
+      await rejectMutation.mutateAsync({ id: p.id, reason });
+      setRejecting(null);
+      setRejectReason("");
+      setJustApprovedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(p.id);
+        return next;
+      });
       setSnackbar({
         proposalId: p.id,
         message: t.suggestions.rejectedSnackbar(p.typeLabel),
@@ -174,10 +223,14 @@ export default function SuggestionsScreen() {
   };
 
   const handleUndo = async (proposalId: string) => {
-    setUndoing(true);
     setError(null);
     try {
-      const res = await api.undoProposal(proposalId);
+      const res = await undoMutation.mutateAsync(proposalId);
+      setJustApprovedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(proposalId);
+        return next;
+      });
       setSnackbar({
         proposalId,
         message: t.suggestions.undoneSnackbar(res.proposal.typeLabel),
@@ -187,21 +240,6 @@ export default function SuggestionsScreen() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.common.undoFailed);
-    } finally {
-      setUndoing(false);
-    }
-  };
-
-  const handleCreateSample = async () => {
-    setBusyId("dev-sample");
-    try {
-      await api.createTestProposal(15);
-      bumpDataVersion();
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.suggestions.sampleError);
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -212,28 +250,39 @@ export default function SuggestionsScreen() {
     setEditing(p);
   };
 
+  const maxAllowedOffer =
+    typeof editing?.payload?.max_offer_amount === "number"
+      ? editing.payload.max_offer_amount
+      : 30;
+
+  const totalPendingCount = proposals.filter((p) => p.status === "pending").length;
+  const totalHistoryCount = proposals.filter((p) => p.status !== "pending").length;
+
   const activeType = filters.find((f) => f.key === filter)?.type;
-  const visible = activeType ? proposals.filter((p) => p.type === activeType) : proposals;
-  const pendingCount = visible.filter((p) => p.status === "pending").length;
+  const categoryFiltered = activeType ? proposals.filter((p) => p.type === activeType) : proposals;
+  const visible =
+    segment === "pending"
+      ? categoryFiltered.filter((p) => p.status === "pending" || justApprovedIds.has(p.id))
+      : categoryFiltered.filter((p) => p.status !== "pending");
 
   const statusBadge = (p: ProposalView) => {
     switch (p.status) {
       case "pending":
-        return <EditorialBadge label={t.suggestions.statusPending} tone="accent" />;
+        return <Chip label={t.suggestions.statusPending} tone="saffron" />;
       case "sent":
-        return <EditorialBadge label={t.suggestions.statusSent} tone="success" />;
+        return <Chip label={t.suggestions.statusSent} tone="green" />;
       case "done":
-        return <EditorialBadge label={t.suggestions.statusDone} tone="success" />;
+        return <Chip label={t.suggestions.statusDone} tone="green" />;
       case "won_back":
-        return <EditorialBadge label={t.suggestions.statusWonBack} tone="success" />;
+        return <Chip label={t.suggestions.statusWonBack} tone="green" />;
       case "rejected":
-        return <EditorialBadge label={t.suggestions.statusRejected} tone="neutral" />;
+        return <Chip label={t.suggestions.statusRejected} tone="neutral" />;
       case "undone":
-        return <EditorialBadge label={t.suggestions.statusUndone} tone="warning" />;
+        return <Chip label={t.suggestions.statusUndone} tone="saffron" />;
       case "failed":
-        return <EditorialBadge label={t.suggestions.statusFailed} tone="error" />;
+        return <Chip label={t.suggestions.statusFailed} tone="red" />;
       default:
-        return <EditorialBadge label={p.status} tone="neutral" />;
+        return <Chip label={p.status} tone="neutral" />;
     }
   };
 
@@ -241,7 +290,7 @@ export default function SuggestionsScreen() {
     if (p.status === "sent" || p.status === "done" || p.status === "won_back") {
       return (
         <View style={[styles.typeIconBox, { backgroundColor: COLORS.successBg, borderColor: COLORS.successBorder }]}>
-          <CheckCircleIcon size={20} color={COLORS.successInk} />
+          <CheckCircleIcon size={20} color={COLORS.moneyIn} />
         </View>
       );
     }
@@ -255,12 +304,12 @@ export default function SuggestionsScreen() {
     if (p.type === "winback_offer") {
       return (
         <View style={styles.typeIconBox}>
-          <HeartIcon size={20} color={COLORS.inkSecondary} />
+          <HeartIcon size={20} color={COLORS.primary} />
         </View>
       );
     }
     return (
-      <View style={[styles.typeIconBox, { backgroundColor: COLORS.accentSoft, borderColor: COLORS.accentPrimary }]}>
+      <View style={[styles.typeIconBox, { backgroundColor: COLORS.accentSoft, borderColor: COLORS.saffron }]}>
         <SparkleIcon size={20} color={COLORS.accentInk} />
       </View>
     );
@@ -276,15 +325,16 @@ export default function SuggestionsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
+              setJustApprovedIds(new Set());
               setRefreshing(true);
               void load();
             }}
-            tintColor={COLORS.inkPrimary}
+            tintColor={COLORS.primary}
           />
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* AI Trust Badge + Horizontal Filter Chips */}
+        {/* AI Trust Badge + Pending/History Segments + Horizontal Filter Chips */}
         <View style={{ gap: 10 }}>
           <EditorialBadge
             tone="accent"
@@ -292,6 +342,30 @@ export default function SuggestionsScreen() {
             icon={<SparkleIcon size={15} color={COLORS.accentInk} />}
           />
 
+          {/* Segments: Pending | History */}
+          <View style={styles.segmentWrap}>
+            <Pressable
+              onPress={() => setSegment("pending")}
+              style={[styles.segmentBtn, segment === "pending" && styles.segmentBtnActive]}
+            >
+              <Text style={[styles.segmentText, segment === "pending" && styles.segmentTextActive]}>
+                {t.suggestions.tabPending(totalPendingCount)}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setJustApprovedIds(new Set());
+                setSegment("history");
+              }}
+              style={[styles.segmentBtn, segment === "history" && styles.segmentBtnActive]}
+            >
+              <Text style={[styles.segmentText, segment === "history" && styles.segmentTextActive]}>
+                {t.suggestions.tabHistory(totalHistoryCount)}
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Single-row Horizontally Scrollable Filter Chips */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
             {filters.map((f) => {
               const active = filter === f.key;
@@ -318,134 +392,183 @@ export default function SuggestionsScreen() {
           />
         )}
 
-        {pendingCount === 0 && !loading && (
-          <EditorialCard borderColor={COLORS.borderDefault} style={styles.emptyPendingCard}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text
-                style={[
-                  styles.emptyTitle,
-                  { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                ]}
-              >
-                {t.suggestions.noPending}
-              </Text>
-              <Text style={styles.emptySub}>{t.suggestions.pastActionsSub}</Text>
-            </View>
-            <EditorialButton
-              title={t.suggestions.testProposal}
-              variant="secondary"
-              loading={busyId === "dev-sample"}
-              onPress={handleCreateSample}
-              style={{ paddingHorizontal: 12 }}
-            />
-          </EditorialCard>
-        )}
+        {loading && proposals.length === 0 ? (
+          <View style={{ gap: SPACING.sm }}>
+            <Skeleton height={160} />
+            <Skeleton height={160} />
+          </View>
+        ) : (
+          <View style={{ gap: 14 }}>
+            {visible.map((p) => {
+              const isPending = p.status === "pending";
+              const undoMins = minutesRemaining(p.undoableUntil);
+              const linkUrl =
+                typeof p.payload?.link_url === "string" ? p.payload.link_url : null;
+              const previewMessage =
+                p.preview.message ??
+                (typeof p.payload?.message === "string" ? p.payload.message : null);
+              const items = p.preview.items ?? [];
+              const restockTotal =
+                typeof p.payload?.total === "number"
+                  ? p.payload.total
+                  : typeof p.payload?.estimated_cost === "number"
+                    ? p.payload.estimated_cost
+                    : items.reduce((sum, it) => sum + (it.cost ?? 0), 0);
+              const supplierName =
+                p.supplier?.name ??
+                (typeof p.payload?.supplier === "object" && p.payload.supplier !== null
+                  ? String((p.payload.supplier as { name?: string }).name ?? "")
+                  : "");
 
-        {/* Proposal Cards */}
-        <View style={{ gap: 14 }}>
-          {visible.map((p) => {
-            const isPending = p.status === "pending";
-            const undoMins = minutesRemaining(p.undoableUntil);
-            const borderColor =
-              p.type === "restock_order" && isPending
-                ? COLORS.warningBorder
-                : isPending
-                  ? COLORS.accentAction
-                  : COLORS.borderDefault;
+              const borderColor =
+                p.type === "restock_order" && isPending
+                  ? COLORS.saffron
+                  : isPending
+                    ? COLORS.primary
+                    : p.status === "sent" || p.status === "won_back"
+                      ? COLORS.successBorder
+                      : COLORS.borderDefault;
 
-            return (
-              <EditorialCard key={p.id} borderColor={borderColor} style={{ gap: 12 }}>
-                <View style={styles.cardTop}>
-                  <View style={styles.cardTopLeft}>
-                    {iconFor(p)}
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={styles.cardTitle}>{p.title}</Text>
-                      <Text style={styles.whyText}>
-                        {t.suggestions.whyPrefix}: {p.reason}
-                      </Text>
+              return (
+                <EditorialCard key={p.id} borderColor={borderColor} style={{ gap: 12 }}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.cardTopLeft}>
+                      {iconFor(p)}
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={styles.cardTitle}>{p.title}</Text>
+                        <Text style={styles.whyText}>
+                          {t.suggestions.whyPrefix} {p.reason}
+                        </Text>
+                      </View>
                     </View>
+                    {statusBadge(p)}
                   </View>
-                  {statusBadge(p)}
-                </View>
 
-                {!!p.preview.message && (
-                  <View style={styles.previewBox}>
-                    <Text style={styles.previewLabel}>{t.suggestions.whatsappPreview}</Text>
-                    <Text style={styles.previewText}>“{p.preview.message}”</Text>
-                  </View>
-                )}
+                  {/* WhatsApp preview bubble for reminders & offers */}
+                  {p.type !== "restock_order" && !!previewMessage && (
+                    <View style={styles.waBubble}>
+                      <Text style={styles.previewLabel}>{t.suggestions.whatsappPreview}</Text>
+                      <Text style={styles.previewText}>“{previewMessage}”</Text>
+                      {linkUrl && !previewMessage.includes(linkUrl) && (
+                        <Text style={styles.linkPreview} numberOfLines={1}>
+                          {linkUrl}
+                        </Text>
+                      )}
+                    </View>
+                  )}
 
-                {p.preview.items && p.preview.items.length > 0 && (
-                  <View style={styles.previewBox}>
-                    <Text style={styles.previewLabel}>
-                      {t.suggestions.orderItems(p.preview.items.length)}
-                    </Text>
-                    {p.preview.items.map((item) => (
-                      <Text key={item.item_id} style={styles.itemLine}>
-                        • {item.name} × {item.qty} {item.unit ?? ""}
-                        {item.cost !== undefined ? ` (${formatINR(item.cost)})` : ""}
+                  {/* Restock summary + items */}
+                  {p.type === "restock_order" && (
+                    <View style={styles.previewBox}>
+                      <Text style={styles.restockSummaryText}>
+                        {t.suggestions.restockSummary(
+                          items.length,
+                          formatINR(restockTotal),
+                          supplierName,
+                        )}
                       </Text>
-                    ))}
-                  </View>
-                )}
+                      {items.slice(0, 4).map((item) => (
+                        <Text key={item.item_id} style={styles.itemLine}>
+                          • {item.name} × {item.qty} {item.unit ?? ""}
+                          {item.cost !== undefined ? ` (${formatINR(item.cost)})` : ""}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
 
-                {isPending && (
-                  <View style={styles.actionRow}>
-                    <EditorialButton
-                      title={t.suggestions.approve}
-                      loading={busyId === p.id}
-                      onPress={() => {
-                        if (p.type === "restock_order") {
-                          router.push("/(tabs)/stock");
-                        } else {
-                          void handleApprove(p);
-                        }
-                      }}
-                    />
-                    <EditorialButton
-                      title={t.suggestions.edit}
-                      variant="secondary"
-                      disabled={busyId === p.id}
-                      onPress={() => openEdit(p)}
-                    />
-                    <EditorialButton
-                      title={t.suggestions.reject}
-                      variant="ghost"
-                      disabled={busyId === p.id}
-                      onPress={() => void handleReject(p)}
-                    />
-                  </View>
-                )}
+                  {/* Action Buttons */}
+                  {isPending && p.type === "restock_order" && (
+                    <View style={styles.actionRow}>
+                      <PrimaryButton
+                        title={t.suggestions.reviewOrderBtn}
+                        onPress={() => router.push("/restock")}
+                        style={{ flex: 1, width: "auto" }}
+                      />
+                      <TextLink
+                        title={t.suggestions.reject}
+                        onPress={() => {
+                          setRejectReason("");
+                          setRejecting(p);
+                        }}
+                      />
+                    </View>
+                  )}
 
-                {!isPending && undoMins > 0 && (
-                  <View style={styles.undoInlineRow}>
-                    <Text style={styles.undoWindowText}>{t.suggestions.undoAvailable(undoMins)}</Text>
-                    <Pressable onPress={() => void handleUndo(p.id)} disabled={undoing}>
-                      <Text style={styles.undoLinkText}>{undoing ? "..." : t.common.undo}</Text>
-                    </Pressable>
-                  </View>
-                )}
+                  {isPending && p.type !== "restock_order" && (
+                    <View style={styles.actionRow}>
+                      <PrimaryButton
+                        title={t.suggestions.approve}
+                        loading={busyId === p.id}
+                        onPress={() => void handleApprove(p)}
+                        style={{ flex: 1.2, width: "auto" }}
+                      />
+                      <SecondaryButton
+                        title={t.suggestions.edit}
+                        disabled={busyId === p.id}
+                        onPress={() => openEdit(p)}
+                        style={{ flex: 1, width: "auto" }}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          setRejectReason("");
+                          setRejecting(p);
+                        }}
+                        disabled={busyId === p.id}
+                        style={styles.rejectBtn}
+                      >
+                        <Text style={styles.rejectBtnText}>{t.suggestions.reject}</Text>
+                      </Pressable>
+                    </View>
+                  )}
+
+                  {!isPending && undoMins > 0 && (p.status === "sent" || p.status === "done") && (
+                    <View style={styles.undoInlineRow}>
+                      <Text style={styles.undoWindowText}>
+                        {t.suggestions.undoAvailable(undoMins)}
+                      </Text>
+                      <Pressable
+                        onPress={() => void handleUndo(p.id)}
+                        disabled={undoMutation.isPending}
+                      >
+                        <Text style={styles.undoLinkText}>
+                          {undoMutation.isPending ? "..." : t.common.undo}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </EditorialCard>
+              );
+            })}
+
+            {visible.length === 0 && (
+              <EditorialCard>
+                <EmptyState
+                  title={segment === "pending" ? t.suggestions.noPending : t.suggestions.emptyHistory}
+                  detail={segment === "pending" ? t.suggestions.pastActionsSub : undefined}
+                />
               </EditorialCard>
-            );
-          })}
-
-          {visible.length === 0 && (
-            <EditorialCard>
-              <Text style={styles.whyText}>
-                {loading ? t.suggestions.loading : t.suggestions.empty}
-              </Text>
-            </EditorialCard>
-          )}
-        </View>
-
+            )}
+          </View>
+        )}
       </ScrollView>
 
-      {snackbar && <View style={{ position: "absolute", bottom: 48, left: 16, right: 16, zIndex: 20 }}><UndoSnackbar message={snackbar.message} onAction={snackbar.canUndo ? () => void handleUndo(snackbar.proposalId) : undefined} busy={undoing} /></View>}
+      {snackbar && (
+        <Snackbar
+          message={snackbar.message}
+          onUndo={snackbar.canUndo ? () => void handleUndo(snackbar.proposalId) : undefined}
+          undoLabel={undoMutation.isPending ? "..." : t.common.undo}
+        />
+      )}
 
-      {/* Edit Proposal Modal */}
-      <Modal visible={Boolean(editing)} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
-        <View style={styles.modalBackdrop}>
-          <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
+      {/* Edit Proposal Bottom Sheet */}
+      <Modal
+        visible={Boolean(editing)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditing(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.inkPrimary}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
                 {t.suggestions.editModalTitle}
@@ -459,7 +582,9 @@ export default function SuggestionsScreen() {
 
             {editing?.type === "winback_offer" && (
               <View style={{ gap: 6 }}>
-                <Text style={styles.previewLabel}>{t.suggestions.offerAmountLabel}</Text>
+                <Text style={styles.previewLabel}>
+                  {t.suggestions.offerAmountLabel(maxAllowedOffer)}
+                </Text>
                 <TextInput
                   value={editOffer}
                   onChangeText={setEditOffer}
@@ -469,38 +594,96 @@ export default function SuggestionsScreen() {
               </View>
             )}
 
-            {editing?.type !== "restock_order" && (
-              <View style={{ gap: 6 }}>
-                <Text style={styles.previewLabel}>{t.suggestions.messageLabel}</Text>
-                <TextInput
-                  value={editMessage}
-                  onChangeText={setEditMessage}
-                  multiline
-                  numberOfLines={3}
-                  style={[styles.input, { minHeight: 84, textAlignVertical: "top", paddingTop: 10 }]}
-                />
-              </View>
-            )}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.previewLabel}>{t.suggestions.messageLabel}</Text>
+              <TextInput
+                value={editMessage}
+                onChangeText={setEditMessage}
+                multiline
+                numberOfLines={3}
+                style={[styles.input, { minHeight: 88, textAlignVertical: "top", paddingTop: 10 }]}
+              />
+            </View>
 
             <View style={styles.actionRow}>
-              <EditorialButton title={t.common.cancel} variant="secondary" onPress={() => setEditing(null)} />
-              <EditorialButton
+              <SecondaryButton
+                title={t.common.cancel}
+                onPress={() => setEditing(null)}
+                style={{ flex: 1, width: "auto" }}
+              />
+              <PrimaryButton
                 title={t.suggestions.saveAndApprove}
                 loading={busyId === editing?.id}
                 onPress={() => {
                   if (!editing) return;
-                  if (editing.type === "restock_order") {
-                    setEditing(null);
-                    router.push("/(tabs)/stock");
+                  if (editing.type === "winback_offer") {
+                    const offerNum = Number(editOffer);
+                    if (!Number.isFinite(offerNum) || offerNum <= 0) {
+                      setEditError(t.common.invalidPositiveAmount);
+                      return;
+                    }
+                    if (offerNum > maxAllowedOffer) {
+                      setEditError(t.suggestions.offerMaxError(maxAllowedOffer));
+                      return;
+                    }
+                    void handleApprove(editing, {
+                      ...(editMessage.trim() ? { message: editMessage.trim() } : {}),
+                      offerAmount: offerNum,
+                    });
                     return;
                   }
-                  const offerNum = editing.type === "winback_offer" ? Number(editOffer) : undefined;
                   void handleApprove(editing, {
                     ...(editMessage.trim() ? { message: editMessage.trim() } : {}),
-                    ...(offerNum && Number.isFinite(offerNum) ? { offerAmount: offerNum } : {}),
                   });
                 }}
-                style={{ flex: 1 }}
+                style={{ flex: 1.4, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
+
+      {/* Reject Proposal Optional Reason Bottom Sheet */}
+      <Modal
+        visible={Boolean(rejecting)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setRejecting(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.inkPrimary}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                {t.suggestions.rejectModalTitle}
+              </Text>
+              <Pressable onPress={() => setRejecting(null)} accessibilityLabel={t.common.close}>
+                <Text style={styles.closeText}>✕</Text>
+              </Pressable>
+            </View>
+
+            <View style={{ gap: 6 }}>
+              <Text style={styles.previewLabel}>{t.suggestions.rejectReasonLabel}</Text>
+              <TextInput
+                value={rejectReason}
+                onChangeText={setRejectReason}
+                placeholder={t.suggestions.rejectReasonPlaceholder}
+                placeholderTextColor={COLORS.inkMuted}
+                style={styles.input}
+                autoFocus
+              />
+            </View>
+
+            <View style={styles.actionRow}>
+              <SecondaryButton
+                title={t.common.cancel}
+                onPress={() => setRejecting(null)}
+                style={{ flex: 1, width: "auto" }}
+              />
+              <EditorialButton
+                title={t.suggestions.rejectConfirmBtn}
+                loading={busyId === rejecting?.id}
+                onPress={() => void handleConfirmReject()}
+                style={{ flex: 1, backgroundColor: COLORS.warning }}
               />
             </View>
           </EditorialCard>
@@ -517,8 +700,37 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: SPACING.md,
-    paddingBottom: 36,
+    paddingBottom: 120,
     gap: SPACING.md,
+  },
+  segmentWrap: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 4,
+    borderRadius: RADII.lg,
+    backgroundColor: COLORS.canvasAlt,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: RADII.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  segmentBtnActive: {
+    backgroundColor: COLORS.primary,
+  },
+  segmentText: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.inkSecondary,
+    textAlign: "center",
+  },
+  segmentTextActive: {
+    color: COLORS.white,
   },
   chipsRow: {
     flexDirection: "row",
@@ -541,27 +753,11 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontFamily: FONTS.medium,
-    fontSize: 12,
+    fontSize: 13,
     color: COLORS.inkPrimary,
   },
   chipTextActive: {
     color: COLORS.white,
-  },
-  emptyPendingCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.hindiSemibold,
-    fontSize: 15,
-    color: COLORS.inkPrimary,
-  },
-  emptySub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
   },
   cardTop: {
     flexDirection: "row",
@@ -597,13 +793,27 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: COLORS.inkSecondary,
   },
+  waBubble: {
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.successBg,
+    borderWidth: 1,
+    borderColor: COLORS.successBorder,
+    padding: 12,
+    gap: 4,
+  },
   previewBox: {
     borderRadius: RADII.md,
     backgroundColor: COLORS.canvasAlt,
     borderWidth: 1,
     borderColor: COLORS.borderDefault,
-    padding: 10,
+    padding: 12,
     gap: 4,
+  },
+  restockSummaryText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
+    color: COLORS.inkPrimary,
+    marginBottom: 4,
   },
   previewLabel: {
     fontFamily: FONTS.medium,
@@ -613,9 +823,15 @@ const styles = StyleSheet.create({
   },
   previewText: {
     fontFamily: FONTS.serifItalic,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 21,
     color: COLORS.inkPrimary,
+  },
+  linkPreview: {
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    color: COLORS.primary,
+    marginTop: 2,
   },
   itemLine: {
     fontFamily: FONTS.regular,
@@ -625,8 +841,18 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     paddingTop: 4,
+  },
+  rejectBtn: {
+    minHeight: 44,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+  },
+  rejectBtnText: {
+    fontFamily: FONTS.medium,
+    fontSize: 15,
+    color: COLORS.inkSecondary,
   },
   undoInlineRow: {
     flexDirection: "row",
@@ -642,16 +868,21 @@ const styles = StyleSheet.create({
     color: COLORS.inkSecondary,
   },
   undoLinkText: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    color: COLORS.accentInk,
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    color: COLORS.primary,
     textDecorationLine: "underline",
   },
-  modalBackdrop: {
+  sheetBackdrop: {
     flex: 1,
     backgroundColor: "rgba(28, 25, 23, 0.45)",
-    justifyContent: "center",
-    padding: SPACING.md,
+    justifyContent: "flex-end",
+  },
+  sheetCard: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    gap: 12,
+    paddingBottom: 28,
   },
   modalHeader: {
     flexDirection: "row",
@@ -660,7 +891,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontFamily: FONTS.hindiBold,
-    fontSize: 17,
+    fontSize: 18,
     color: COLORS.inkPrimary,
   },
   closeText: {
@@ -669,14 +900,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   input: {
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.white,
     paddingHorizontal: 12,
     fontFamily: FONTS.regular,
-    fontSize: 14,
+    fontSize: 16,
     color: COLORS.inkPrimary,
   },
 });

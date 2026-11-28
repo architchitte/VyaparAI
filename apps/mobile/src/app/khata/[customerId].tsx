@@ -12,6 +12,13 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
+import {
+  useAddKhataEntry,
+  useCustomerKhata,
+  useRemindCustomer,
+  useUndoKhataEntry,
+  useUndoProposal,
+} from "@/api/hooks";
 import type { CustomerKhataDetail, PaymentLinkResponse } from "@/api/types";
 import {
   EditorialBadge,
@@ -20,14 +27,26 @@ import {
   ErrorBanner,
   SubScreenHeader,
 } from "@/components/EditorialUI";
-import { QrCodeIcon } from "@/components/Icons";
+import {
+  Amount,
+  Avatar,
+  Chip,
+  PrimaryButton,
+  SecondaryButton,
+  Skeleton,
+  Snackbar,
+  TextLink,
+} from "@/components/FoundationUI";
+import { ChatBubbleIcon } from "@/components/Icons";
 import { PaymentLinkModal } from "@/components/PaymentLinkModal";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, formatShortTime, isWithinMinutes } from "@/utils/format";
 
-export default function CustomerKhataDetailScreen({ customerIdOverride }: { customerIdOverride?: string } = {}) {
+export default function CustomerKhataDetailScreen({
+  customerIdOverride,
+}: { customerIdOverride?: string } = {}) {
   const { customerId: routeCustomerId } = useLocalSearchParams<{ customerId: string }>();
   const customerId = customerIdOverride ?? routeCustomerId;
   const router = useRouter();
@@ -35,7 +54,15 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
   const { dataVersion, bumpDataVersion } = useApp();
   const { t, uiLanguage, isHindi } = useTranslation();
 
-  const [detail, setDetail] = useState<CustomerKhataDetail | null>(null);
+  const detailQuery = useCustomerKhata(customerId ?? "");
+  const [localDetail, setDetail] = useState<CustomerKhataDetail | null>(null);
+  const detail = detailQuery.data ?? localDetail;
+
+  const addEntryMutation = useAddKhataEntry();
+  const undoEntryMutation = useUndoKhataEntry();
+  const remindMutation = useRemindCustomer();
+  const undoProposalMutation = useUndoProposal();
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,11 +70,14 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
   const [entryModal, setEntryModal] = useState<"credit" | "payment" | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const [linkModal, setLinkModal] = useState<PaymentLinkResponse | null>(null);
   const [creatingLink, setCreatingLink] = useState(false);
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  const [remindedSnackbar, setRemindedSnackbar] = useState<{
+    proposalId: string;
+    message: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     if (!customerId) return;
@@ -92,9 +122,8 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
       setError(t.khataDetail.invalidAmount);
       return;
     }
-    setSaving(true);
     try {
-      await api.createKhataEntry({
+      await addEntryMutation.mutateAsync({
         customerId,
         type: entryModal,
         amount: amt,
@@ -108,21 +137,45 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.khataDetail.saveError);
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleUndo = async (entryId: string) => {
     setUndoingId(entryId);
     try {
-      await api.undoKhataEntry(entryId);
+      await undoEntryMutation.mutateAsync(entryId);
       bumpDataVersion();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t.khataDetail.undoError);
     } finally {
       setUndoingId(null);
+    }
+  };
+
+  const handleSendWhatsAppReminder = async () => {
+    if (!customerId) return;
+    setError(null);
+    try {
+      const res = await remindMutation.mutateAsync(customerId);
+      setRemindedSnackbar({
+        proposalId: res.proposalId,
+        message: t.khataDetail.reminderSentSnackbar,
+      });
+      bumpDataVersion();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.khataDetail.remindError);
+    }
+  };
+
+  const handleUndoReminder = async () => {
+    if (!remindedSnackbar) return;
+    try {
+      await undoProposalMutation.mutateAsync(remindedSnackbar.proposalId);
+      setRemindedSnackbar(null);
+      bumpDataVersion();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.common.undoFailed);
     }
   };
 
@@ -165,7 +218,7 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
               setRefreshing(true);
               void load();
             }}
-            tintColor={COLORS.inkPrimary}
+            tintColor={COLORS.primary}
           />
         }
       >
@@ -179,59 +232,92 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
           />
         )}
 
+        {loading && !detail ? (
+          <View style={{ gap: SPACING.sm }}>
+            <Skeleton height={180} />
+            <Skeleton height={220} />
+          </View>
+        ) : null}
+
         {detail && (
           <>
+            {/* Customer Header Card */}
             <EditorialCard>
-              <View style={styles.balanceHeader}>
-                <View>
-                  <Text style={styles.uppercaseLabel}>{t.khataDetail.currentBalance}</Text>
-                  <Text style={styles.balanceAmount}>{formatINR(detail.balance)}</Text>
+              <View style={styles.customerTopRow}>
+                <View style={styles.customerIdLeft}>
+                  <Avatar name={detail.customer.name} size={46} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.customerHeading}>{detail.customer.name}</Text>
+                    <Text style={styles.phoneText}>
+                      {detail.customer.phone || t.khataDetail.noPhoneLabel}
+                    </Text>
+                  </View>
                 </View>
+
                 {detail.balance > 0 ? (
-                  <EditorialBadge
-                    tone={detail.isOld ? "warning" : "neutral"}
-                    label={t.khataDetail.daysOverdue(detail.daysOverdue)}
-                  />
+                  <View style={styles.badgeStack}>
+                    {detail.isOld && <Chip label={t.khata.oldBadge} tone="saffron" />}
+                    <EditorialBadge
+                      tone={detail.isOld ? "warning" : "neutral"}
+                      label={t.khataDetail.daysOverdue(detail.daysOverdue)}
+                    />
+                  </View>
                 ) : (
-                  <EditorialBadge tone="success" label={t.khataDetail.clear} />
+                  <Chip label={t.khataDetail.clear} tone="green" />
                 )}
               </View>
 
+              <View style={styles.balanceRow}>
+                <Text style={styles.uppercaseLabel}>{t.khataDetail.currentBalance}</Text>
+                <Amount
+                  value={detail.balance}
+                  variant={detail.balance > 0 ? "out" : "in"}
+                  size={34}
+                />
+              </View>
+
+              {/* Action Buttons: Add credit, Got payment, WhatsApp reminder */}
               <View style={styles.actionRow}>
-                <EditorialButton
+                <SecondaryButton
                   title={t.khataDetail.addUdhaar}
-                  variant="secondary"
                   onPress={() => {
                     setAmount("");
                     setNote("");
                     setEntryModal("credit");
                   }}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, width: "auto" }}
                 />
-                <EditorialButton
+                <SecondaryButton
                   title={t.khataDetail.recordPayment}
-                  variant="secondary"
                   disabled={detail.balance <= 0}
                   onPress={() => {
-                    setAmount(String(detail.balance));
+                    setAmount("");
                     setNote(t.khataDetail.defaultPaymentNote);
                     setEntryModal("payment");
                   }}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, width: "auto" }}
                 />
               </View>
 
               {detail.balance > 0 && (
-                <EditorialButton
-                  title={t.khataDetail.createPaytmLink}
-                  loading={creatingLink}
-                  onPress={handlePaytmLink}
-                  icon={<QrCodeIcon size={18} color={COLORS.white} />}
-                  style={{ marginTop: 8 }}
-                />
+                <View style={{ gap: 10, marginTop: 10 }}>
+                  <EditorialButton
+                    title={t.khataDetail.whatsappReminder}
+                    loading={remindMutation.isPending}
+                    onPress={() => void handleSendWhatsAppReminder()}
+                    icon={<ChatBubbleIcon size={18} color={COLORS.white} />}
+                  />
+                  <View style={{ alignItems: "center" }}>
+                    <TextLink
+                      title={creatingLink ? t.common.saving : t.khataDetail.createPaytmLink}
+                      onPress={() => void handlePaytmLink()}
+                    />
+                  </View>
+                </View>
               )}
             </EditorialCard>
 
+            {/* History List (newest first) */}
             <View style={{ gap: 8 }}>
               <Text style={styles.uppercaseLabel}>
                 {t.khataDetail.historyCount(detail.entries.length)}
@@ -240,24 +326,31 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
                 {detail.entries.map((entry, idx) => {
                   const canUndo = !entry.undone && isWithinMinutes(entry.createdAt, 10);
                   const isCredit = entry.type === "credit";
-                  const sourceLabel =
-                    entry.source === "voice"
+                  const isPaytm = entry.source === "auto" || entry.source === "payment_link";
+                  const sourceLabel = isPaytm
+                    ? t.khataDetail.sourcePaytm
+                    : entry.source === "voice"
                       ? t.khataDetail.sourceVoice
                       : entry.source === "manual"
                         ? t.khataDetail.sourceManual
                         : entry.source;
                   return (
                     <View key={entry.id} style={[styles.entryRow, idx > 0 && styles.divider]}>
-                      <View style={{ flex: 1, gap: 3 }}>
+                      <View style={{ flex: 1, gap: 4 }}>
                         <View style={styles.entryTop}>
                           <Text style={[styles.entryType, entry.undone && styles.struck]}>
                             {isCredit ? t.common.creditType : t.common.paymentType}
                           </Text>
-                          <EditorialBadge label={sourceLabel} tone="neutral" />
-                          {entry.undone && <EditorialBadge label={t.common.undone} tone="error" />}
+                          <Chip
+                            label={sourceLabel}
+                            tone={isPaytm ? "green" : "neutral"}
+                          />
+                          {entry.undone && <Chip label={t.common.undone} tone="red" />}
                         </View>
                         {!!entry.note && (
-                          <Text style={[styles.entryNote, entry.undone && styles.struck]}>{entry.note}</Text>
+                          <Text style={[styles.entryNote, entry.undone && styles.struck]}>
+                            {entry.note}
+                          </Text>
                         )}
                         <Text style={styles.entryTime}>
                           {formatShortTime(entry.createdAt, uiLanguage)}
@@ -268,11 +361,11 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
                         <Text
                           style={[
                             styles.entryAmount,
-                            { color: isCredit ? COLORS.errorInk : COLORS.successInk },
+                            { color: isCredit ? COLORS.errorInk : COLORS.moneyIn },
                             entry.undone && styles.struck,
                           ]}
                         >
-                          {isCredit ? "+" : "-"}
+                          {isCredit ? "+" : "−"}
                           {formatINR(entry.amount)}
                         </Text>
                         {canUndo && (
@@ -298,18 +391,25 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
             </View>
           </>
         )}
-
-        {loading && !detail && (
-          <View style={styles.emptyBox}>
-            <Text style={styles.entryNote}>{t.khataDetail.loading}</Text>
-          </View>
-        )}
       </ScrollView>
 
-      {/* Quick Entry Modal */}
-      <Modal visible={Boolean(entryModal)} transparent animationType="fade" onRequestClose={() => setEntryModal(null)}>
-        <View style={styles.modalBackdrop}>
-          <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
+      {remindedSnackbar && (
+        <Snackbar
+          message={remindedSnackbar.message}
+          onUndo={() => void handleUndoReminder()}
+          undoLabel={undoProposalMutation.isPending ? "..." : t.common.undo}
+        />
+      )}
+
+      {/* Add Credit / Got Payment Bottom Sheet */}
+      <Modal
+        visible={Boolean(entryModal)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEntryModal(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.inkPrimary}>
             <View style={styles.balanceHeader}>
               <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
                 {entryModal === "credit" ? t.khataDetail.modalAddUdhaar : t.khataDetail.modalRecordPayment}
@@ -318,23 +418,27 @@ export default function CustomerKhataDetailScreen({ customerIdOverride }: { cust
                 <Text style={styles.closeText}>✕</Text>
               </Pressable>
             </View>
+
             <TextInput
               value={amount}
               onChangeText={setAmount}
               keyboardType="numeric"
               placeholder={t.common.amountInRupees}
+              placeholderTextColor={COLORS.inkMuted}
               style={styles.input}
+              autoFocus
             />
             <TextInput
               value={note}
               onChangeText={setNote}
               placeholder={t.common.noteOptional}
+              placeholderTextColor={COLORS.inkMuted}
               style={styles.input}
             />
-            <EditorialButton
-              title={saving ? t.common.saving : t.khataDetail.confirmAndSave}
-              loading={saving}
-              onPress={handleCreateEntry}
+            <PrimaryButton
+              title={addEntryMutation.isPending ? t.common.saving : t.khataDetail.confirmAndSave}
+              loading={addEntryMutation.isPending}
+              onPress={() => void handleCreateEntry()}
             />
           </EditorialCard>
         </View>
@@ -356,8 +460,42 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: SPACING.md,
-    paddingBottom: 36,
+    paddingBottom: 120,
     gap: SPACING.md,
+  },
+  customerTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  customerIdLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  customerHeading: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    color: COLORS.inkPrimary,
+  },
+  phoneText: {
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    color: COLORS.inkSecondary,
+    marginTop: 2,
+  },
+  badgeStack: {
+    alignItems: "flex-end",
+    gap: 4,
+  },
+  balanceRow: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+    gap: 4,
   },
   balanceHeader: {
     flexDirection: "row",
@@ -371,16 +509,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
     color: COLORS.inkSecondary,
   },
-  balanceAmount: {
-    fontFamily: FONTS.display,
-    fontSize: 34,
-    lineHeight: 40,
-    color: COLORS.inkPrimary,
-    marginTop: 2,
-  },
   actionRow: {
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
     marginTop: 14,
   },
   listCard: {
@@ -413,7 +544,7 @@ const styles = StyleSheet.create({
   },
   entryNote: {
     fontFamily: FONTS.regular,
-    fontSize: 13,
+    fontSize: 14,
     color: COLORS.inkSecondary,
   },
   entryTime: {
@@ -423,7 +554,7 @@ const styles = StyleSheet.create({
   },
   entryAmount: {
     fontFamily: FONTS.bold,
-    fontSize: 17,
+    fontSize: 18,
   },
   struck: {
     textDecorationLine: "line-through",
@@ -432,21 +563,26 @@ const styles = StyleSheet.create({
   undoText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: COLORS.accentInk,
+    color: COLORS.primary,
     textDecorationLine: "underline",
   },
   emptyBox: {
     padding: SPACING.md,
   },
-  modalBackdrop: {
+  sheetBackdrop: {
     flex: 1,
     backgroundColor: "rgba(28, 25, 23, 0.45)",
-    justifyContent: "center",
-    padding: SPACING.md,
+    justifyContent: "flex-end",
+  },
+  sheetCard: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    gap: 12,
+    paddingBottom: 28,
   },
   modalTitle: {
     fontFamily: FONTS.hindiBold,
-    fontSize: 17,
+    fontSize: 18,
     color: COLORS.inkPrimary,
   },
   closeText: {
@@ -455,14 +591,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   input: {
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.white,
     paddingHorizontal: 12,
     fontFamily: FONTS.regular,
-    fontSize: 14,
+    fontSize: 16,
     color: COLORS.inkPrimary,
   },
 });

@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   getRecordingPermissionsAsync,
@@ -7,7 +8,7 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from "expo-audio";
-import { api } from "@/api/client";
+import { api, isDemoEndpoint } from "@/api/client";
 import { ApiError, type PaymentEvent, type VoiceCommandResponse } from "@/api/types";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
@@ -19,7 +20,8 @@ export type AgentStatus = "idle" | "listening" | "thinking" | "speaking";
 export type FeedItem =
   | { id: string; type: "user"; text: string }
   | { id: string; type: "reply" | "summary" | "khata_draft" | "payment_check" | "cash_sale"; res: VoiceCommandResponse }
-  | { id: string; type: "live_payment"; payment: PaymentEvent };
+  | { id: string; type: "live_payment"; payment: PaymentEvent }
+  | { id: string; type: "evening_summary"; text: string; date: string };
 
 export type SnackbarState = { message: string; onUndo?: () => void } | null;
 
@@ -38,7 +40,15 @@ type VoiceAgentValue = {
   removeItem: (id: string) => void;
   snackbar: SnackbarState;
   showSnackbar: (s: SnackbarState, ms?: number) => void;
+  /** "Aaj ka hisaab taiyaar hai" banner on Home. */
+  summaryBanner: boolean;
+  dismissSummaryBanner: () => void;
 };
+
+const SUMMARY_SEEN_KEY = "vyaparai:summary_seen_date";
+const SUMMARY_HOUR_IST = 19;
+const istNow = () => new Date(Date.now() + 5.5 * 3600_000);
+const istDate = () => istNow().toISOString().slice(0, 10);
 
 const MAX_RECORDING_MS = 10_000;
 const SILENCE_STOP_MS = 1_500;
@@ -58,7 +68,7 @@ function feedTypeFor(res: VoiceCommandResponse): FeedItem["type"] {
 }
 
 export function VoiceAgentProvider({ children }: { children: React.ReactNode }) {
-  const { latestPayment, latestPaymentAt, soundboxEnabled } = useApp();
+  const { latestPayment, latestPaymentAt, latestSummary, latestSummaryAt, soundboxEnabled, forceDemo, apiUrl } = useApp();
   const { t, uiLanguage } = useTranslation();
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const rec = useAudioRecorderState(recorder, 120);
@@ -75,6 +85,9 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   const heardSpeechRef = useRef(false);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPaymentAt = useRef<number | null>(null);
+  const lastSummaryAt = useRef<number | null>(null);
+  const [summaryBanner, setSummaryBanner] = useState(false);
+  const dismissSummaryBanner = useCallback(() => setSummaryBanner(false), []);
 
   const push = useCallback((item: FeedItem) => setFeed((prev) => [item, ...prev].slice(0, 50)), []);
   const removeItem = useCallback((id: string) => setFeed((prev) => prev.filter((f) => f.id !== id)), []);
@@ -210,6 +223,38 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
     return () => clearTimeout(timer);
   }, [latestPayment, latestPaymentAt, soundboxEnabled, push]);
 
+  // 7 PM summary: one highlighted card at the top of the feed (replaces an older one) + banner.
+  const showSummary = useCallback((text: string, date: string) => {
+    setFeed((prev) => [{ id: nextId(), type: "evening_summary", text, date } as FeedItem, ...prev.filter((f) => f.type !== "evening_summary")].slice(0, 50));
+    setSummaryBanner(true);
+    hapticSuccess();
+    AsyncStorage.setItem(SUMMARY_SEEN_KEY, date).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!latestSummary || !latestSummaryAt || lastSummaryAt.current === latestSummaryAt) return;
+    lastSummaryAt.current = latestSummaryAt;
+    if (!latestSummary.text) return;
+    const timer = setTimeout(() => showSummary(latestSummary.text, latestSummary.date ?? istDate()), 0);
+    return () => clearTimeout(timer);
+  }, [latestSummary, latestSummaryAt, showSummary]);
+
+  // App opened after 7 PM: show today's summary once if it exists and wasn't seen yet.
+  useEffect(() => {
+    if (istNow().getUTCHours() < SUMMARY_HOUR_IST) return;
+    let active = true;
+    const today = istDate();
+    AsyncStorage.getItem(SUMMARY_SEEN_KEY)
+      .then(async (seen) => {
+        if (seen === today) return;
+        const b = await api.briefing();
+        const demo = isDemoEndpoint("/briefing/today");
+        if (active && b.text && (b.date === today || demo)) showSummary(b.text, today);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [showSummary, forceDemo, apiUrl]);
+
   useEffect(() => () => {
     if (snackTimer.current) clearTimeout(snackTimer.current);
     stopAllSpeech();
@@ -221,7 +266,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
     <Ctx.Provider
       value={{
         status, level, durationMs: rec.durationMillis, feed, error, keyboardOpen, setKeyboardOpen,
-        toggleListening, sendText, replay, removeItem, snackbar, showSnackbar,
+        toggleListening, sendText, replay, removeItem, snackbar, showSnackbar, summaryBanner, dismissSummaryBanner,
       }}
     >
       {children}

@@ -154,7 +154,8 @@ export type CreateKhataEntryResult = {
   customerName: string;
 };
 
-export type ProposalType = "udhaar_reminder" | "winback_offer" | "restock_order" | "loan_nudge";
+export type ProposalType = "udhaar_reminder" | "winback_offer" | "restock_order" | "loan_nudge" | "payment_followup";
+export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment";
 export type ProposalStatus = "pending" | "approved" | "rejected" | "sent" | "done" | "failed" | "undone" | "won_back";
 
 export type ProposalRestockItem = {
@@ -172,6 +173,8 @@ export type ProposalRestockItem = {
 export type ProposalView = {
   id: string;
   type: ProposalType;
+  /** U-C contract: server-side category; derived client-side when missing. */
+  category?: ProposalCategory | null;
   typeLabel: string;
   title: string;
   reason: string;
@@ -478,6 +481,7 @@ export type StockEvent = {
   proposalId: string; items: RestockReceivedResult["stock"];
 };
 export type InventoryEvent = { itemId?: string };
+export type SummaryReadyEvent = { text: string; date?: string };
 export type BriefingEvent = {
   date: string; tomorrowAction: BriefingResponse["tomorrowAction"]; audioAvailable: boolean;
 };

@@ -63,6 +63,14 @@ Long-press the Home greeting/title to open `/dev`. It shows the configured API U
 
 The five tab routes and `/voice`, `/payment-check`, `/customer/[id]`, `/regulars`, `/restock`, `/briefing`, `/loan`, and `/dev` can be checked in Expo Go. A successful local Expo web render or export checks packaging but does not establish that the app opened on a particular phone; verify that on the device by scanning the QR code.
 
+## Suggestions + 7 PM summary (U-C)
+
+- `/suggestions`: one scrollable chip row **सभी · 📦 स्टॉक ऑर्डर · 🪔 त्योहार स्टॉक · 💰 उधार · ⚠️ पेमेंट नहीं आया** (category = `proposal.category`, else derived: `restock_order` with `payload.festival` → festive, else stock order; `udhaar_reminder` → udhaar; `payment_followup` → payment; win-back offers show under All) and **Pending | History** segments. `?filter=udhaar|restock|stock_order|festive_restock|payment` preselects a chip.
+- Stock / festive cards: vendor, item count, total, reason (festive shows the festival tag) → **Review order** opens an in-screen order sheet with `pack_size` qty steppers (0 removes a line) → approve sends `edits.items: [{ itemId, qty }]`.
+- Udhaar / payment cards: customer · amount, reason, WhatsApp preview → Approve / Edit (message) / Reject (optional reason).
+- After approve the card stays in Pending as **भेजा ✓** with Undo while `undoableUntil` is in the future (10 min); the top-bar badge follows socket `proposal:updated`. Haptics on approve, light haptic on each stepper tap. API errors are shown through `utils/errors.ts` (`friendlyError`): business messages from the API pass through, network / 5xx fall back to a screen string.
+- 7 PM summary: socket `summary:ready { text }` (or opening the app after 19:00 IST when today's `GET /briefing/today` exists and wasn't seen: `AsyncStorage` `vyaparai:summary_seen_date`) puts one highlighted saffron summary card at the top of the Home feed with a **सुनें** play button (`GET /briefing/today/audio`, on-device speech fallback) and shows the in-app banner **"आज का हिसाब तैयार है"** (tap to dismiss).
+
 Inside `/dev` (long-press the Home title), you can toggle **Use demo data** (`AsyncStorage` persisted offline fixture backup), toggle **Soundbox voice**, and update the **API Base URL** at runtime without rebuilding.
 
 ## Demo flow
@@ -73,10 +81,10 @@ a. **Home** shows `₹8,450` today's sales and **Live payments** (screen stays a
 b. **Live payment arrives** via Socket.IO `payment:new` (green highlight animation + Soundbox voice speaks `"₹... रुपये आए"`).  
 c. **Speak → Khata**: tap the center mic and say `"Suresh ka 200 udhaar likh do"` → confirm customer & amount → save (haptic feedback + undo snackbar above mic).  
 d. **Speak → Payment check**: say `"500 aaya kya"` → opens `/payment-check` showing `"नहीं आया / Not received"`, `"सामान मत देना"`, and fake-screenshot warning.  
-e. **Suggestions**: open Suggestions tab → approve Sunita's udhaar reminder → card switches to **Sent ✓** (with 10-min undo).  
+e. **Suggestions**: open Suggestions → 💰 उधार → approve Sunita's udhaar reminder → card switches to **भेजा ✓** (with 10-min undo). Then 📦 / 🪔 → **Review order** → change a qty → approve.  
 f. **Regulars**: open Regulars Radar → select Mehta ji (`new`) → tap send offer → switches to Suggestions → approve win-back offer.  
 g. **Restock**: open Restock → adjust तिल / `til` quantity with `packSize` stepper → check cash bar → approve WhatsApp order (`"ऑर्डर भेजा ✓"`).  
-h. **Evening Briefing**: open `/briefing` → tap play to listen to today's Hindi summary audio (`expo-audio` / `expo-speech` fallback).  
+h. **Evening summary**: after 19:00 IST (or `summary:ready`) Home shows the banner + summary card → tap **सुनें**. `/briefing` has the full version.  
 i. **Loan Score**: open `/loan` → check score gauge, factors, 12-month bars, indicative disclaimer, and tap loan offers preview.
 
 ## Android preview APK (EAS backup)

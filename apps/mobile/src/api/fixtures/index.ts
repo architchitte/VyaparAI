@@ -103,6 +103,48 @@ export const fixtures = {
         executedAt: null,
         undoableUntil: null,
       },
+      {
+        id: "f63c0000-0000-4000-8000-000000000003",
+        type: "restock_order", category: "festive_restock",
+        typeLabel: "स्टॉक ऑर्डर",
+        title: "Shree Patang Bhandar को ऑर्डर",
+        reason: "Makar Sankranti से पहले मांझा कम है (4 रोल)",
+        payload: { festival: "Makar Sankranti", total: 1800, supplier: { name: "Shree Patang Bhandar" },
+          items: [{ item_id: "32030000-0000-4000-8000-000000000009", name: "Kite Thread (Manjha)", qty: 12, unit: "roll", pack_size: 6, unit_cost: 150, cost: 1800 }] },
+        preview: { message: null, offerAmount: null, amount: 1800,
+          items: [{ item_id: "32030000-0000-4000-8000-000000000009", name: "Kite Thread (Manjha)", qty: 12, unit: "roll", pack_size: 6, unit_cost: 150, cost: 1800 }] },
+        priority: 8, status: "pending", createdBy: "agent",
+        customer: null, supplier: { id: "eeae0000-0000-4000-8000-000000000002", name: "Shree Patang Bhandar" },
+        createdAt: now, approvedAt: null, executedAt: null, undoableUntil: null,
+      },
+      {
+        id: "f63c0000-0000-4000-8000-000000000004",
+        type: "restock_order", category: "stock_order",
+        typeLabel: "स्टॉक ऑर्डर",
+        title: "Gupta Traders को ऑर्डर",
+        reason: "Sunflower Oil 24 बचा, 6 दिन का स्टॉक",
+        payload: { total: 3480, supplier: { name: "Gupta Traders" },
+          items: [
+            { item_id: "32030000-0000-4000-8000-000000000010", name: "Sunflower Oil (1L)", qty: 24, unit: "pc", pack_size: 12, unit_cost: 145, cost: 3480 },
+          ] },
+        preview: { message: null, offerAmount: null, amount: 3480,
+          items: [{ item_id: "32030000-0000-4000-8000-000000000010", name: "Sunflower Oil (1L)", qty: 24, unit: "pc", pack_size: 12, unit_cost: 145, cost: 3480 }] },
+        priority: 7, status: "pending", createdBy: "agent",
+        customer: null, supplier: { id: ID.supplier, name: "Gupta Traders" },
+        createdAt: now, approvedAt: null, executedAt: null, undoableUntil: null,
+      },
+      {
+        id: "f63c0000-0000-4000-8000-000000000005",
+        type: "payment_followup", category: "payment",
+        typeLabel: "पेमेंट फ़ॉलो-अप",
+        title: "Rekha Pillai का पेमेंट नहीं आया",
+        reason: "₹1,240 का लिंक 2 दिन से खुला है",
+        payload: { amount: 1240, message: "Namaste Rekha Pillai ji, ₹1,240 ka payment link abhi baaki hai. Jab suvidha ho, bhej dijiye." },
+        preview: { message: "Namaste Rekha Pillai ji, ₹1,240 ka payment link abhi baaki hai. Jab suvidha ho, bhej dijiye.", offerAmount: null, amount: 1240, items: null },
+        priority: 6, status: "pending", createdBy: "agent",
+        customer: { id: "2baf0000-0000-4000-8000-000000000008", name: "Rekha Pillai" }, supplier: null,
+        createdAt: now, approvedAt: null, executedAt: null, undoableUntil: null,
+      },
     ] as ProposalView[],
   },
   stock: {
@@ -274,8 +316,8 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
   else if (method === "GET" && pathname === "/proposals") value = fixtures.proposals;
   else if (method === "GET" && /^\/proposals\/[^/]+$/.test(pathname)) value = demoProposal();
   else if (method === "POST" && /^\/proposals\/[^/]+\/approve$/.test(pathname))
-    value = { proposal: { ...demoProposal(), status: "sent", approvedAt: now, executedAt: now,
-      undoableUntil: "2026-11-28T09:40:10.000Z" }, execution: { status: "sent", details: { channel: "whatsapp" } } };
+    value = { proposal: { ...(fixtures.proposals.proposals.find((p) => pathname.includes(p.id)) ?? demoProposal()), status: "sent", approvedAt: now, executedAt: now,
+      undoableUntil: new Date(Date.now() + 10 * 60_000).toISOString() }, execution: { status: "sent", details: { channel: "whatsapp" } } };
   else if (method === "POST" && /^\/proposals\/[^/]+\/reject$/.test(pathname)) value = { ...demoProposal(), status: "rejected" };
   else if (method === "POST" && /^\/proposals\/[^/]+\/undo$/.test(pathname))
     value = { proposal: { ...demoProposal(), status: "undone" }, undo: { details: { channel: "whatsapp", messageCancelled: true, alreadySent: false, sentAt: null,

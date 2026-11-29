@@ -3,7 +3,7 @@ import { io } from "socket.io-client";
 import { MERCHANT_ID, USE_MOCK_API } from "@/config/env";
 import { getApiBaseUrl } from "./client";
 import { queryClient } from "./queryClient";
-import type { BriefingEvent, InventoryEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent } from "./types";
+import type { BriefingEvent, InventoryEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent, SummaryReadyEvent } from "./types";
 
 export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string; disabled?: boolean } = {}) {
   const apiUrl = options.apiUrl ?? getApiBaseUrl();
@@ -14,6 +14,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
   const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent; at: number } | null>(null);
   const [proposal, setProposal] = useState<{ scope: string; value: ProposalEvent } | null>(null);
   const [khata, setKhata] = useState<{ scope: string; value: KhataEvent } | null>(null);
+  const [summary, setSummary] = useState<{ scope: string; value: SummaryReadyEvent; at: number } | null>(null);
   const [eventState, setEventState] = useState<{ scope: string; type: string; at: number } | null>(null);
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
     socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing", "inventory", "dashboard"); });
     socket.on("inventory:updated", (_payload: InventoryEvent) => { event("inventory:updated"); invalidate("inventory", "dashboard", "stock"); });
     socket.on("briefing:ready", (_payload: BriefingEvent) => { event("briefing:ready"); invalidate("briefing"); });
+    socket.on("summary:ready", (payload: SummaryReadyEvent) => { setSummary({ scope, value: payload, at: Date.now() }); event("summary:ready"); invalidate("briefing", "briefingAudio"); });
     return () => { socket.disconnect(); setConnection({ scope, connected: false }); };
   }, [apiUrl, disabled, merchantId, scope]);
 
@@ -49,6 +51,8 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
     latestPaymentAt: payment?.scope === scope ? payment.at : null,
     latestProposal: proposal?.scope === scope ? proposal.value : null,
     latestKhata: khata?.scope === scope ? khata.value : null,
+    latestSummary: summary?.scope === scope ? summary.value : null,
+    latestSummaryAt: summary?.scope === scope ? summary.at : null,
     lastEvent: eventState?.scope === scope ? { type: eventState.type, at: eventState.at } : null,
   };
 }

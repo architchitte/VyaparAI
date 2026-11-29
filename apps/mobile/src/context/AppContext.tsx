@@ -12,7 +12,7 @@ import {
 import { useLiveEvents } from "@/api/live";
 import { queryClient } from "@/api/queryClient";
 import { useHomeSummary } from "@/api/hooks";
-import type { PaymentCheckResponse, PaymentEvent, VoiceCommandResponse } from "@/api/types";
+import type { PaymentCheckResponse, PaymentEvent, SummaryReadyEvent, VoiceCommandResponse } from "@/api/types";
 import { useLanguage, type UiLanguage } from "@/i18n/LanguageContext";
 
 export type { UiLanguage } from "@/i18n/LanguageContext";
@@ -49,6 +49,8 @@ type AppContextValue = {
   lastRealtimeEvent: { type: string; at: number } | null;
   latestPayment: PaymentEvent | null;
   latestPaymentAt: number | null;
+  latestSummary: SummaryReadyEvent | null;
+  latestSummaryAt: number | null;
 
   soundboxEnabled: boolean;
   setSoundboxEnabled: (enabled: boolean) => void;
@@ -124,6 +126,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lastEvent: lastRealtimeEvent,
     latestPayment,
     latestPaymentAt,
+    latestSummary,
+    latestSummaryAt,
   } = useLiveEvents({ merchantId, apiUrl, disabled: forceDemo });
 
   const setSoundboxEnabled = useCallback((enabled: boolean) => {
@@ -199,6 +203,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         lastRealtimeEvent,
         latestPayment,
         latestPaymentAt,
+        latestSummary,
+        latestSummaryAt,
         soundboxEnabled,
         setSoundboxEnabled,
         toggleSoundbox,

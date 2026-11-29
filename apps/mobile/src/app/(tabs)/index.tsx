@@ -10,6 +10,7 @@ import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { AgentOrb } from "@/voice/AgentOrb";
 import { CashSaleCard, LivePaymentCard, PaymentCheckCard, ReplyCard, SummaryCard, UserBubble } from "@/voice/FeedCards";
+import { EveningSummaryCard } from "@/voice/EveningSummaryCard";
 import { KhataDraftCard } from "@/voice/KhataDraftCard";
 import { useVoiceAgent, type FeedItem } from "@/voice/VoiceAgentProvider";
 
@@ -18,7 +19,7 @@ const CHIPS = ["Aaj ki bikri", "₹500 aaya kya?", "Stock update", "Udhaar likho
 export default function HomeScreen() {
   useKeepAwake();
   const insets = useSafeAreaInsets();
-  const { isHindi } = useTranslation();
+  const { t, isHindi } = useTranslation();
   const agent = useVoiceAgent();
   const [typed, setTyped] = useState("");
 
@@ -38,7 +39,9 @@ export default function HomeScreen() {
       case "cash_sale": return <CashSaleCard res={item.res} onCancel={remove} />;
       case "payment_check": return <PaymentCheckCard res={item.res} />;
       case "summary": return <SummaryCard res={item.res} />;
-      default: return <ReplyCard res={item.res} />;
+      case "evening_summary": return <EveningSummaryCard text={item.text} />;
+      case "reply": return <ReplyCard res={item.res} />;
+      default: return null;
     }
   };
 
@@ -50,6 +53,13 @@ export default function HomeScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <AppTopBar />
+
+      {agent.summaryBanner && (
+        <Pressable onPress={agent.dismissSummaryBanner} style={styles.banner} accessibilityRole="button">
+          <Text style={styles.bannerText}>🌙 {t.summary.banner}</Text>
+          <Text style={styles.bannerSub}>{t.summary.bannerSub}  ✕</Text>
+        </Pressable>
+      )}
 
       <View style={styles.orbArea}>
         <Pressable onPress={() => void agent.toggleListening()} accessibilityRole="button" accessibilityLabel={statusLabel}>
@@ -127,6 +137,9 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.canvasPrimary },
+  banner: { marginHorizontal: SPACING.md, marginTop: 4, paddingVertical: 10, paddingHorizontal: 14, borderRadius: RADII.md, backgroundColor: COLORS.saffron, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  bannerText: { fontFamily: FONTS.hindiSemibold, fontSize: 15, color: COLORS.inkPrimary, flexShrink: 1 },
+  bannerSub: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.inkPrimary },
   orbArea: { flexBasis: "36%", minHeight: 250, alignItems: "center", justifyContent: "center", gap: 6 },
   status: { fontSize: 16, color: COLORS.inkPrimary },
   sub: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.inkSecondary },

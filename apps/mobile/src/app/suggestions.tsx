@@ -21,7 +21,7 @@ import {
   useUndoProposal,
 } from "@/api/hooks";
 import { queryClient } from "@/api/queryClient";
-import type { ProposalType, ProposalView } from "@/api/types";
+import type { ProposalCategory, ProposalEdits, ProposalRestockItem, ProposalView } from "@/api/types";
 import {
   EditorialBadge,
   EditorialButton,
@@ -44,9 +44,33 @@ import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, minutesRemaining } from "@/utils/format";
-import { hapticSuccess } from "@/utils/haptics";
+import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import { friendlyError } from "@/utils/errors";
 
-type FilterKey = "all" | "udhaar" | "regulars" | "restock";
+type FilterKey = "all" | ProposalCategory;
+
+/** Server sends `category`; older API builds don't, so derive it from type + payload. */
+function categoryOf(p: ProposalView): ProposalCategory | null {
+  if (p.category) return p.category;
+  if (p.type === "restock_order") return p.payload?.festival ? "festive_restock" : "stock_order";
+  if (p.type === "udhaar_reminder") return "udhaar";
+  if (p.type === "payment_followup") return "payment";
+  return null;
+}
+
+function festivalName(p: ProposalView): string | null {
+  const f = p.payload?.festival;
+  if (typeof f === "string") return f;
+  if (f && typeof f === "object" && "name" in f) return String((f as { name?: unknown }).name ?? "") || null;
+  return null;
+}
+
+const paramToFilter = (f?: string): FilterKey | null =>
+  f === "udhaar" ? "udhaar"
+  : f === "restock" || f === "stock_order" ? "stock_order"
+  : f === "festive_restock" ? "festive_restock"
+  : f === "payment" ? "payment"
+  : f === "all" || f === "regulars" ? "all" : null;
 type SegmentMode = "pending" | "history";
 
 const ProposalCard = memo(function ProposalCard({
@@ -62,6 +86,8 @@ const ProposalCard = memo(function ProposalCard({
   editLabel,
   undoLabel,
   restockSummaryText,
+  festivalText,
+  customerLine,
   undoAvailableText,
   badgeNode,
   iconNode,
@@ -83,6 +109,8 @@ const ProposalCard = memo(function ProposalCard({
   editLabel: string;
   undoLabel: string;
   restockSummaryText: string;
+  festivalText: string | null;
+  customerLine: string | null;
   undoAvailableText: string | null;
   badgeNode: React.ReactNode;
   iconNode: React.ReactNode;
@@ -113,6 +141,8 @@ const ProposalCard = memo(function ProposalCard({
           {iconNode}
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.cardTitle}>{p.title}</Text>
+            {festivalText && <Text style={styles.festivalTag}>{festivalText}</Text>}
+            {customerLine && <Text style={styles.customerLine}>{customerLine}</Text>}
             <Text style={styles.whyText}>
               {whyPrefix} {p.reason}
             </Text>
@@ -207,25 +237,21 @@ export default function SuggestionsScreen() {
   const rejectMutation = useRejectProposal();
   const undoMutation = useUndoProposal();
 
-  const filters: { key: FilterKey; label: string; type?: ProposalType }[] = [
+  const filters: { key: FilterKey; label: string }[] = [
     { key: "all", label: t.suggestions.filterAll },
-    { key: "udhaar", label: t.suggestions.filterUdhaar, type: "udhaar_reminder" },
-    { key: "regulars", label: t.suggestions.filterRegulars, type: "winback_offer" },
-    { key: "restock", label: t.suggestions.filterRestock, type: "restock_order" },
+    { key: "stock_order", label: t.suggestions.filterStockOrder },
+    { key: "festive_restock", label: t.suggestions.filterFestive },
+    { key: "udhaar", label: t.suggestions.filterUdhaarCat },
+    { key: "payment", label: t.suggestions.filterPayment },
   ];
 
   const [segment, setSegment] = useState<SegmentMode>("pending");
-  const [filter, setFilter] = useState<FilterKey>(() =>
-    params.filter === "udhaar" || params.filter === "regulars" || params.filter === "restock"
-      ? params.filter
-      : "all",
-  );
+  const [filter, setFilter] = useState<FilterKey>(() => paramToFilter(params.filter) ?? "all");
   const [prevParamFilter, setPrevParamFilter] = useState(params.filter);
   if (params.filter !== prevParamFilter) {
     setPrevParamFilter(params.filter);
-    if (params.filter === "udhaar" || params.filter === "regulars" || params.filter === "restock") {
-      setFilter(params.filter);
-    }
+    const next = paramToFilter(params.filter);
+    if (next) setFilter(next);
   }
 
   const proposalsQuery = useProposals({ limit: 50 });
@@ -277,6 +303,30 @@ export default function SuggestionsScreen() {
   const [editOffer, setEditOffer] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Review-order sheet (restock_order): editable qty per line
+  const [ordering, setOrdering] = useState<ProposalView | null>(null);
+  const [orderLines, setOrderLines] = useState<ProposalRestockItem[]>([]);
+  const [orderError, setOrderError] = useState<string | null>(null);
+
+  const openOrder = (p: ProposalView) => {
+    setOrderError(null);
+    setOrderLines((p.preview.items ?? []).map((it) => ({ ...it })));
+    setOrdering(p);
+  };
+  const lineUnitCost = (it: ProposalRestockItem) =>
+    it.unit_cost ?? (it.cost !== undefined && it.qty > 0 ? it.cost / it.qty : 0);
+  const stepLine = (itemId: string, dir: 1 | -1) => {
+    hapticLight();
+    setOrderLines((prev) =>
+      prev.map((it) => {
+        if (it.item_id !== itemId) return it;
+        const step = it.pack_size && it.pack_size > 0 ? it.pack_size : 1;
+        return { ...it, qty: Math.max(0, it.qty + dir * step) };
+      }),
+    );
+  };
+  const orderTotal = orderLines.reduce((sum, it) => sum + lineUnitCost(it) * it.qty, 0);
+
   // Reject bottom sheet modal (optional reason)
   const [rejecting, setRejecting] = useState<ProposalView | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -298,7 +348,7 @@ export default function SuggestionsScreen() {
       setPendingSuggestions(sorted.filter((p) => p.status === "pending").length);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.suggestions.loadError);
+      setError(friendlyError(err, t.suggestions.loadError));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -337,7 +387,7 @@ export default function SuggestionsScreen() {
 
   const handleApprove = async (
     p: ProposalView,
-    edits?: { message?: string; offerAmount?: number },
+    edits?: ProposalEdits,
   ) => {
     setBusyId(p.id);
     setError(null);
@@ -345,6 +395,7 @@ export default function SuggestionsScreen() {
       const res = await approveMutation.mutateAsync({ id: p.id, edits });
       hapticSuccess();
       setEditing(null);
+      setOrdering(null);
       setJustApprovedIds((prev) => new Set(prev).add(p.id));
       setSnackbar({
         proposalId: res.proposal.id,
@@ -354,8 +405,9 @@ export default function SuggestionsScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : t.suggestions.approveError;
-      if (editing) setEditError(msg);
+      const msg = friendlyError(err, t.suggestions.approveError);
+      if (ordering) setOrderError(msg);
+      else if (editing) setEditError(msg);
       else setError(msg);
     } finally {
       setBusyId(null);
@@ -385,7 +437,7 @@ export default function SuggestionsScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.suggestions.rejectError);
+      setError(friendlyError(err, t.suggestions.rejectError));
     } finally {
       setBusyId(null);
     }
@@ -408,7 +460,7 @@ export default function SuggestionsScreen() {
       bumpDataVersion();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.common.undoFailed);
+      setError(friendlyError(err, t.common.undoFailed));
     }
   };
 
@@ -427,8 +479,7 @@ export default function SuggestionsScreen() {
   const totalPendingCount = proposals.filter((p) => p.status === "pending").length;
   const totalHistoryCount = proposals.filter((p) => p.status !== "pending").length;
 
-  const activeType = filters.find((f) => f.key === filter)?.type;
-  const categoryFiltered = activeType ? proposals.filter((p) => p.type === activeType) : proposals;
+  const categoryFiltered = filter === "all" ? proposals : proposals.filter((p) => categoryOf(p) === filter);
   const visible =
     segment === "pending"
       ? categoryFiltered.filter((p) => p.status === "pending" || justApprovedIds.has(p.id))
@@ -439,7 +490,7 @@ export default function SuggestionsScreen() {
       case "pending":
         return <Chip label={t.suggestions.statusPending} tone="saffron" />;
       case "sent":
-        return <Chip label={t.suggestions.statusSent} tone="green" />;
+        return <Chip label={t.suggestions.sentBadge} tone="green" />;
       case "done":
         return <Chip label={t.suggestions.statusDone} tone="green" />;
       case "won_back":
@@ -578,7 +629,7 @@ export default function SuggestionsScreen() {
           ) : (
             <EditorialCard>
               <EmptyState
-                title={segment === "pending" ? t.suggestions.noPending : t.suggestions.emptyHistory}
+                title={filter !== "all" ? t.suggestions.noCategory : segment === "pending" ? t.suggestions.noPending : t.suggestions.emptyHistory}
                 detail={segment === "pending" ? t.suggestions.pastActionsSub : undefined}
               />
             </EditorialCard>
@@ -616,6 +667,12 @@ export default function SuggestionsScreen() {
                 formatINR(restockTotal),
                 supplierName,
               )}
+              festivalText={festivalName(p) && categoryOf(p) === "festive_restock" ? t.suggestions.festivalTag(festivalName(p) ?? "") : null}
+              customerLine={
+                p.type !== "restock_order" && p.customer?.name
+                  ? t.suggestions.customerAmount(p.customer.name, formatINR(p.preview.amount ?? Number(p.payload?.amount ?? 0)))
+                  : null
+              }
               undoAvailableText={undoMins > 0 ? t.suggestions.undoAvailable(undoMins) : null}
               badgeNode={statusBadge(p)}
               iconNode={iconFor(p)}
@@ -626,7 +683,7 @@ export default function SuggestionsScreen() {
                 setRejecting(prop);
               }}
               onUndo={(id) => void handleUndo(id)}
-              onReviewOrder={() => router.push("/restock")}
+              onReviewOrder={() => openOrder(p)}
             />
           );
         }}
@@ -714,6 +771,81 @@ export default function SuggestionsScreen() {
                   }
                   void handleApprove(editing, {
                     ...(editMessage.trim() ? { message: editMessage.trim() } : {}),
+                  });
+                }}
+                style={{ flex: 1.4, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
+
+      {/* Review Order Bottom Sheet (stock / festive restock) */}
+      <Modal visible={Boolean(ordering)} transparent animationType="slide" onRequestClose={() => setOrdering(null)}>
+        <View style={styles.sheetBackdrop}>
+          <EditorialCard style={styles.sheetCard} borderColor={COLORS.saffron}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                  {t.suggestions.orderSheetTitle}
+                </Text>
+                {ordering && (
+                  <Text style={styles.whyText}>
+                    {ordering.supplier?.name ?? ""}
+                    {festivalName(ordering) ? ` · ${t.suggestions.festivalTag(festivalName(ordering) ?? "")}` : ""}
+                  </Text>
+                )}
+              </View>
+              <Pressable onPress={() => setOrdering(null)} accessibilityLabel={t.common.close}>
+                <Text style={styles.closeText}>✕</Text>
+              </Pressable>
+            </View>
+
+            {orderError && <ErrorBanner message={orderError} />}
+
+            <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: 4 }}>
+              {orderLines.map((it) => (
+                <View key={it.item_id} style={[styles.orderLine, it.qty === 0 && { opacity: 0.5 }]}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.orderName}>{it.name}</Text>
+                    <Text style={styles.whyText}>
+                      {formatINR(Math.round(lineUnitCost(it) * it.qty))}
+                      {it.pack_size && it.pack_size > 1 ? ` · ${t.suggestions.packHint(it.pack_size, it.unit ?? "")}` : ""}
+                    </Text>
+                  </View>
+                  <View style={styles.stepper}>
+                    <Pressable onPress={() => stepLine(it.item_id, -1)} style={styles.stepBtn}
+                      accessibilityLabel={t.stock.decreaseQty(it.name)} disabled={it.qty === 0}>
+                      <Text style={styles.stepBtnText}>−</Text>
+                    </Pressable>
+                    <Text style={styles.stepQty}>{it.qty} {it.unit ?? ""}</Text>
+                    <Pressable onPress={() => stepLine(it.item_id, 1)} style={styles.stepBtn}
+                      accessibilityLabel={t.stock.increaseQty(it.name)}>
+                      <Text style={styles.stepBtnText}>+</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.orderTotalRow}>
+              <Text style={styles.previewLabel}>{t.suggestions.orderTotal}</Text>
+              <Text style={styles.orderTotalValue}>{formatINR(Math.round(orderTotal))}</Text>
+            </View>
+
+            <View style={styles.actionRow}>
+              <SecondaryButton title={t.common.cancel} onPress={() => setOrdering(null)} style={{ flex: 1, width: "auto" }} />
+              <PrimaryButton
+                title={t.suggestions.approveOrder}
+                loading={busyId === ordering?.id}
+                onPress={() => {
+                  if (!ordering) return;
+                  if (orderLines.every((it) => it.qty === 0)) {
+                    setOrderError(t.suggestions.emptyOrderError);
+                    return;
+                  }
+                  void handleApprove(ordering, {
+                    items: orderLines.map((it) => ({ itemId: it.item_id, qty: it.qty })),
                   });
                 }}
                 style={{ flex: 1.4, width: "auto" }}
@@ -978,6 +1110,72 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: COLORS.inkSecondary,
     paddingHorizontal: 6,
+  },
+  festivalTag: {
+    alignSelf: "flex-start",
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.accentInk,
+    backgroundColor: COLORS.accentSoft,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  customerLine: {
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    color: COLORS.primary,
+  },
+  orderLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+  },
+  orderName: {
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
+    color: COLORS.inkPrimary,
+  },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  stepBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: RADII.full,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.white,
+  },
+  stepBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 20,
+    color: COLORS.primary,
+  },
+  stepQty: {
+    minWidth: 56,
+    textAlign: "center",
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
+    color: COLORS.inkPrimary,
+  },
+  orderTotalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  orderTotalValue: {
+    fontFamily: FONTS.bold,
+    fontSize: 20,
+    color: COLORS.inkPrimary,
   },
   input: {
     minHeight: 46,

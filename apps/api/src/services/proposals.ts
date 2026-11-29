@@ -158,8 +158,11 @@ export type CreateProposalInput = {
   createdBy?: "agent" | "merchant";
 };
 
-/** The ONLY way AI / job code may create an action. Always starts as "pending". */
-export async function createProposal(input: CreateProposalInput): Promise<ProposalView> {
+/** The ONLY way AI / job code may create an action. Always starts as "pending".
+ * Deduplicates active (pending/approved/sent) proposals per customer/vendor + type so retries never
+ * create duplicates. For udhaar_reminder, a sent reminder older than 7 days allows a fresh follow-up.
+ */
+export async function createProposalWithMeta(input: CreateProposalInput): Promise<{ proposal: ProposalView; created: boolean }> {
   const payload = parsePayload(input.type, input.payload);
   if (!input.reason.trim()) throw badRequest("REASON_REQUIRED", "A proposal needs a reason (Kyun?)");
 
@@ -179,6 +182,64 @@ export async function createProposal(input: CreateProposalInput): Promise<Propos
       if (!s) throw notFound("Supplier");
     }
 
+    const isFestive = input.type === "restock_order" && payload.festival !== null && payload.festival !== undefined;
+    const customerStatusCond =
+      input.type === "udhaar_reminder"
+        ? tx`(p.status in ('pending', 'approved') or (p.status = 'sent' and coalesce(p.executed_at, p.created_at) > now() - interval '7 days'))`
+        : tx`p.status in ('pending', 'approved', 'sent')`;
+
+    if (input.customerId) {
+      const [existingCustomer] = await tx<ProposalDbRow[]>`
+        select p.*, c.name as customer_name, s.name as supplier_name
+        from proposals p
+        left join customers c on c.id = p.customer_id and c.merchant_id = p.merchant_id
+        left join suppliers s on s.id = p.supplier_id and s.merchant_id = p.merchant_id
+        where p.merchant_id = ${input.merchantId}
+          and p.customer_id = ${input.customerId}
+          and p.type = ${input.type}
+          and ${customerStatusCond}
+        order by p.created_at desc limit 1`;
+      if (existingCustomer) return { proposal: toView(existingCustomer), created: false };
+    }
+    if (input.supplierId) {
+      const [existingSupplier] = await tx<ProposalDbRow[]>`
+        select p.*, c.name as customer_name, s.name as supplier_name
+        from proposals p
+        left join customers c on c.id = p.customer_id and c.merchant_id = p.merchant_id
+        left join suppliers s on s.id = p.supplier_id and s.merchant_id = p.merchant_id
+        where p.merchant_id = ${input.merchantId}
+          and p.supplier_id = ${input.supplierId}
+          and p.type = ${input.type}
+          and p.status in ('pending', 'approved', 'sent')
+          ${
+            input.type === "restock_order"
+              ? isFestive
+                ? tx`and (p.payload ? 'festival' and jsonb_typeof(p.payload->'festival') <> 'null')`
+                : tx`and not (p.payload ? 'festival' and jsonb_typeof(p.payload->'festival') <> 'null')`
+              : tx``
+          }
+        order by p.created_at desc limit 1`;
+      if (existingSupplier) return { proposal: toView(existingSupplier), created: false };
+    }
+    if (!input.customerId && input.type === "payment_followup") {
+      const linkId = typeof payload.link_id === "string" ? payload.link_id : null;
+      const txnId = typeof payload.transaction_id === "string" ? payload.transaction_id : null;
+      const [existingFollowup] = await tx<ProposalDbRow[]>`
+        select p.*, c.name as customer_name, s.name as supplier_name
+        from proposals p
+        left join customers c on c.id = p.customer_id and c.merchant_id = p.merchant_id
+        left join suppliers s on s.id = p.supplier_id and s.merchant_id = p.merchant_id
+        where p.merchant_id = ${input.merchantId}
+          and p.type = 'payment_followup'
+          and p.status in ('pending', 'approved', 'sent')
+          and (
+            ${linkId ? tx`p.payload->>'link_id' = ${linkId}` : tx`false`}
+            or ${txnId ? tx`p.payload->>'transaction_id' = ${txnId}` : tx`false`}
+          )
+        order by p.created_at desc limit 1`;
+      if (existingFollowup) return { proposal: toView(existingFollowup), created: false };
+    }
+
     const [inserted] = await tx<{ id: string }[]>`
       insert into proposals (merchant_id, type, customer_id, supplier_id, payload, reason, priority, status, created_by)
       values (${input.merchantId}, ${input.type}, ${input.customerId ?? null}, ${input.supplierId ?? null},
@@ -186,8 +247,12 @@ export async function createProposal(input: CreateProposalInput): Promise<Propos
       returning id`;
     const id = inserted!.id;
     await logAudit(input.merchantId, input.createdBy ?? "agent", "proposal_created", "proposal", id, { type: input.type, reason: input.reason }, tx);
-    return toView(await loadProposal(tx, input.merchantId, id));
+    return { proposal: toView(await loadProposal(tx, input.merchantId, id)), created: true };
   });
+}
+
+export async function createProposal(input: CreateProposalInput): Promise<ProposalView> {
+  return (await createProposalWithMeta(input)).proposal;
 }
 
 /**
@@ -239,7 +304,7 @@ export async function listProposals(
         ? db`and p.type = 'restock_order' and ${isFestiveExpr}`
         : filter.category === "stock_order"
           ? db`and p.type = 'restock_order' and not ${isFestiveExpr}`
-          : db`and p.type in ('winback_offer', 'loan_nudge')`;
+          : db`and p.type in ('payment_followup', 'loan_nudge')`;
 
   const rows = await db<ProposalDbRow[]>`
     select p.*, c.name as customer_name, s.name as supplier_name
@@ -247,6 +312,7 @@ export async function listProposals(
     left join customers c on c.id = p.customer_id and c.merchant_id = p.merchant_id
     left join suppliers s on s.id = p.supplier_id and s.merchant_id = p.merchant_id
     where p.merchant_id = ${merchantId}
+      and p.type <> 'winback_offer'
       ${statusCond}
       ${filter.type ? db`and p.type = ${filter.type}` : db``}
       ${catCond}

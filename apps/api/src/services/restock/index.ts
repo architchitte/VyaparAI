@@ -151,7 +151,7 @@ function buildPayload(ctx: RestockContext, order: SupplierOrder) {
   const total = round(order.items.reduce((s, i) => s + i.cost, 0), 2);
   const deliverBy = addDays(order.orderBy, order.supplier.lead_days);
   const lines = order.items.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit }));
-  const preview = renderOrder(fixedOrderTemplate({ shopName: ctx.shop.shopName, supplierName: order.supplier.name }), lines, deliverBy);
+  const preview = renderOrder(fixedOrderTemplate({ shopName: ctx.shop.shopName, supplierName: order.supplier.name }), lines, deliverBy, total);
   const festival = order.festival && order.items.some((i) => i.kind === "festival")
     ? { name: order.festival.name, date: order.festival.date, daysLeft: order.festival.daysLeft }
     : null;
@@ -166,16 +166,30 @@ function buildPayload(ctx: RestockContext, order: SupplierOrder) {
   };
 }
 
-async function pendingOrderFor(merchantId: string, supplierId: string): Promise<{ id: string; payload: Record<string, unknown> } | undefined> {
-  const [row] = await getDb()<{ id: string; payload: Record<string, unknown> }[]>`
-    select id, payload from proposals
-    where merchant_id = ${merchantId} and type = 'restock_order' and supplier_id = ${supplierId} and status = 'pending'
+async function activeOrderFor(
+  merchantId: string,
+  supplierId: string,
+  isFestive: boolean,
+): Promise<{ id: string; status: string; payload: Record<string, unknown> } | undefined> {
+  const [row] = await getDb()<{ id: string; status: string; payload: Record<string, unknown> }[]>`
+    select id, status, payload from proposals
+    where merchant_id = ${merchantId} and type = 'restock_order' and supplier_id = ${supplierId}
+      and status in ('pending', 'approved', 'sent')
+      ${
+        isFestive
+          ? getDb()`and (payload ? 'festival' and jsonb_typeof(payload->'festival') <> 'null')`
+          : getDb()`and not (payload ? 'festival' and jsonb_typeof(payload->'festival') <> 'null')`
+      }
     order by created_at desc limit 1`;
   return row;
 }
 
 async function upsertOrder(ctx: RestockContext, merchantId: string, order: SupplierOrder, actor: "agent" | "merchant", merge: boolean) {
-  const existing = await pendingOrderFor(merchantId, order.supplier.id);
+  const isFestive = Boolean(order.festival && order.items.some((i) => i.kind === "festival"));
+  const existing = await activeOrderFor(merchantId, order.supplier.id, isFestive);
+  if (existing && existing.status !== "pending") {
+    return { id: existing.id, created: false, updated: false };
+  }
   if (existing && merge) {
     // keep lines the merchant added that this run does not compute; ours replace the rest
     const ours = new Set(order.items.map((i) => i.item_id));
@@ -187,7 +201,7 @@ async function upsertOrder(ctx: RestockContext, merchantId: string, order: Suppl
     ? await updatePendingProposal(merchantId, existing.id, { type: "restock_order", ...built, actor })
     : await createProposal({ merchantId, type: "restock_order", supplierId: order.supplier.id, ...built, createdBy: actor });
   emitToMerchant(merchantId, "proposal:updated", { proposalId: view.id, status: view.status, type: "restock_order" });
-  return { id: view.id, created: !existing };
+  return { id: view.id, created: !existing, updated: Boolean(existing) };
 }
 
 const toOrderItem = (l: RestockLine): OrderItem => ({
@@ -250,24 +264,39 @@ export async function proposeRestock(merchant: MerchantContext, input: Array<{ i
 export const FESTIVAL_ORDER_LEAD_DAYS = 3;
 
 /**
- * restockScan (daily 09:00 IST): festival order due within 3 days, or regular low stock →
- * create/update ONE pending restock_order per supplier.
+ * restockScan:
+ *  - stock_order: regular low stock → one pending/sent restock_order per vendor (payload.festival = null)
+ *  - festive_restock: festival engine lines → one pending/sent restock_order per vendor (payload.festival set)
  */
 export async function scanRestock(merchant: MerchantContext) {
   const ctx = await loadRestock(merchant.id);
   const { festival, lines } = ctx.result;
   const festivalDue = Boolean(festival && diffDays(ctx.today, festival.orderBy) <= FESTIVAL_ORDER_LEAD_DAYS);
-  const chosen = lines.filter((l) => l.kind === "regular" || (festivalDue && l.kind === "festival"));
+  const regularLines = lines.filter((l) => l.kind === "regular");
+  const festivalLines = lines.filter((l) => l.kind === "festival");
+
   const created: string[] = [];
   const updated: string[] = [];
-  for (const g of groupBySupplier(chosen)) {
+
+  for (const g of groupBySupplier(regularLines)) {
     const supplier = ctx.suppliers.get(g.supplierId)!;
-    const r = await upsertOrder(ctx, merchant.id, { supplier, items: g.items.map(toOrderItem), festival, orderBy: g.orderBy }, "agent", true);
-    (r.created ? created : updated).push(r.id);
+    const r = await upsertOrder(ctx, merchant.id, { supplier, items: g.items.map(toOrderItem), festival: null, orderBy: g.orderBy }, "agent", true);
+    if (r.created) created.push(r.id);
+    else if (r.updated) updated.push(r.id);
   }
+
+  if (festival && festivalLines.length) {
+    for (const g of groupBySupplier(festivalLines)) {
+      const supplier = ctx.suppliers.get(g.supplierId)!;
+      const r = await upsertOrder(ctx, merchant.id, { supplier, items: g.items.map(toOrderItem), festival, orderBy: g.orderBy }, "agent", true);
+      if (r.created) created.push(r.id);
+      else if (r.updated) updated.push(r.id);
+    }
+  }
+
   return {
     festival: festival ? { name: festival.name, orderBy: festival.orderBy, due: festivalDue } : null,
-    lowStock: lines.filter((l) => l.kind === "regular").map((l) => l.name),
+    lowStock: regularLines.map((l) => l.name),
     created, updated,
   };
 }

@@ -32,6 +32,17 @@ export const PAYLOAD_SCHEMAS = {
     message: z.string().min(1),
     score: z.number().optional(),
   }),
+  payment_followup: z.looseObject({
+    amount: z.number().positive(),
+    message: z.string().min(1),
+    customerName: z.string().nullable().optional(),
+    phone: z.string().nullable().optional(),
+    link_url: z.string().optional(),
+    link_id: z.string().optional(),
+    transaction_id: z.string().optional(),
+    source: z.enum(["unpaid_link", "failed_txn", "payment_check"]).optional(),
+    channel: z.string().optional(),
+  }),
 } satisfies Record<ProposalType, z.ZodType>;
 
 export function parsePayload(type: ProposalType, payload: unknown): Record<string, unknown> {
@@ -114,6 +125,7 @@ export const TYPE_LABELS: Record<ProposalType, string> = {
   winback_offer: "वापसी ऑफ़र",
   restock_order: "स्टॉक ऑर्डर",
   loan_nudge: "लोन सुझाव",
+  payment_followup: "पेमेंट फॉलो-अप",
 };
 
 /** Short Hindi card title. */
@@ -122,10 +134,12 @@ export function proposalTitle(
   payload: Record<string, unknown>,
   names: { customer?: string | null; supplier?: string | null },
 ): string {
-  const customer = names.customer ?? "ग्राहक";
+  const customer = names.customer ?? (typeof payload.customerName === "string" ? payload.customerName : null) ?? "ग्राहक";
   switch (type) {
     case "udhaar_reminder":
       return `${customer} को ₹${payload.amount ?? ""} की याद दिलाएँ`;
+    case "payment_followup":
+      return `${customer} से ₹${payload.amount ?? ""} का पेमेंट फॉलो-अप`;
     case "winback_offer":
       return `${customer} को ₹${payload.offer_amount ?? ""} का ऑफ़र भेजें`;
     case "restock_order":

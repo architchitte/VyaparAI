@@ -29,9 +29,12 @@ export function fixedOrderTemplate(f: SupplierFacts): string {
   return `Namaste ${f.supplierName} ji, ${f.shopName} se naya order:\n{{items}}\nKripya {{date}} tak deliver kar dijiye. Dhanyavaad!`;
 }
 
-export function renderOrder(template: string, lines: OrderLine[], deliverBy: string): string {
+export function renderOrder(template: string, lines: OrderLine[], deliverBy: string, total?: number): string {
+  const totalLine = total !== undefined && total > 0
+    ? `\nTotal: ₹${total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+    : "";
   return template
-    .split("{{items}}").join(`\n${itemList(lines)}\n`)
+    .split("{{items}}").join(`\n${itemList(lines)}${totalLine}\n`)
     .split("{{date}}").join(formatDayMonth(deliverBy))
     .replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n")

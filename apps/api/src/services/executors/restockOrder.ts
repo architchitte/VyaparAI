@@ -49,6 +49,9 @@ export const restockOrderExecutor: Executor = {
     const lines = linesOf(proposal);
     const payload = proposal.payload;
     const deliverBy = typeof payload.deliver_by === "string" ? payload.deliver_by : addDays(istDate(), supplier.lead_days);
+    const total = typeof payload.total === "number"
+      ? payload.total
+      : Math.round(lines.reduce((s, l) => s + (l.cost ?? Number((l as { unit_cost?: number }).unit_cost ?? 0) * l.qty), 0) * 100) / 100;
     const edited = typeof payload.message === "string" && payload.message.trim() !== "" && payload.message !== payload.preview_message;
     let body: string;
     let source: "merchant" | "llm" | "template";
@@ -58,7 +61,7 @@ export const restockOrderExecutor: Executor = {
       source = "merchant";
     } else {
       const drafted = await draftOrderTemplate({ shopName: shop.shop_name, supplierName: supplier.name });
-      body = renderOrder(drafted.template, lines.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit })), deliverBy);
+      body = renderOrder(drafted.template, lines.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit })), deliverBy, total);
       source = drafted.source;
       llmError = drafted.llmError;
     }

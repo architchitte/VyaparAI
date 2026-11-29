@@ -22,6 +22,7 @@
     "smoke:p3": "tsx ../../scripts/smoke-p3.ts",
     "smoke:p4": "tsx ../../scripts/smoke-p4.ts",
     "smoke:ba": "tsx ../../scripts/smoke-ba.ts",
+    "smoke:bb": "tsx ../../scripts/smoke-bb.ts",
     "smoke:all": "tsx ../../scripts/smoke-all.ts",
     "demo:prepare": "tsx ../../scripts/demo-prepare.ts",
     "mode": "tsx ../../scripts/mode.ts",

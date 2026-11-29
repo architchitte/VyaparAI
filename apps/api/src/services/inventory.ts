@@ -314,6 +314,7 @@ export async function recordCashSale(merchantId: string, lines: Array<{ itemId: 
 
     return {
       saleId: txn!.id,
+      paidAt: txn!.paid_at.toISOString(),
       amount,
       items: pricedLines.map(({ itemId, name, qty, unit, lineTotal, newStock }) => ({
         itemId, name, qty, unit, lineTotal, newStock,
@@ -326,7 +327,28 @@ export async function recordCashSale(merchantId: string, lines: Array<{ itemId: 
     saleId: result.saleId,
     itemIds: result.items.map((i) => i.itemId),
   });
-  return result;
+  emitToMerchant(merchantId, "payment:new", {
+    transaction: {
+      id: result.saleId,
+      customerId: null,
+      name: "Cash Sale",
+      payerName: "Cash Sale",
+      isWalkIn: true,
+      amount: result.amount,
+      paidAt: result.paidAt,
+      minutesAgo: 0,
+      ago: "just now",
+      paymentMode: "CASH",
+      source: "cash",
+      status: "SUCCESS",
+      paytmOrderId: null,
+    },
+    displayName: "Cash Sale",
+    minutesAgo: 0,
+    verified: false,
+    purpose: "cash",
+  });
+  return { saleId: result.saleId, amount: result.amount, items: result.items };
 }
 
 export async function undoCashSale(merchantId: string, saleId: string): Promise<{ undone: true }> {

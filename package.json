@@ -24,6 +24,7 @@
     "smoke:p3": "npm --prefix apps/api run smoke:p3 --",
     "smoke:p4": "npm --prefix apps/api run smoke:p4 --",
     "smoke:ba": "npm --prefix apps/api run smoke:ba --",
+    "smoke:bb": "npm --prefix apps/api run smoke:bb --",
     "smoke:all": "npm --prefix apps/api run smoke:all --",
     "test": "npm --prefix apps/api test"
   },

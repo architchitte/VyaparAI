@@ -11,7 +11,7 @@ import { badRequest } from "../lib/errors";
 import type { MerchantContext } from "../lib/merchant";
 import { getCustomerKhata, getKhataOverview } from "./khata";
 import { draftMessage, rupees } from "./messages";
-import { approveProposal, createProposal, type CreateProposalInput } from "./proposals";
+import { approveProposal, createProposal, createProposalWithMeta, type CreateProposalInput } from "./proposals";
 
 /** Older than this (days since the oldest unpaid credit) → worth a reminder. */
 export const OVERDUE_DAYS = 15;
@@ -91,9 +91,13 @@ export async function scanOverdue(merchant: MerchantContext): Promise<{ created:
       continue;
     }
     const due = { customerId: r.customer_id, name: r.name, language: r.language, balance: Number(r.balance), daysOverdue: Number(r.days_overdue) };
-    const proposal = await createProposal(await reminderInput(merchant, due, oldest, "agent"));
-    created.push(proposal.id);
-    names.push(r.name);
+    const { proposal, created: wasCreated } = await createProposalWithMeta(await reminderInput(merchant, due, oldest, "agent"));
+    if (wasCreated) {
+      created.push(proposal.id);
+      names.push(r.name);
+    } else {
+      skipped.push(r.name);
+    }
   }
   return { created, names, skipped };
 }

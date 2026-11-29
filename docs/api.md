@@ -15,7 +15,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Vendors](#vendors): `GET /vendors` · `POST /vendors` · `PATCH /vendors/:id` · `DELETE /vendors/:id`
 - [Inventory & Cash Sales](#inventory--cash-sales): `GET /inventory` · `POST /inventory/items` · `PATCH /inventory/items/:id` · `DELETE /inventory/items/:id` · `POST /inventory/adjust` · `POST /inventory/cash-sale` · `POST /inventory/cash-sale/:saleId/undo`
 - [Assistant](#assistant): `POST /assistant/ask`
-- [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
+- [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/followup` · `GET /payments/counter-qr` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
 - [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
 - [Khata (udhaar)](#khata-udhaar): `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo`
 - [Udhaar reminders](#udhaar-reminders): `POST /khata/:customerId/remind` · `POST /khata/remind-all`
@@ -177,6 +177,15 @@ Paytm order id is confirmed with the Transaction Status API (the mock store when
 
 `verifiedWithPaytm` per match: `true` / `false` (Paytm says otherwise or the amount differs) / `null` (no Paytm order id).
 
+### `POST /payments/followup` → `201`
+
+Creates (or reuses existing `pending`/`sent`) `payment_followup` proposal after a `not_received` check:
+Body: `{ "amount": 500, "customerName"?: "Sunita Devi", "customerId"?: "<uuid>" }`. Returns the proposal card (`category: "payment"`).
+
+### `GET /payments/counter-qr?amount=50`
+
+Returns `{ "data": { "qrDataUrl": "data:image/png;base64,…", "url": "https://…" } }` (Paytm payment link QR for `amount`).
+
 ### `POST /payments/links` → `201`
 
 ```json
@@ -257,7 +266,7 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | event | when | payload |
 | --- | --- | --- |
 | `joined` | right after connect / `join` | `{ room: "merchant:<id>" }` |
-| `payment:new` | a Paytm payment succeeded (webhook + status API) | `{ transaction: <payment as in /transactions>, displayName, minutesAgo, verified: true, purpose }` |
+| `payment:new` | any `SUCCESS` transaction (Paytm webhook, payment link, cash sale) | `{ transaction: { id, amount, payerName, source, paidAt, ... }, displayName, minutesAgo, verified, purpose }` |
 | `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
 | `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
 | `briefing:ready` | job `briefing` (21:00 IST) rebuilt today's briefing + audio | `{ date, tomorrowAction, audioAvailable }`: refetch `GET /briefing/today` |
@@ -456,16 +465,19 @@ pending ──approve──▶ approved ──execute──▶ sent | done ─�
    └────reject────▶ rejected               └─(executor error)─▶ failed
 ```
 
-Types: `udhaar_reminder`, `winback_offer`, `restock_order`, `loan_nudge`.
+Types: `udhaar_reminder`, `payment_followup`, `restock_order`, `loan_nudge` (`winback_offer` is kept in backend code/DB but hidden from `GET /proposals`).
 Statuses: `pending`, `approved`, `rejected`, `sent`, `done`, `failed`, `undone`, `won_back`.
+Categories (`category` returned on every card): `stock_order` · `festive_restock` · `udhaar` · `payment`.
+Proposals are deduplicated per customer/vendor + type while `pending` or `sent`.
 
 Payload per type:
 
 | type | payload |
 | --- | --- |
 | `udhaar_reminder` | `{ amount, message, link_url? }` |
+| `payment_followup` | `{ amount, message, customerName?, link_url?, link_id?, transaction_id? }` |
 | `winback_offer` | `{ offer_amount, message }` (`offer_amount` ≤ merchant `max_offer_amount`) |
-| `restock_order` | `{ items: [{ item_id, name, qty, unit?, cost?, pack_size?, unit_cost? }], supplier?, estimated_cost?, total?, festival?, orderBy?, deliver_by?, message? }` (see [Festival restock](#festival-restock)) |
+| `restock_order` | `{ items: [{ item_id, name, qty, unit?, cost?, pack_size?, unit_cost? }], supplier?, estimated_cost?, total?, festival?, orderBy?, deliver_by?, message? }` (`festival = null` → `stock_order`; `festival` set → `festive_restock`) |
 | `loan_nudge` | `{ message, score? }` |
 
 ### Proposal card (used by all endpoints below)
@@ -852,9 +864,11 @@ Jobs only **propose** (pending); nothing is sent until the merchant approves. no
 
 | job | when | does |
 | --- | --- | --- |
-| `restockScan` | daily 09:00 | next festival's `orderBy` within 3 days (adds the festival lines) **or** any regular low-stock line → ONE pending `restock_order` per supplier. An existing pending order for that supplier is **updated** (lines for the computed items replaced, other lines kept), never duplicated. Card button: "Review order". |
-| `udhaarScan` | daily 10:00 | balance > 0, `daysOverdue` > 15, opted in with a phone, not contacted in 7 days, no pending / recently sent reminder → `udhaar_reminder`. Priority = balance × daysOverdue. Reason "₹1,200 baaki, 18 din se" (+ " — sabse purana" only for the shop's oldest due); `payload.reasonEn` in English. |
-| `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (offer as in Regulars Radar). Reason "Har 3 din aate the, 12 din se nahi aaye". No duplicate while one is pending / sent (30 d). |
+| `restockScan` | daily 09:00 + 15 min `scan-all` | regular low stock → ONE pending/sent `restock_order` per vendor (`payload.festival = null`, category `stock_order`); festival engine lines → ONE pending/sent `restock_order` per vendor (`payload.festival` set, category `festive_restock`). |
+| `udhaarScan` | daily 10:00 + 15 min `scan-all` | balance > 0, `daysOverdue` > 15, opted in with a phone, not contacted in 7 days, no pending / recently sent reminder → `udhaar_reminder`. Priority = balance × daysOverdue. Reason "₹1,200 baaki, 18 din se" (+ " — sabse purana" only for the shop's oldest due); `payload.reasonEn` in English. |
+| `paymentScan` | 15 min `scan-all` | unpaid payment links > 24 h or recent `FAILED` transactions → `payment_followup` (deduped while pending/sent). |
+| `scan-all` | every 15 min (`*/15 * * * *`) | runs `restockScan`, `udhaarScan`, and `paymentScan` across all merchants. Also `POST /dev/jobs/scan-all/run`. |
+| `regularsScan` | daily 18:00 | rows from `lapsed_regulars()` → `winback_offer` (code kept; hidden from `GET /proposals`). |
 | `briefing` | daily 21:00 | not a detection job: rebuilds today's [evening briefing](#evening-briefing) + its audio, emits `briefing:ready`. Proposes nothing. |
 
 Dev routes: mounted when `NODE_ENV != production`, or in production only with `DEMO_MODE=true` (else `404`). **Every

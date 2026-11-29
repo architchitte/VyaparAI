@@ -12,6 +12,7 @@
  * services/proposals.ts imports from services/executors.
  */
 import { loanNudgeExecutor } from "./loanNudge";
+import { paymentFollowupExecutor } from "./paymentFollowup";
 import { restockOrderExecutor } from "./restockOrder";
 import type { Executor, ProposalType } from "./types";
 import { udhaarReminderExecutor } from "./udhaarReminder";
@@ -22,6 +23,7 @@ const registry: Readonly<Record<ProposalType, Executor>> = Object.freeze({
   winback_offer: winbackOfferExecutor,
   restock_order: restockOrderExecutor,
   loan_nudge: loanNudgeExecutor,
+  payment_followup: paymentFollowupExecutor,
 });
 
 let claimedBy: string | undefined;

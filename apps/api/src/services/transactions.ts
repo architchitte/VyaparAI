@@ -5,6 +5,7 @@ export type PaymentView = {
   id: string;
   customerId: string | null;
   name: string;
+  payerName: string | null;
   isWalkIn: boolean;
   amount: number;
   paidAt: string;
@@ -36,6 +37,7 @@ export function toPaymentView(row: TransactionDbRow, now = new Date()): PaymentV
     id: row.id,
     customerId: row.customer_id,
     name: name ?? "Walk-in",
+    payerName: name ?? null,
     isWalkIn: !name,
     amount: Number(row.amount),
     paidAt: row.paid_at.toISOString(),

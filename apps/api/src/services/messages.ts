@@ -8,7 +8,7 @@
 import { env } from "../lib/env";
 import { generateText, LlmError } from "../lib/llm";
 
-export type MessageKind = "udhaar_reminder" | "winback_offer";
+export type MessageKind = "udhaar_reminder" | "winback_offer" | "payment_followup";
 export type MessageLanguage = "hi" | "mr" | "en";
 
 export type MessageFacts = {
@@ -31,6 +31,7 @@ export const OFFER_VALID_DAYS = 7;
 const PLACEHOLDERS = ["amount", "link", "offer", "code", "days"] as const;
 const REQUIRED: Record<MessageKind, string[]> = {
   udhaar_reminder: ["{{amount}}", "{{link}}"],
+  payment_followup: ["{{amount}}", "{{link}}"],
   winback_offer: ["{{offer}}"],
 };
 
@@ -54,6 +55,11 @@ export function fixedTemplate(facts: MessageFacts): string {
     if (lang === "en") return `Hello ${withJi(facts.customerName)}, a gentle reminder from ${shop}: {{amount}} is pending. Please pay when convenient: {{link}} Thank you!`;
     return `Namaste ${withJi(facts.customerName)}, ${shop} se ek yaad: aapka {{amount}} baaki hai. Jab suvidha ho, is link se bhej dijiye: {{link}} Dhanyavaad!`;
   }
+  if (facts.kind === "payment_followup") {
+    if (lang === "mr") return `नमस्कार ${withJiMr(facts.customerName)}, ${shop} कडून विनंती: {{amount}} चे पेमेंट अजून मिळाले नाही. कृपया या लिंकने भरा: {{link}} धन्यवाद!`;
+    if (lang === "en") return `Hello ${withJi(facts.customerName)}, from ${shop}: your payment of {{amount}} was not received yet. Please pay via this link: {{link}} Thank you!`;
+    return `Namaste ${withJi(facts.customerName)}, ${shop} se request: {{amount}} ka payment abhi nahi mila. Kripya is link se bhej dijiye: {{link}} Dhanyavaad!`;
+  }
   if (lang === "mr") return `नमस्कार ${withJiMr(facts.customerName)}, ${shop} मध्ये तुमची आठवण येते! पुढच्या खरेदीवर {{offer}} सूट, कोड {{code}}. नक्की या!`;
   if (lang === "en") return `Hello ${withJi(facts.customerName)}, we miss you at ${shop}! {{offer}} off your next purchase with code {{code}}. See you soon!`;
   return `Namaste ${withJi(facts.customerName)}, ${shop} mein aapki kami mehsoos ho rahi hai! Agli khareed par {{offer}} ki chhoot, code {{code}}. Zaroor aaiye!`;
@@ -74,7 +80,9 @@ function promptFor(facts: MessageFacts): string {
   const lang = messageLanguage(facts.language);
   const task = facts.kind === "udhaar_reminder"
     ? "A gentle reminder that some udhaar (credit) is still due, with the payment link. Mention the shop name."
-    : "We miss you; a small discount on the next visit (valid for a week). Mention the shop name.";
+    : facts.kind === "payment_followup"
+      ? "A polite follow-up for a failed or unpaid UPI payment, sharing a fresh payment link. Mention the shop name."
+      : "We miss you; a small discount on the next visit (valid for a week). Mention the shop name.";
   return JSON.stringify({ task, language: lang, customerName: facts.customerName, shopName: facts.shopName, placeholders: REQUIRED[facts.kind] });
 }
 

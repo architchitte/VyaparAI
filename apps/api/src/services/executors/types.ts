@@ -1,6 +1,6 @@
 import type { Queryable } from "../../lib/db";
 
-export const PROPOSAL_TYPES = ["udhaar_reminder", "winback_offer", "restock_order", "loan_nudge"] as const;
+export const PROPOSAL_TYPES = ["udhaar_reminder", "winback_offer", "restock_order", "loan_nudge", "payment_followup"] as const;
 export type ProposalType = (typeof PROPOSAL_TYPES)[number];
 
 export const PROPOSAL_STATUSES = [

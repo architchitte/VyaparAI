@@ -13,7 +13,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Dashboard & Summary](#dashboard--summary): `GET /dashboard/today` · `GET /summary/today` · `GET /summary/today/audio`
 - [Home](#home): `GET /home/summary`
 - [Vendors](#vendors): `GET /vendors` · `POST /vendors` · `PATCH /vendors/:id` · `DELETE /vendors/:id`
-- [Inventory & Cash Sales](#inventory--cash-sales): `GET /inventory` · `POST /inventory/items` · `PATCH /inventory/items/:id` · `DELETE /inventory/items/:id` · `POST /inventory/adjust` · `POST /inventory/cash-sale` · `POST /inventory/cash-sale/:saleId/undo`
+- [Inventory & Cash Sales](#inventory--cash-sales): `GET /inventory` · `POST /inventory/items` · `PATCH /inventory/items/:id` · `DELETE /inventory/items/:id` · `POST /inventory/adjust` · `POST /inventory/receive/preview` · `POST /inventory/receive` · `POST /inventory/receive/:purchaseId/undo` · `PATCH /inventory/items/:id/sell-price` · `GET /inventory/items/:id/price-history` · `POST /inventory/cash-sale` · `POST /inventory/cash-sale/:saleId/undo`
 - [Assistant](#assistant): `POST /assistant/ask`
 - [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/followup` · `GET /payments/counter-qr` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
 - [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
@@ -272,7 +272,7 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | `briefing:ready` | job `briefing` (21:00 IST) rebuilt today's briefing + audio | `{ date, tomorrowAction, audioAvailable }`: refetch `GET /briefing/today` |
 | `summary:ready` | today's summary + audio was rebuilt | `{ date, generatedAt, audioAvailable }`: refetch `GET /summary/today` |
 | `stock:updated` | a restock order was received | `{ proposalId, items: [{ itemId, name, currentQty, onOrderQty }] }` |
-| `inventory:updated` | item created/updated/deleted, adjusted, or cash sale / undo | `{ action, itemIds? }` |
+| `inventory:updated` | item created/updated/deleted, adjusted, stock received / undo, sell price update, or cash sale / undo | `{ action, purchaseId?, saleId?, itemIds? }` |
 | `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, type?, messageStatus?, reason? }`: restock order created / updated by restockScan or propose (`type: "restock_order"`, status `pending`), received (`done`); queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
 
 ```json
@@ -739,17 +739,23 @@ Kripya 5 January tak deliver kar dijiye. Dhanyavaad!
 
 ### `POST /restock/:proposalId/received`
 
-The supplier delivered a `sent` order: `stock.current_qty += qty`, `on_order_qty −= qty` (not below 0), proposal `done`
-(`payload.received`), audit `restock_received`, socket `proposal:updated` + `stock:updated`. No body.
+The supplier delivered a `sent` order: runs shared `receiveStockInTx` per line (adds delivered `qty` to `stock.current_qty`, updates `avg_cost` / `last_cost` / `cost_price`, logs `stock_purchases` with `source: "restock_received"` + `price_history`, optionally updates `sell_price`), reduces `on_order_qty −= ordered_qty` (not below 0), marks proposal `done` (`payload.received`), writes audit `restock_received`, and emits `proposal:updated` + `stock:updated` + `inventory:updated`.
+
+Body (optional `{}` for full ordered qtys at existing `unit_cost`/`last_cost`):
+
+```json
+{ "items": [ { "itemId": "4d7a…", "qty": 13, "unitCost": 165, "newSellPrice": 195 } ] }
+```
 
 ```json
 { "data": {
   "proposal": { "…card…": "…", "status": "done" },
-  "stock": [ { "itemId": "4d7a…", "name": "Safed Til (1kg)", "currentQty": 16, "onOrderQty": 0 } ]
+  "stock": [ { "itemId": "4d7a…", "name": "Safed Til (1kg)", "currentQty": 16, "onOrderQty": 0 } ],
+  "purchases": [ { "purchase": { "id": "…", "unitCost": 165 }, "pricing": { "oldCost": 160, "newCost": 165, "newAvgCost": 164.06 } } ]
 } }
 ```
 
-Errors: `404 NOT_FOUND`, `400 NOT_RESTOCK`, `409 ALREADY_RECEIVED`, `409 NOT_SENT` (still pending / undone / failed).
+Errors: `404 NOT_FOUND`, `400 NOT_RESTOCK`, `400 ABOVE_MRP`, `409 ALREADY_RECEIVED`, `409 NOT_SENT` (still pending / undone / failed).
 
 ---
 
@@ -1139,13 +1145,16 @@ Returns `{ "data": { "deleted": true, "soft": true } }`.
 
 - `low` = `stock < dailyAvg × (vendor leadDays + 3)` (vendor `leadDays` defaults to 2 if unlinked)
 - `dead` = 0 sales in the last 30 days
+- Includes weighted `avgCost`, `lastCost`, `mrp`, `priceRoundTo`, `marginPct`, `costTrend` (`"up" | "down" | "flat"`), and `costChangePct` from the latest non-undone purchase.
 - Excludes archived items.
 
 ```json
 { "data": {
   "items": [
     { "id": "3203…", "name": "Safed Til (1kg)", "category": "til", "unit": "kg", "packSize": 1,
-      "costPrice": 160, "sellPrice": 190, "vendorId": "eeae…", "vendorName": "Gupta Traders",
+      "costPrice": 160, "avgCost": 160, "lastCost": 160, "sellPrice": 190, "mrp": null, "priceRoundTo": 1,
+      "marginPct": 15.8, "costTrend": "flat", "costChangePct": null,
+      "vendorId": "eeae…", "vendorName": "Gupta Traders",
       "stock": 3, "status": "low", "dailyAvg": 0.5 }
   ],
   "categories": ["eggs", "gud", "oil", "til"]
@@ -1154,13 +1163,13 @@ Returns `{ "data": { "deleted": true, "soft": true } }`.
 
 ### `POST /inventory/items` → `201`
 
-Body: `{ "name", "category", "unit"?: "kg", "packSize"?: 1, "costPrice"?: number|null, "sellPrice"?: number|null, "vendorId"?: uuid|null, "stock"?: 0 }`.
-Returns item `{ id, name, category, unit, packSize, costPrice, sellPrice, vendorId, vendorName, stock, status, dailyAvg }`. Emits `inventory:updated`.
+Body: `{ "name", "category", "unit"?: "kg", "packSize"?: 1, "costPrice"?: number|null, "sellPrice"?: number|null, "mrp"?: number|null, "priceRoundTo"?: 1, "vendorId"?: uuid|null, "stock"?: 0 }`.
+Returns full `InventoryItemView` (initializes `avgCost`/`lastCost` from `costPrice`). Rejects `sellPrice > mrp` (`400 ABOVE_MRP`). Emits `inventory:updated`.
 
 ### `PATCH /inventory/items/:id`
 
-Body (all optional): `{ "name"?, "category"?, "unit"?, "packSize"?, "costPrice"?, "sellPrice"?, "vendorId"? }`.
-Returns item. Emits `inventory:updated`.
+Body (all optional): `{ "name"?, "category"?, "unit"?, "packSize"?, "costPrice"?, "sellPrice"?, "mrp"?, "priceRoundTo"?, "vendorId"? }`.
+Records `price_history` on manual cost/sell edits. Rejects `sellPrice > mrp` (`400 ABOVE_MRP`). Returns item. Emits `inventory:updated`.
 
 ### `DELETE /inventory/items/:id`
 
@@ -1170,6 +1179,58 @@ Soft-deletes (`archived = true`). Returns `{ "data": { "deleted": true } }`. Emi
 
 Body: `{ "itemId": "<uuid>", "delta": 10, "reason": "restock" | "correction" }`.
 Returns updated item. Emits `inventory:updated`.
+
+### `POST /inventory/receive/preview`
+
+Pure deterministic pricing preview (no DB write). Used by voice drafts and receive modals.
+
+Body: `{ "itemId": "<uuid>", "qty": 10, "unitCost"?: 54, "vendorId"?: uuid|null, "newSellPrice"?: 65 }`.
+
+```json
+{ "data": {
+  "item": { "…InventoryItemView…": "…" },
+  "qty": 10,
+  "unitCost": 54,
+  "totalCost": 540,
+  "pricing": {
+    "oldCost": 48,
+    "newCost": 54,
+    "changePct": 12.5,
+    "oldAvgCost": 48,
+    "newAvgCost": 52,
+    "oldSellPrice": 60,
+    "oldMarginPct": 20,
+    "newMarginPct": 13.3,
+    "suggestedSellPrice": 65,
+    "suggestedMarginPct": 20,
+    "capped": false,
+    "mrp": null,
+    "roundTo": 1,
+    "flags": { "bigJump": false, "marginDrop": true, "priceDown": false }
+  }
+} }
+```
+
+### `POST /inventory/receive` → `201`
+
+Receives stock at purchase cost: inserts `stock_purchases` (with rollback snapshots), adds `qty` to `stock.current_qty`, updates `items.{avg_cost, last_cost, cost_price}` (and `sell_price` if `newSellPrice` given), writes `price_history` + `audit_log`, emits `inventory:updated`, and schedules RAG reindex. Past `item_sales.unit_price` rows remain immutable.
+
+Body: `{ "itemId": "<uuid>", "qty": 10, "unitCost"?: 54, "vendorId"?: uuid|null, "newSellPrice"?: 65 }`.
+Returns `{ "data": { "item", "purchase", "pricing" } }`. Errors: `404`, `400 UNIT_COST_REQUIRED`, `400 ABOVE_MRP`, `400 VENDOR_NOT_FOUND`.
+
+### `POST /inventory/receive/:purchaseId/undo`
+
+Allowed within **10 minutes**. Subtracts `qty` (blocks with `400 INSUFFICIENT_STOCK` if already sold), restores `avg_cost`, `last_cost`, `cost_price`, and `sell_price` (when set by this receive), deletes linked `price_history` rows, marks `stock_purchases.undone = true`, writes `audit_log`, emits `inventory:updated`, and schedules RAG reindex.
+Returns `{ "data": { "undone": true, "item" } }`. Errors: `404`, `409 ALREADY_UNDONE`, `409 UNDO_WINDOW_EXPIRED`.
+
+### `PATCH /inventory/items/:id/sell-price`
+
+Updates `items.sell_price` directly (enforcing `sellPrice <= mrp` when `mrp` is set), logs `price_history` (`field: "sell"`) + `audit_log`, emits `inventory:updated`, and schedules RAG reindex.
+Body: `{ "sellPrice": 65, "reason"?: "manual_item_detail" }`. Returns updated `InventoryItemView`.
+
+### `GET /inventory/items/:id/price-history`
+
+Returns `{ "data": { "item", "history": PriceHistoryEntry[], "purchases": StockPurchaseView[] } }` (chronological price change log + non-undone purchases).
 
 ### `POST /inventory/cash-sale` → `201`
 

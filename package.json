@@ -27,6 +27,7 @@
     "smoke:ba": "npm --prefix apps/api run smoke:ba --",
     "smoke:bb": "npm --prefix apps/api run smoke:bb --",
     "smoke:bc": "npm --prefix apps/api run smoke:bc --",
+    "smoke:pricing": "npm --prefix apps/api run smoke:pricing --",
     "smoke:all": "npm --prefix apps/api run smoke:all --",
     "test:commands": "npm --prefix apps/api run test:commands --",
     "test": "npm --prefix apps/api test"

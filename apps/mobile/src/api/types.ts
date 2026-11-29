@@ -242,6 +242,7 @@ export type AuditEntry = {
 export type ActionType =
   | "stock_query"
   | "stock_adjust"
+  | "stock_receive"
   | "inventory_cash_sale"
   | "price_query"
   | "add_vendor"
@@ -446,18 +447,94 @@ export type DashboardToday = {
 export type SummaryToday = { date: string; text: string; points: { labelHi: string; labelEn: string; value: string }[]; generatedAt: string };
 export type SummaryAudio = { audioBase64: string | null; mimeType: string | null };
 export type InventoryStatus = "ok" | "low" | "dead";
+export type CostTrend = "up" | "down" | "flat";
+export type PricingFlags = { bigJump: boolean; marginDrop: boolean; priceDown: boolean };
+export type ReceivePricingPreview = {
+  oldCost: number;
+  newCost: number;
+  changePct: number;
+  oldAvgCost: number;
+  newAvgCost: number;
+  oldSellPrice: number | null;
+  oldMarginPct: number;
+  newMarginPct: number;
+  suggestedSellPrice: number | null;
+  suggestedMarginPct: number | null;
+  capped: boolean;
+  mrp: number | null;
+  roundTo: number;
+  flags: PricingFlags;
+};
+export type StockPurchase = {
+  id: string;
+  itemId: string;
+  vendorId: string | null;
+  vendorName: string | null;
+  qty: number;
+  unitCost: number;
+  totalCost: number;
+  source: "voice" | "manual" | "restock_received";
+  proposalId: string | null;
+  newSellPrice: number | null;
+  receivedAt: string;
+  undone: boolean;
+};
+export type PriceHistoryEntry = {
+  id: string;
+  itemId: string;
+  field: "cost" | "sell";
+  oldValue: number | null;
+  newValue: number;
+  reason: string;
+  actor: "merchant" | "system";
+  purchaseId: string | null;
+  createdAt: string;
+};
 export type InventoryItem = {
   id: string; name: string; category: string; unit: string; packSize: number;
-  costPrice: number; sellPrice: number; vendorId: string | null; vendorName: string | null;
+  costPrice: number | null; avgCost: number | null; lastCost: number | null;
+  sellPrice: number | null; mrp: number | null; priceRoundTo: number;
+  marginPct: number | null; costTrend: CostTrend; costChangePct: number | null;
+  vendorId: string | null; vendorName: string | null;
   stock: number; status: InventoryStatus; dailyAvg: number;
 };
 export type InventoryFilter = "all" | "low" | "dead";
 export type InventoryResponse = { items: InventoryItem[]; categories: string[] };
 export type InventoryItemBody = {
   name: string; category: string; unit: string; packSize: number;
-  costPrice: number; sellPrice: number; vendorId: string | null; stock: number;
+  costPrice: number; sellPrice: number; mrp?: number | null; priceRoundTo?: number; vendorId: string | null; stock: number;
 };
 export type InventoryAdjustBody = { itemId: string; delta: number; reason: "restock" | "correction" };
+export type ReceiveStockBody = {
+  itemId: string;
+  qty: number;
+  unitCost?: number;
+  vendorId?: string | null;
+  newSellPrice?: number;
+};
+export type ReceivePreviewResponse = {
+  item: InventoryItem;
+  qty: number;
+  unitCost: number;
+  totalCost: number;
+  pricing: ReceivePricingPreview;
+};
+export type ReceiveStockResponse = {
+  item: InventoryItem;
+  purchase: StockPurchase;
+  pricing: ReceivePricingPreview;
+};
+export type ItemPriceHistoryResponse = {
+  item: InventoryItem;
+  history: PriceHistoryEntry[];
+  purchases: StockPurchase[];
+};
+export type ReceivedLineBody = {
+  itemId: string;
+  qty?: number;
+  unitCost?: number;
+  newSellPrice?: number;
+};
 export type Vendor = { id: string; name: string; phone: string | null; language: AppLanguage; leadDays: number; itemCount: number };
 export type VendorsResponse = { vendors: Vendor[] };
 export type VendorBody = { name: string; phone: string; language?: AppLanguage; leadDays?: number };
@@ -567,6 +644,7 @@ export type RestockResponse = {
 export type RestockReceivedResult = {
   proposal: ProposalView;
   stock: { itemId: string; name: string; currentQty: number; onOrderQty: number }[];
+  purchases?: { purchase: StockPurchase; pricing: ReceivePricingPreview }[];
 };
 export type BriefingPoint = {
   icon: "sales" | "udhaar" | "recovered" | "regulars" | "stock" | "festival";

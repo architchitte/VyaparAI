@@ -15,6 +15,7 @@ const TITLES: Record<string, { hi: string; en: string }> = {
   khata_entry: { hi: "खाता प्रविष्टि", en: "Khata entry" },
   inventory_cash_sale: { hi: "नकद बिक्री", en: "Cash sale" },
   stock_adjust: { hi: "स्टॉक बदलाव", en: "Stock update" },
+  stock_receive: { hi: "माल आया (खरीद)", en: "Stock received" },
   vendor_order: { hi: "सप्लायर ऑर्डर", en: "Vendor order" },
   udhaar_reminder: { hi: "उधार रिमाइंडर", en: "Udhaar reminder" },
   payment_followup: { hi: "पेमेंट रिमाइंडर", en: "Payment reminder" },
@@ -62,6 +63,7 @@ export function DraftCard({
 
   const phoneGrouped =
     (typeof edits.phone === "string" && edits.phone.trim() ? edits.phone : null) ??
+    (typeof p.groupedPhone === "string" ? p.groupedPhone : null) ??
     (typeof p.phoneGrouped === "string" ? p.phoneGrouped : null) ??
     (typeof p.newPhoneGrouped === "string" ? p.newPhoneGrouped : null);
 
@@ -97,6 +99,12 @@ export function DraftCard({
     setBusy(true);
     try {
       const payload: Record<string, unknown> = { ...edits };
+      for (const f of draft.editableFields) {
+        if (f.type === "number" && typeof payload[f.key] === "string" && payload[f.key] !== "") {
+          const parsed = Number(payload[f.key]);
+          if (Number.isFinite(parsed)) payload[f.key] = parsed;
+        }
+      }
       if (Array.isArray(payload.items)) {
         payload.items = (payload.items as ItemLine[]).map((i) => ({ itemId: i.itemId, qty: i.qty }));
       }
@@ -190,6 +198,104 @@ export function DraftCard({
             />
           </View>
         )}
+
+        {/* Stock receive + Purchase price change preview */}
+        {draft.type === "stock_receive" && (() => {
+          const oldCost = Number(p.oldCost ?? 0);
+          const newCost = Number(edits.unitCost ?? p.newCost ?? 0);
+          const chPct = Number(p.changePct ?? 0);
+          const oldAvg = Number(p.oldAvgCost ?? oldCost);
+          const newAvg = Number(p.newAvgCost ?? newCost);
+          const oldMargin = Number(p.oldMarginPct ?? 0);
+          const newMargin = Number(p.newMarginPct ?? 0);
+          const sugSell = p.suggestedSellPrice !== null && p.suggestedSellPrice !== undefined ? Number(p.suggestedSellPrice) : null;
+          const oldSell = p.oldSellPrice !== null && p.oldSellPrice !== undefined ? Number(p.oldSellPrice) : null;
+          const applySell = typeof edits.applySuggestedPrice === "boolean"
+            ? edits.applySuggestedPrice
+            : Boolean(p.applySuggestedPrice);
+          const chosenSell = typeof edits.newSellPrice === "number"
+            ? edits.newSellPrice
+            : typeof edits.newSellPrice === "string" && Number(edits.newSellPrice) > 0
+              ? Number(edits.newSellPrice)
+              : (sugSell ?? oldSell);
+
+          return (
+            <View style={styles.receiveBox}>
+              <View style={styles.receiveTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemTitle}>
+                    {String(p.itemName ?? "")} (+{Number(edits.qty ?? p.qty ?? 0)} {String(p.unit ?? "")})
+                  </Text>
+                  <Text style={styles.subText}>
+                    {isHindi ? "स्टॉक" : "Stock"}: {Number(p.currentStock ?? 0)} → {Number(p.newStock ?? 0)} {String(p.unit ?? "")}
+                    {typeof p.vendorName === "string" && p.vendorName ? ` · ${p.vendorName}` : ""}
+                  </Text>
+                </View>
+                {chPct !== 0 && (
+                  <Chip
+                    tone={chPct > 0 ? "red" : "green"}
+                    label={`${chPct > 0 ? "↑ +" : "↓ "}${chPct}%`}
+                  />
+                )}
+              </View>
+
+              <View style={styles.receiveMetricsRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={cardStyles.label}>{isHindi ? "खरीद भाव" : "Purchase"}</Text>
+                  <Text style={styles.metricVal}>{formatINR(oldCost)} → {formatINR(newCost)}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={cardStyles.label}>{isHindi ? "औसत लागत" : "Avg cost"}</Text>
+                  <Text style={styles.metricVal}>{formatINR(oldAvg)} → {formatINR(newAvg)}</Text>
+                </View>
+                {oldSell !== null && (
+                  <View style={{ flex: 1 }}>
+                    <Text style={cardStyles.label}>{isHindi ? "मार्जिन" : "Margin"}</Text>
+                    <Text style={styles.metricVal}>{oldMargin}% → {newMargin}%</Text>
+                  </View>
+                )}
+              </View>
+
+              {oldSell !== null && (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  <View style={styles.pillsWrap}>
+                    {sugSell !== null && (
+                      <Pressable
+                        disabled={!isPending}
+                        onPress={() => setEdits((prev) => ({ ...prev, applySuggestedPrice: true, newSellPrice: sugSell }))}
+                        style={[styles.togglePill, applySell && styles.togglePillActive]}
+                      >
+                        <Text style={[styles.toggleText, applySell && styles.toggleTextActive]}>
+                          {isHindi ? "बिक्री रेट बदलें" : "Selling rate badlo"} {formatINR(chosenSell ?? sugSell)}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      disabled={!isPending}
+                      onPress={() => setEdits((prev) => ({ ...prev, applySuggestedPrice: false }))}
+                      style={[styles.togglePill, !applySell && styles.togglePillActive]}
+                    >
+                      <Text style={[styles.toggleText, !applySell && styles.toggleTextActive]}>
+                        {isHindi ? "पुराना" : "Purana"} {formatINR(oldSell)} {isHindi ? "रखें" : "rakho"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {applySell && isPending && (
+                    <View style={styles.inlineSellRow}>
+                      <Text style={styles.subText}>{isHindi ? "नया बिक्री भाव (₹):" : "Sell price (₹):"}</Text>
+                      <TextInput
+                        value={chosenSell !== null && chosenSell !== undefined ? String(chosenSell) : ""}
+                        onChangeText={(txt) => setEdits((prev) => ({ ...prev, applySuggestedPrice: true, newSellPrice: txt }))}
+                        keyboardType="numeric"
+                        style={styles.inlineSellInput}
+                      />
+                    </View>
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        })()}
 
         {/* Grouped Phone read-back */}
         {phoneGrouped && (
@@ -441,6 +547,41 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.inkPrimary,
+  },
+  receiveBox: {
+    padding: SPACING.sm,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.canvasAlt,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+    gap: 8,
+  },
+  receiveTopRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
+  receiveMetricsRow: { flexDirection: "row", gap: 8, paddingTop: 2 },
+  metricVal: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.inkPrimary },
+  togglePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+  },
+  togglePillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  toggleText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkPrimary },
+  toggleTextActive: { color: COLORS.white },
+  inlineSellRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  inlineSellInput: {
+    width: 88,
+    minHeight: 36,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 8,
+    fontFamily: FONTS.bold,
     fontSize: 14,
     color: COLORS.inkPrimary,
   },

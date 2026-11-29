@@ -361,21 +361,18 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
             mutated = true;
             const d = (a.data ?? {}) as Record<string, unknown>;
             const confirmedId = typeof d.confirmedDraftId === "string" ? d.confirmedDraftId : null;
-            let matched = false;
-            next = next.map((f): FeedItem => {
-              if (
-                !matched &&
+            const matchIdx = next.findIndex(
+              (f) =>
                 f.type === "action" &&
                 f.state === "pending" &&
                 f.action.draft &&
-                (confirmedId ? f.action.draft.id === confirmedId : true)
-              ) {
-                matched = true;
-                return { ...f, state: "confirmed", confirmedData: a.data, confirmedReplyText: a.replyText };
-              }
-              return f;
-            });
-            if (!matched) {
+                (confirmedId ? f.action.draft.id === confirmedId : true),
+            );
+            if (matchIdx >= 0) {
+              const target = next[matchIdx] as Extract<FeedItem, { type: "action" }>;
+              next.splice(matchIdx, 1);
+              toPrepend.push({ ...target, state: "confirmed", confirmedData: a.data, confirmedReplyText: a.replyText });
+            } else {
               toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "confirmed", confirmedData: a.data, confirmedReplyText: a.replyText });
             }
             continue;
@@ -384,21 +381,18 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
           if (a.type === "cancel" && a.status === "done") {
             const d = (a.data ?? {}) as Record<string, unknown>;
             const cancelledId = typeof d.cancelledDraftId === "string" ? d.cancelledDraftId : null;
-            let matched = false;
-            next = next.map((f): FeedItem => {
-              if (
-                !matched &&
+            const matchIdx = next.findIndex(
+              (f) =>
                 f.type === "action" &&
                 f.state === "pending" &&
                 f.action.draft &&
-                (cancelledId ? f.action.draft.id === cancelledId : true)
-              ) {
-                matched = true;
-                return { ...f, state: "cancelled", confirmedReplyText: a.replyText };
-              }
-              return f;
-            });
-            if (!matched) {
+                (cancelledId ? f.action.draft.id === cancelledId : true),
+            );
+            if (matchIdx >= 0) {
+              const target = next[matchIdx] as Extract<FeedItem, { type: "action" }>;
+              next.splice(matchIdx, 1);
+              toPrepend.push({ ...target, state: "cancelled", confirmedReplyText: a.replyText });
+            } else {
               toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "cancelled", confirmedReplyText: a.replyText });
             }
             continue;
@@ -418,13 +412,15 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
             continue;
           }
 
-          // In-place draft update when same draft.id comes back after a correction
+          // In-place draft update when same draft.id comes back after a correction (also bring updated draft right below user bubble)
           if (a.draft?.id) {
             const existingIdx = next.findIndex(
               (f) => f.type === "action" && f.action.draft?.id === a.draft!.id && f.state !== "confirmed" && f.state !== "cancelled",
             );
             if (existingIdx >= 0) {
-              next[existingIdx] = { id: next[existingIdx]!.id, type: "action", action: a, res, state: "pending" };
+              const existingId = next[existingIdx]!.id;
+              next.splice(existingIdx, 1);
+              toPrepend.push({ id: existingId, type: "action", action: a, res, state: "pending" });
               continue;
             }
           }

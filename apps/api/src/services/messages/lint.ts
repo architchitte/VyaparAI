@@ -78,9 +78,10 @@ export function lintOutgoingMessage(input: LintInput): LintResult {
     errors.push(`Message ${MAX_MESSAGE_CHARS} characters se lamba hai (${text.length}).`);
   }
 
-  // 2) Polite tone
+  // 2) Polite tone (whole-word/phrase match so "Sharma" never trips "sharm")
   for (const bad of BLOCKED_WORDS) {
-    if (lower.includes(bad)) {
+    const re = new RegExp(`\\b${bad.replace(/\s+/g, "\\s+")}\\b`, "i");
+    if (re.test(text)) {
       errors.push(`Message mein asabhya ya dhamki wala shabd hai ("${bad}").`);
       break;
     }

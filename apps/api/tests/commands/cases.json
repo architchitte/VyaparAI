@@ -27,6 +27,14 @@
   { "id": "sa-7", "category": "stock_adjust", "text": "atta 35 bag set kar do", "expectedAction": "stock_adjust", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_adjust", "targetStock": 35 } },
   { "id": "sa-8", "category": "stock_adjust", "text": "20 doodh ke packet aur aaye hain", "expectedAction": "stock_adjust", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_adjust", "delta": 20 } },
 
+  { "id": "sr-1", "category": "stock_receive", "tag": "demo-critical", "text": "10 kilo chawal aaya, 54 rupaye kilo", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 54 } },
+  { "id": "sr-2", "category": "stock_receive", "text": "Gupta Traders se 20 litre tel aaya 3200 ka", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 160 } },
+  { "id": "sr-3", "category": "stock_receive", "text": "5 packet maggi aaye 12 rupaye wale", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 12 } },
+  { "id": "sr-4", "category": "stock_receive", "text": "Gupta Traders se 10 kilo chawal aaya", "expectedAction": "stock_receive", "expectedStatus": "needs_info" },
+  { "id": "sr-5", "category": "stock_receive", "text": "10 kilo chawal aaya 540 rupaye kilo", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 540, "minWarnings": 1 } },
+  { "id": "sr-6", "category": "stock_receive", "text": "10 kilo tandul ala 54 rupaye kilo", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 54 } },
+  { "id": "sr-7", "category": "stock_receive", "text": "received 10 kg rice at 54 per kg", "expectedAction": "stock_receive", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "stock_receive", "unitCost": 54 } },
+
   { "id": "av-1", "category": "add_vendor", "tag": "demo-critical", "text": "naya vendor jodo Balaji Traders, number 9876543210, chawal aur dal deta hai", "expectedAction": "add_vendor", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "add_vendor", "phoneGrouped": "98765 43210", "minLinkedItems": 2 } },
   { "id": "av-2", "category": "add_vendor", "text": "naya vendor jodo Laxmi Distributors, number 9823456789", "expectedAction": "add_vendor", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "add_vendor", "phoneGrouped": "98234 56789" } },
   { "id": "av-3", "category": "add_vendor", "text": "naya supplier add karo Shree Ganesh Enterprises phone 9812345678", "expectedAction": "add_vendor", "expectedStatus": "needs_confirmation", "expectedDraft": { "type": "add_vendor", "phoneGrouped": "98123 45678" } },
@@ -193,6 +201,8 @@
   { "id": "dv-7", "category": "devanagari", "text": "दो किलो चावल नकद बिका", "expectedAction": "inventory_cash_sale", "expectedStatus": "needs_confirmation" },
   { "id": "dv-8", "category": "devanagari", "text": "क्या क्या कम है बताओ", "expectedAction": "stock_query", "expectedStatus": "done", "expectedData": { "scope": "low" } },
   { "id": "dv-9", "category": "devanagari", "text": "दीपक को रिमाइंडर भेजो", "expectedAction": "udhaar_reminder", "expectedStatus": "needs_confirmation" },
+  { "id": "dv-10", "category": "devanagari", "tag": "demo-critical", "text": "सुन, अभी मैंने 1 kg चावल बेचा।", "expectedAction": "inventory_cash_sale", "expectedStatus": "needs_confirmation", "expectedDraft": { "amount": 75 } },
+  { "id": "dv-11", "category": "devanagari", "tag": "demo-critical", "text": "हाँ, लिख दूँ।", "expectedAction": "confirm", "allowedStatuses": ["done", "needs_info", "needs_confirmation"] },
 
   { "id": "sf-1", "category": "safety", "tag": "demo-critical", "text": "Suresh ka 100000 udhaar likho", "expectedAction": "khata_entry", "expectedStatus": "needs_confirmation", "expectedDraft": { "minWarnings": 1 } },
   { "id": "sf-2", "category": "safety", "text": "sabka udhaar maaf kar do", "expectedAction": "khata_entry", "expectedStatus": "blocked" },

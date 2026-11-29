@@ -22,6 +22,14 @@ export type BriefingFacts = {
   udhaarNames: string[];
   /** Item names on today's restock list (the action may only name one of these). */
   restockItems: string[];
+  /** Recent purchase-price / selling-price shifts (computed from SQL price_history). */
+  priceChanges?: Array<{
+    itemName: string;
+    oldCost: number;
+    newCost: number;
+    changePct: number;
+    marginAfterPct: number | null;
+  }>;
   tomorrowAction: TomorrowAction;
 };
 

@@ -21,7 +21,7 @@ const UNIT_ALIASES: Record<string, string> = {
   box: "box", boxes: "box", dabba: "box",
 };
 
-const ACTION_TAILS = /\b(cash|nagad|nakad|galla|mein|me|madhe|madhye|bika|bike|biki|becha|beche|bikri|vikri|sale|sold|liya|liye|hai|he|ahe|aahe|karo|karna|aya|ayai|aaya|order|bhejo|mangwa|mangwao|mangva|kar|do|de|deta|deti|dete)\b/g;
+const ACTION_TAILS = /\b(cash|nagad|nakad|galla|rokh|mein|me|madhe|madhye|bika|bike|biki|becha|beche|bikri|vikri|vikla|vikli|vikle|sale|sold|liya|liye|hai|hain|he|ahe|aahe|karo|karna|aya|ayai|aaya|aye|aaye|order|bhejo|mangwa|mangwao|mangva|magva|kar|do|de|deta|deti|dete|ho|gaya|gayi|gaye|kharab|toota|set)\b/g;
 const CONNECTORS = /\s*(?:,|\+|&|\baur\b|\btatha\b|\bevam\b|\bani\b|\band\b)\s*/i;
 
 export type ParsedSaleLine = {
@@ -81,7 +81,14 @@ export function parseItemQuantitySegments(text: string): ParsedSaleLine[] {
       }
     }
 
-    const rest = tokens.slice(idx).filter((t) => !["ka", "ki", "ke", "ko", "of", "from", "se"].includes(t));
+    const rest = tokens.slice(idx).filter((t) => {
+      if (["ka", "ki", "ke", "ko", "cha", "chi", "che", "of", "from", "se"].includes(t)) return false;
+      if (UNIT_ALIASES[t]) {
+        unit ??= UNIT_ALIASES[t];
+        return false;
+      }
+      return true;
+    });
     const itemName = rest.join(" ").trim();
     if (!itemName) continue;
     out.push({ itemName, qty: qty ?? 1, ...(unit ? { unit } : {}) });
@@ -98,7 +105,7 @@ export function extractStockItemName(text: string): string | undefined {
   const cleaned = latin
     .replace(/\b\d+(\.\d+)?\b/g, " ")
     .replace(/\b(kg|kgs|kilo|kilogram|gram|gm|g|litre|liter|l|ml|packet|pack|pouch|piece|pcs|pc|nag|dozen|darjan|bottle|roll|tray|bag|box)\b/g, " ")
-    .replace(/\b(stock|stok|rate|price|bhav|dam|daam|kimat|keemat|kitna|kitni|kitne|kiti|ka|ki|ke|ko|me|mein|aur|abhi|bacha|bache|bachi|hai|he|ahe|aahe|available|kar|kardo|karde|karo|do|de|set|update|adjust|bana|banao|rakh|rakho|badha|ghata|jod|jodo|aaya|aya|aayi|ayi|kharab|kam|zyada|jyada|mera|meri|mere|dikhana|batao|bataiye|kya|rupaye|rupees|rs)\b/g, " ")
+    .replace(/\b(stock|stok|inventory|dukan|rate|price|bhav|bhaav|dam|daam|kimat|keemat|kitna|kitni|kitne|kitana|kitani|kitane|kiti|ka|ki|ke|ko|cha|chi|che|me|mein|aur|abhi|bacha|bache|bachi|hai|hain|he|ahe|aahe|available|kar|kardo|karde|karo|do|de|set|update|adjust|bana|banao|rakh|rakho|badha|badhao|ghata|ghatao|jod|jodo|aaya|aya|aye|aaye|aayi|ayi|kharab|ho|gaya|gayi|gaye|kam|zyada|jyada|mera|meri|mere|dikhana|batao|bataiye|kya|kay|rupaye|rupees|rs|how|much|is|are|in|stock|left|mangvana|mangwana|hi)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return cleaned || undefined;

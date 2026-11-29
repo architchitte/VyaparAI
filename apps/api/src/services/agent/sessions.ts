@@ -28,6 +28,7 @@ export type LastExecuted = {
     | "khata_entry"
     | "cash_sale"
     | "stock_adjust"
+    | "stock_receive"
     | "proposal"
     | "proposals_bulk"
     | "add_customer"

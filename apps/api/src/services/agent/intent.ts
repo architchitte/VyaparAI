@@ -26,7 +26,8 @@ Extract 1 to 3 ordered actions as JSON matching { language: "hi"|"mr"|"en", acti
 
 Action types & fields:
 - stock_query { itemName?, scope: "one"|"low"|"dead"|"all" }
-- stock_adjust { itemName, mode: "set"|"add"|"remove", qty, unit? } ("chawal 20 kilo kar do" -> set, "10 litre tel aaya hai" -> add, "2 kilo kharab/kam" -> remove)
+- stock_adjust { itemName, mode: "set"|"add"|"remove", qty, unit? } ("chawal 20 kilo kar do" -> set, "10 litre tel aaya hai" [NO rate/price/vendor] -> add, "2 kilo kharab/kam" -> remove)
+- stock_receive { itemName, qty, unit?, unitCost?, totalCost?, vendorName?, newSellPrice?, keepSellPrice? } (use whenever stock arrives WITH purchase rate/price/total cost, e.g. "10 kilo chawal aaya, 54 rupaye kilo" -> qty=10, unitCost=54; "Gupta Traders se 20 litre tel aaya 3200 ka" -> vendorName="Gupta Traders", qty=20, totalCost=3200; "5 packet maggi aaye 12 rupaye wale" -> qty=5, unitCost=12; or supplier delivery without price like "Gupta Traders se 10 kilo chawal aaya")
 - inventory_cash_sale { items: [{ itemName, qty, unit? }] }
 - price_query { itemName }
 - add_vendor { name, phone?, suppliesItems?: [itemName], leadDays? }
@@ -72,6 +73,9 @@ function cleanAction(raw: ParsedAction, text: string, hasNumberInText: boolean, 
 
   if (act.amount !== undefined && act.amount !== null && !hasNumberInText) act.amount = undefined;
   if (act.qty !== undefined && act.qty !== null && !hasNumberInText) act.qty = undefined;
+  if (act.unitCost !== undefined && act.unitCost !== null && !hasNumberInText) act.unitCost = undefined;
+  if (act.totalCost !== undefined && act.totalCost !== null && !hasNumberInText) act.totalCost = undefined;
+  if (act.newSellPrice !== undefined && act.newSellPrice !== null && !hasNumberInText) act.newSellPrice = undefined;
   if (act.phone && !parsedPhone.found && !/\d/.test(text)) act.phone = undefined;
   if (act.type === "khata_entry" && !act.entryType) act.entryType = "credit";
   return act;
@@ -101,6 +105,10 @@ function mergeWithRules(llm: MultiCommandPlan, rules: { language: "hi" | "mr" | 
       amount: firstLlm.amount ?? firstRule.amount,
       qty: firstLlm.qty ?? firstRule.qty,
       unit: firstLlm.unit ?? firstRule.unit,
+      unitCost: firstLlm.unitCost ?? firstRule.unitCost,
+      totalCost: firstLlm.totalCost ?? firstRule.totalCost,
+      newSellPrice: firstLlm.newSellPrice ?? firstRule.newSellPrice,
+      keepSellPrice: firstLlm.keepSellPrice ?? firstRule.keepSellPrice,
       mode: firstLlm.mode ?? firstRule.mode,
       entryType: firstLlm.entryType ?? firstRule.entryType,
       phone: firstLlm.phone ?? firstRule.phone,

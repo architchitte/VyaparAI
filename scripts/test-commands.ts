@@ -46,6 +46,7 @@ type CommandCase = {
     minItems?: number;
     targetStock?: number;
     delta?: number;
+    unitCost?: number;
     phoneGrouped?: string;
     newPhoneGrouped?: string;
     whatsappConsent?: boolean;
@@ -247,8 +248,11 @@ function evaluateCase(c: CommandCase, out: VoiceOut): { ok: boolean; reason?: st
     if (c.expectedDraft.delta !== undefined && Number(p.delta) !== c.expectedDraft.delta) {
       return { ok: false, reason: `draft.delta=${p.delta}, expected=${c.expectedDraft.delta}` };
     }
-    if (c.expectedDraft.phoneGrouped && p.phoneGrouped !== c.expectedDraft.phoneGrouped) {
-      return { ok: false, reason: `draft.phoneGrouped=${p.phoneGrouped}, expected=${c.expectedDraft.phoneGrouped}` };
+    if (c.expectedDraft.unitCost !== undefined && Math.round(Number(p.unitCost) * 100) / 100 !== c.expectedDraft.unitCost) {
+      return { ok: false, reason: `draft.unitCost=${p.unitCost}, expected=${c.expectedDraft.unitCost}` };
+    }
+    if (c.expectedDraft.phoneGrouped && (p.groupedPhone ?? p.phoneGrouped) !== c.expectedDraft.phoneGrouped) {
+      return { ok: false, reason: `draft.phoneGrouped=${p.groupedPhone ?? p.phoneGrouped}, expected=${c.expectedDraft.phoneGrouped}` };
     }
     if (c.expectedDraft.newPhoneGrouped && p.newPhoneGrouped !== c.expectedDraft.newPhoneGrouped) {
       return { ok: false, reason: `draft.newPhoneGrouped=${p.newPhoneGrouped}, expected=${c.expectedDraft.newPhoneGrouped}` };
@@ -416,22 +420,25 @@ async function runMultiTurnFlows(merchantId: string, db: Sql): Promise<FlowEval[
     return `Suresh phone updated -> ${c.phone}`;
   });
 
-  // Flow 9: Cash sale -> confirm -> undo
-  await runFlow("Flow 9: Cash sale 2kg rice -> confirm -> undo (DB)", async () => {
-    const r1 = await callVoice("2 kilo chawal cash bika");
-    if (r1.actions[0]?.draft?.type !== "inventory_cash_sale") throw new Error(`step1 failed`);
+  // Flow 9: Cash sale (Devanagari + "हाँ, लिख दूँ।") -> confirm -> undo
+  await runFlow("Flow 9: Cash sale (Devanagari + Haan likh dun) -> confirm -> undo (DB)", async () => {
+    const r1 = await callVoice("सुन, अभी मैंने 1 kg चावल बेचा।");
+    if (r1.actions[0]?.draft?.type !== "inventory_cash_sale") throw new Error(`step1 failed: ${r1.replyText}`);
     const sid = r1.sessionId;
-    await callVoice("haan", { sessionId: sid });
+    const r2 = await callVoice("हाँ, लिख दूँ।", { sessionId: sid });
+    if (r2.actions[0]?.type !== "confirm" || r2.actions[0]?.status !== "done") {
+      throw new Error(`confirm failed on "हाँ, लिख दूँ।": ${r2.actions[0]?.type}:${r2.actions[0]?.status} (${r2.replyText})`);
+    }
     const [s1] = await db<{ current_qty: number }[]>`
       select s.current_qty::float from stock s join items i on i.id = s.item_id
       where s.merchant_id = ${merchantId} and i.name = 'Chawal (Rice, 1kg)'`;
-    if (Number(s1?.current_qty) !== 43) throw new Error(`stock after sale=${s1?.current_qty}, expected 43`);
+    if (Number(s1?.current_qty) !== 44) throw new Error(`stock after sale=${s1?.current_qty}, expected 44`);
     await callVoice("wapas karo", { sessionId: sid });
     const [s2] = await db<{ current_qty: number }[]>`
       select s.current_qty::float from stock s join items i on i.id = s.item_id
       where s.merchant_id = ${merchantId} and i.name = 'Chawal (Rice, 1kg)'`;
     if (Number(s2?.current_qty) !== 45) throw new Error(`stock after undo=${s2?.current_qty}, expected 45`);
-    return `Chawal 45 -> 43 -> undo -> 45`;
+    return `Chawal 45 -> 44 -> undo -> 45`;
   });
 
   // Ensure fresh pending proposals for Part 4 Flows 10-12
@@ -482,6 +489,26 @@ async function runMultiTurnFlows(merchantId: string, db: Sql): Promise<FlowEval[
     return `bulk double-confirmed ${pendingBefore.length} proposals safely`;
   });
 
+  // Flow 13: Stock receive with purchase price change -> confirm -> undo (DB)
+  await runFlow("Flow 13: Stock receive price change -> confirm -> undo", async () => {
+    const r1 = await callVoice("10 kilo chawal aaya, 54 rupaye kilo");
+    const a1 = r1.actions[0];
+    if (a1?.type !== "stock_receive" || a1?.status !== "needs_confirmation" || Number(a1?.draft?.preview?.unitCost) !== 54) {
+      throw new Error(`step1=${a1?.type}:${a1?.status} (${a1?.replyText})`);
+    }
+    const r2 = await callVoice("haan", { sessionId: r1.sessionId });
+    if (r2.actions[0]?.status !== "done") throw new Error(`confirm failed: ${r2.replyText}`);
+    const [sp] = await db<{ id: string; unit_cost: number; undone: boolean }[]>`
+      select id, unit_cost, undone from stock_purchases
+      where merchant_id = ${merchantId} and not undone
+      order by received_at desc limit 1`;
+    if (!sp || Number(sp.unit_cost) !== 54) throw new Error(`purchase row missing after confirm`);
+    await callVoice("wapas karo", { sessionId: r1.sessionId });
+    const [reverted] = await db<{ undone: boolean }[]>`select undone from stock_purchases where id = ${sp.id}`;
+    if (!reverted?.undone) throw new Error(`purchase not marked undone after undo_last`);
+    return `received @ 54, verified DB row ${sp.id}, undone cleanly`;
+  });
+
   return results;
 }
 
@@ -500,11 +527,12 @@ async function runModeSuite(
   await localApi("POST", "/dev/mode", { mockPaytm: true, mockWhatsapp: true, mockVoice: true, mockLlm, pauseJobs: true });
 
   const nonProposalCases = cases.filter((c) => c.category !== "proposals" && (!catFilter || c.category === catFilter));
-  const proposalCases = cases.filter((c) => c.category === "proposals" && (!catFilter || c.category === "proposals"));
+  const proposalCases = cases.filter((c) => c.category === "proposals" && (!catFilter || catFilter === "proposals"));
 
   const evals: CaseEval[] = [];
-
+  let idx = 0;
   for (const c of nonProposalCases) {
+    idx++;
     const t0 = Date.now();
     try {
       const out = await callVoice(c.text);
@@ -530,6 +558,12 @@ async function runModeSuite(
         source: "error",
         ms: Date.now() - t0,
       });
+    }
+    const lastEval = evals[evals.length - 1]!;
+    if (!lastEval.ok) console.log(`  FAIL [${lastEval.id}] "${lastEval.text}" -> ${lastEval.reason}`);
+    if (idx % 25 === 0 || idx === nonProposalCases.length) {
+      const passedSoFar = evals.filter((e) => e.ok).length;
+      console.log(`  [${idx}/${nonProposalCases.length}] passed ${passedSoFar}/${idx}`);
     }
     if (!mockLlm && paceMs > 0) await sleep(paceMs);
   }
@@ -646,7 +680,7 @@ async function main() {
   const originalFlags = { ...modeRes.data.flags, pauseJobs: modeRes.data.pauseJobs ?? false };
 
   const cases = JSON.parse(fs.readFileSync(CASES_PATH, "utf8")) as CommandCase[];
-  const db = createSql();
+  const db = createSql({ max: 1 });
   const merchantId = health.data.demoMerchantId || process.env.DEMO_MERCHANT_ID || "aa396511-2040-41b3-9b74-a4600f27856e";
 
   // Stash any active test_phone_overrides so phone storage & duplicate checks run deterministically

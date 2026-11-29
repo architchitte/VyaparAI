@@ -5,8 +5,8 @@ import * as endpoints from "../endpoints";
 import type {
   AppLanguage, CreateCustomerBody, CreateKhataEntryBody, DevJobName,
   PaymentLinkBody, ProposalEdits, ProposalStatus, ProposalType,
-  InventoryAdjustBody, InventoryFilter, InventoryItemBody, MerchantBody, VendorBody,
-  VoiceRequestContext,
+  InventoryAdjustBody, InventoryFilter, InventoryItemBody, MerchantBody,
+  ReceivedLineBody, ReceiveStockBody, VendorBody, VoiceRequestContext,
 } from "../types";
 
 const scoped = (group: string, ...params: unknown[]) =>
@@ -33,6 +33,7 @@ export const queryKeys = {
   llmTest: () => scoped("llmTest"),
   dashboard: () => scoped("dashboard"),
   inventory: (search?: string, filter?: InventoryFilter, category?: string) => scoped("inventory", search, filter, category),
+  itemPriceHistory: (id: string) => scoped("itemPriceHistory", id),
   vendors: () => scoped("vendors"),
   merchant: () => scoped("merchant"),
 };
@@ -48,6 +49,7 @@ export function invalidateVoiceData() {
     "customerSearch",
     "vendors",
     "inventory",
+    "itemPriceHistory",
     "dashboard",
     "stock",
     "restock",
@@ -138,8 +140,9 @@ export const useProposeRestock = () => useMutation({
   onSuccess: () => invalidate("restock", "proposals", "home"),
 });
 export const useReceiveRestock = () => useMutation({
-  mutationFn: (id: string) => endpoints.receiveRestock(id),
-  onSuccess: () => invalidate("restock", "stock", "inventory", "proposals", "home", "briefing"),
+  mutationFn: (arg: string | { id: string; items?: ReceivedLineBody[] }) =>
+    typeof arg === "string" ? endpoints.receiveRestock(arg) : endpoints.receiveRestock(arg.id, arg.items),
+  onSuccess: () => invalidate("restock", "stock", "inventory", "itemPriceHistory", "proposals", "home", "briefing"),
 });
 export const useRestockOrder = () => useMutation({
   mutationFn: (body: { vendorId: string; qty: number; itemId?: string; newItem?: { name: string; unit?: string; category?: string } }) =>
@@ -193,13 +196,26 @@ export const useInventory = (search?: string, filter: InventoryFilter = "all", c
 export const useVendors = () => useQuery({ queryKey: queryKeys.vendors(), queryFn: endpoints.getVendors });
 export const useMerchant = () => useQuery({ queryKey: queryKeys.merchant(), queryFn: endpoints.getMerchant });
 
-const afterInventory = () => invalidate("inventory", "dashboard", "stock", "restock");
+const afterInventory = () => invalidate("inventory", "itemPriceHistory", "dashboard", "stock", "restock", "briefing");
+export const useItemPriceHistory = (id: string) => useQuery({
+  queryKey: queryKeys.itemPriceHistory(id),
+  queryFn: () => endpoints.getItemPriceHistory(id),
+  enabled: !!id,
+});
 export const useCreateItem = () => useMutation({ mutationFn: (b: InventoryItemBody) => endpoints.createItem(b), onSuccess: afterInventory });
 export const useUpdateItem = () => useMutation({
   mutationFn: ({ id, body }: { id: string; body: Partial<InventoryItemBody> }) => endpoints.updateItem(id, body), onSuccess: afterInventory,
 });
 export const useDeleteItem = () => useMutation({ mutationFn: (id: string) => endpoints.deleteItem(id), onSuccess: afterInventory });
 export const useAdjustStock = () => useMutation({ mutationFn: (b: InventoryAdjustBody) => endpoints.adjustStock(b), onSuccess: afterInventory });
+export const usePreviewReceiveStock = () => useMutation({ mutationFn: (b: ReceiveStockBody) => endpoints.previewReceiveStock(b) });
+export const useReceiveStock = () => useMutation({ mutationFn: (b: ReceiveStockBody) => endpoints.receiveStock(b), onSuccess: afterInventory });
+export const useUndoReceiveStock = () => useMutation({ mutationFn: (purchaseId: string) => endpoints.undoReceiveStock(purchaseId), onSuccess: afterInventory });
+export const useUpdateItemSellPrice = () => useMutation({
+  mutationFn: ({ itemId, sellPrice, reason }: { itemId: string; sellPrice: number; reason?: string }) =>
+    endpoints.updateItemSellPrice(itemId, sellPrice, reason),
+  onSuccess: afterInventory,
+});
 
 const afterVendors = () => invalidate("vendors", "inventory", "dashboard");
 export const useCreateVendor = () => useMutation({ mutationFn: (b: VendorBody) => endpoints.createVendor(b), onSuccess: afterVendors });

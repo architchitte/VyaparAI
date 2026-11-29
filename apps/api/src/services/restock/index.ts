@@ -65,7 +65,8 @@ export async function loadRestock(merchantId: string, now: Date = new Date()): P
       id: string; name: string; category: string; unit: string; pack_size: number; cost_price: number | null;
       current_qty: number | null; on_order_qty: number | null; supplier_id: string | null; created_date: string; last_sale: string | null;
     }[]>`
-      select i.id, i.name, i.category, i.unit, i.pack_size, i.cost_price, st.current_qty, st.on_order_qty, i.supplier_id,
+      select i.id, i.name, i.category, i.unit, i.pack_size, coalesce(i.last_cost, i.cost_price) as cost_price,
+             st.current_qty, st.on_order_qty, i.supplier_id,
              to_char((i.created_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD') as created_date,
              (select to_char(max((x.sold_at at time zone 'Asia/Kolkata')::date), 'YYYY-MM-DD')
                 from item_sales x where x.merchant_id = i.merchant_id and x.item_id = i.id) as last_sale

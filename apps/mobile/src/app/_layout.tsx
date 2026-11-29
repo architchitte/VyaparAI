@@ -83,6 +83,7 @@ export default function RootLayout() {
           <Stack.Screen name="suggestions" />
           <Stack.Screen name="khata/index" />
           <Stack.Screen name="inventory" />
+          <Stack.Screen name="item/[id]" />
           <Stack.Screen name="vendors" />
           <Stack.Screen name="profile" />
         </Stack>

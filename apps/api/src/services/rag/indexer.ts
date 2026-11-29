@@ -218,13 +218,15 @@ async function buildItemDocs(merchantId: string, filterItemIds?: Set<string>): P
   const cutoff28 = addDaysYmd(today, -28);
   const cutoff7 = addDaysYmd(today, -7);
 
-  const [itemRows, salesRows] = await Promise.all([
+  const [itemRows, salesRows, priceRows] = await Promise.all([
     db<{
       id: string; name: string; category: string; unit: string; pack_size: number;
-      cost_price: number | null; sell_price: number | null; current_qty: number | null;
+      cost_price: number | null; avg_cost: number | null; last_cost: number | null;
+      sell_price: number | null; mrp: number | null; current_qty: number | null;
       vendor_name: string | null; lead_days: number | null;
     }[]>`
-      select i.id, i.name, i.category, i.unit, i.pack_size, i.cost_price, i.sell_price,
+      select i.id, i.name, i.category, i.unit, i.pack_size,
+             i.cost_price, i.avg_cost, i.last_cost, i.sell_price, i.mrp,
              st.current_qty, s.name as vendor_name, s.lead_days
       from items i
       left join stock st on st.item_id = i.id and st.merchant_id = i.merchant_id
@@ -242,8 +244,26 @@ async function buildItemDocs(merchantId: string, filterItemIds?: Set<string>): P
         and (sold_at at time zone 'Asia/Kolkata')::date >= ${cutoff30}::date
         ${filterItemIds ? db`and item_id in ${db([...filterItemIds])}` : db``}
       group by item_id`,
+    db<{ item_id: string; field: string; old_value: number | null; new_value: number; d: string }[]>`
+      select item_id, field, old_value, new_value,
+             to_char((created_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD') as d
+      from price_history
+      where merchant_id = ${merchantId}
+        and created_at >= now() - interval '30 days'
+        ${filterItemIds ? db`and item_id in ${db([...filterItemIds])}` : db``}
+      order by created_at desc`,
   ]);
   if (itemRows.length === 0) return [];
+
+  const priceByItem = new Map<string, string[]>();
+  for (const pr of priceRows) {
+    const arr = priceByItem.get(pr.item_id) ?? [];
+    if (arr.length < 3) {
+      const oldS = pr.old_value !== null ? fmtMoney(Number(pr.old_value)) : "unset";
+      arr.push(`${pr.field} ${oldS}->${fmtMoney(Number(pr.new_value))} (${pr.d})`);
+      priceByItem.set(pr.item_id, arr);
+    }
+  }
 
   const salesMap = new Map(salesRows.map((r) => [r.item_id, {
     qty30: Number(r.qty30),
@@ -270,11 +290,20 @@ async function buildItemDocs(merchantId: string, filterItemIds?: Set<string>): P
               ? `falling (${Math.round(((s.r7 - s.p21) / s.p21) * 100)}% last 7d vs prior 21d)`
               : "steady";
 
+    const effCost = it.avg_cost !== null ? Number(it.avg_cost) : it.cost_price !== null ? Number(it.cost_price) : null;
+    const lastCostVal = it.last_cost !== null ? Number(it.last_cost) : it.cost_price !== null ? Number(it.cost_price) : null;
+    const sellVal = it.sell_price !== null ? Number(it.sell_price) : null;
+    const marginStr = sellVal && sellVal > 0 && effCost !== null
+      ? `${Math.round((((sellVal - effCost) / sellVal) * 100) * 10) / 10}%`
+      : "unset";
+    const shifts = priceByItem.get(it.id);
+    const shiftStr = shifts?.length ? ` Recent price changes (30d): ${shifts.join("; ")}.` : "";
+
     return {
       docType: "item",
       refId: it.id,
       title: `Item: ${it.name} (${it.category})`,
-      content: `Item ${it.name}, category ${it.category}. Current stock: ${stock} ${it.unit} (pack size ${Number(it.pack_size)}). Daily avg: ${dailyAvg} ${it.unit}/day, trend: ${trend}. Sell price: ${it.sell_price !== null ? fmtMoney(Number(it.sell_price)) : "unset"}, cost price: ${it.cost_price !== null ? fmtMoney(Number(it.cost_price)) : "unset"}. Vendor: ${it.vendor_name ?? "none"}. Status: ${status}.`,
+      content: `Item ${it.name}, category ${it.category}. Current stock: ${stock} ${it.unit} (pack size ${Number(it.pack_size)}). Daily avg: ${dailyAvg} ${it.unit}/day, trend: ${trend}. Sell price: ${sellVal !== null ? fmtMoney(sellVal) : "unset"}${it.mrp !== null ? ` (MRP ${fmtMoney(Number(it.mrp))})` : ""}, avg cost: ${effCost !== null ? fmtMoney(effCost) : "unset"}, last cost: ${lastCostVal !== null ? fmtMoney(lastCostVal) : "unset"}, margin: ${marginStr}.${shiftStr} Vendor: ${it.vendor_name ?? "none"}. Status: ${status}.`,
     };
   });
 }

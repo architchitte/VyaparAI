@@ -17,6 +17,7 @@ import {
   useCreateItem,
   useDeleteItem,
   useInventory,
+  useUndoReceiveStock,
   useUpdateItem,
   useVendors,
 } from "@/api/hooks";
@@ -37,6 +38,7 @@ import {
   Snackbar,
 } from "@/components/FoundationUI";
 import { SearchIcon } from "@/components/Icons";
+import { ReceiveStockModal } from "@/components/ReceiveStockModal";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
@@ -49,17 +51,21 @@ const InventoryRowCard = memo(function InventoryRowCard({
   isHindi,
   busyAdjust,
   onQuickDelta,
+  onOpenReceive,
   onOpenAdjust,
   onOpenEdit,
   onOpenDelete,
+  onOpenDetail,
 }: {
   item: InventoryItem;
   isHindi: boolean;
   busyAdjust: boolean;
   onQuickDelta: (item: InventoryItem, delta: number) => void;
+  onOpenReceive: (item: InventoryItem) => void;
   onOpenAdjust: (item: InventoryItem) => void;
   onOpenEdit: (item: InventoryItem) => void;
   onOpenDelete: (item: InventoryItem) => void;
+  onOpenDetail: (item: InventoryItem) => void;
 }) {
   const statusTone = item.status === "low" ? "red" : item.status === "dead" ? "saffron" : "green";
   const statusLabel =
@@ -68,17 +74,24 @@ const InventoryRowCard = memo(function InventoryRowCard({
       : item.status === "dead"
         ? isHindi ? "धीमा स्टॉक" : "Dead"
         : "OK";
+  const effCost = item.avgCost ?? item.costPrice;
 
   return (
     <EditorialCard
       borderColor={item.status === "low" ? COLORS.errorBorder : item.status === "dead" ? COLORS.warningBorder : COLORS.borderDefault}
       style={{ gap: 10 }}
     >
-      <View style={styles.itemTopRow}>
+      <Pressable onPress={() => onOpenDetail(item)} style={styles.itemTopRow}>
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.titleLine}>
             <Text style={styles.itemName}>{item.name}</Text>
             <Chip tone={statusTone} label={statusLabel} />
+            {item.costChangePct !== null && item.costChangePct !== 0 && (
+              <Chip
+                tone={item.costTrend === "up" ? "red" : "green"}
+                label={`${item.costTrend === "up" ? "↑ +" : "↓ "}${item.costChangePct}%`}
+              />
+            )}
           </View>
           <Text style={styles.itemMeta}>
             {item.category} · {item.vendorName ?? (isHindi ? "दैनिक / बिना सप्लायर" : "Daily / No vendor")} ·{" "}
@@ -90,10 +103,15 @@ const InventoryRowCard = memo(function InventoryRowCard({
             {item.stock} {item.unit}
           </Text>
           <Text style={styles.priceMeta}>
-            {isHindi ? "बिक्री" : "Sell"} {formatINR(item.sellPrice)} · {isHindi ? "लागत" : "Cost"} {formatINR(item.costPrice)}
+            {isHindi ? "बिक्री" : "Sell"} {item.sellPrice !== null ? formatINR(item.sellPrice) : "—"} ·{" "}
+            {isHindi ? "लागत" : "Avg"} {effCost !== null ? formatINR(effCost) : "—"}
+          </Text>
+          <Text style={styles.marginMeta}>
+            {item.marginPct !== null ? `${isHindi ? "मार्जिन" : "Margin"} ${item.marginPct}%` : ""}
+            {item.mrp !== null ? `${item.marginPct !== null ? " · " : ""}MRP ${formatINR(item.mrp)}` : ""}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       <View style={styles.actionsRow}>
         <View style={styles.stepperRow}>
@@ -113,17 +131,20 @@ const InventoryRowCard = memo(function InventoryRowCard({
           >
             <Text style={styles.stepText}>+</Text>
           </Pressable>
+          <Pressable onPress={() => onOpenReceive(item)} style={styles.receiveBtn}>
+            <Text style={styles.receiveBtnText}>{isHindi ? "+ माल" : "+ Receive"}</Text>
+          </Pressable>
           <Pressable onPress={() => onOpenAdjust(item)} style={styles.chipBtn}>
-            <Text style={styles.chipBtnText}>{isHindi ? "स्टॉक बदलें" : "Adjust"}</Text>
+            <Text style={styles.chipBtnText}>{isHindi ? "बदलें" : "Adjust"}</Text>
           </Pressable>
         </View>
 
         <View style={styles.editDeleteRow}>
           <Pressable onPress={() => onOpenEdit(item)} style={styles.chipBtn}>
-            <Text style={styles.chipBtnText}>{isHindi ? "बदलें" : "Edit"}</Text>
+            <Text style={styles.chipBtnText}>{isHindi ? "एडिट" : "Edit"}</Text>
           </Pressable>
           <Pressable onPress={() => onOpenDelete(item)} style={[styles.chipBtn, styles.deleteBtn]}>
-            <Text style={styles.deleteBtnText}>{isHindi ? "हटाएँ" : "Delete"}</Text>
+            <Text style={styles.deleteBtnText}>{isHindi ? "हटाएँ" : "Del"}</Text>
           </Pressable>
         </View>
       </View>
@@ -142,12 +163,15 @@ export default function InventoryScreen() {
   const createMutation = useCreateItem();
   const updateMutation = useUpdateItem();
   const deleteMutation = useDeleteItem();
+  const undoReceiveMutation = useUndoReceiveStock();
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InventoryFilter>("all");
   const [category, setCategory] = useState<string>("all");
   const [snackbar, setSnackbar] = useState<string | null>(null);
+  const [lastPurchaseId, setLastPurchaseId] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [receivingItem, setReceivingItem] = useState<InventoryItem | null>(null);
 
   // Stock Adjust Modal
   const [adjusting, setAdjusting] = useState<InventoryItem | null>(null);
@@ -164,6 +188,8 @@ export default function InventoryScreen() {
   const [fPackSize, setFPackSize] = useState("1");
   const [fCost, setFCost] = useState("");
   const [fSell, setFSell] = useState("");
+  const [fMrp, setFMrp] = useState("");
+  const [fRoundTo, setFRoundTo] = useState("1");
   const [fStock, setFStock] = useState("0");
   const [fVendorId, setFVendorId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -181,9 +207,22 @@ export default function InventoryScreen() {
     }, [inventoryQuery]),
   );
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, purchaseId?: string) => {
     setSnackbar(msg);
-    setTimeout(() => setSnackbar(null), 3500);
+    setLastPurchaseId(purchaseId ?? null);
+    setTimeout(() => setSnackbar(null), 5000);
+  };
+
+  const handleUndoReceive = async () => {
+    if (!lastPurchaseId) return;
+    try {
+      const res = await undoReceiveMutation.mutateAsync(lastPurchaseId);
+      hapticSuccess();
+      setLastPurchaseId(null);
+      showToast(isHindi ? `${res.item.name} का रिसीव वापस ले लिया` : `Undid stock receive for ${res.item.name}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not undo");
+    }
   };
 
   const allItems = inventoryQuery.data?.items ?? [];
@@ -263,6 +302,8 @@ export default function InventoryScreen() {
     setFPackSize("1");
     setFCost("");
     setFSell("");
+    setFMrp("");
+    setFRoundTo("1");
     setFStock("0");
     setFVendorId(vendors[0]?.id ?? null);
     setFormError(null);
@@ -277,6 +318,8 @@ export default function InventoryScreen() {
     setFPackSize(String(item.packSize || 1));
     setFCost(item.costPrice ? String(item.costPrice) : "");
     setFSell(item.sellPrice ? String(item.sellPrice) : "");
+    setFMrp(item.mrp ? String(item.mrp) : "");
+    setFRoundTo(String(item.priceRoundTo || 1));
     setFStock(String(item.stock));
     setFVendorId(item.vendorId);
     setFormError(null);
@@ -290,6 +333,8 @@ export default function InventoryScreen() {
     }
     const costPrice = Number(fCost || 0);
     const sellPrice = Number(fSell || 0);
+    const mrp = fMrp.trim() ? Number(fMrp) : null;
+    const priceRoundTo = fRoundTo === "5" ? 5 : 1;
     const packSize = Math.max(1, Number(fPackSize || 1));
     const stock = Math.max(0, Number(fStock || 0));
     setFormError(null);
@@ -305,6 +350,8 @@ export default function InventoryScreen() {
             packSize,
             costPrice,
             sellPrice,
+            mrp,
+            priceRoundTo,
             vendorId: fVendorId,
           },
         });
@@ -317,6 +364,8 @@ export default function InventoryScreen() {
           packSize,
           costPrice,
           sellPrice,
+          mrp,
+          priceRoundTo,
           vendorId: fVendorId,
           stock,
         });
@@ -464,15 +513,37 @@ export default function InventoryScreen() {
               isHindi={isHindi}
               busyAdjust={busyItemId === item.id}
               onQuickDelta={(it, d) => void handleQuickDelta(it, d)}
+              onOpenReceive={setReceivingItem}
               onOpenAdjust={openAdjustModal}
               onOpenEdit={openEditModal}
               onOpenDelete={setDeleting}
+              onOpenDetail={(it) => router.push({ pathname: "/item/[id]", params: { id: it.id } })}
             />
           )}
         />
       )}
 
-      {snackbar && <Snackbar message={snackbar} />}
+      {snackbar && (
+        <Snackbar
+          message={snackbar}
+          onUndo={lastPurchaseId ? () => void handleUndoReceive() : undefined}
+        />
+      )}
+
+      <ReceiveStockModal
+        item={receivingItem}
+        vendors={vendors}
+        isHindi={isHindi}
+        onClose={() => setReceivingItem(null)}
+        onReceived={(res) => {
+          showToast(
+            isHindi
+              ? `${res.item.name} +${res.purchase.qty} ${res.item.unit} जुड़ा · औसत ${formatINR(res.pricing.newAvgCost)}`
+              : `${res.item.name} +${res.purchase.qty} ${res.item.unit} · Avg cost ${formatINR(res.pricing.newAvgCost)}`,
+            res.purchase.id,
+          );
+        }}
+      />
 
       {/* Stock Adjust Modal */}
       <Modal visible={Boolean(adjusting)} transparent animationType="fade" onRequestClose={() => setAdjusting(null)}>
@@ -570,6 +641,26 @@ export default function InventoryScreen() {
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={styles.fieldLabel}>{isHindi ? "बिक्री भाव (₹)" : "Sell price (₹)"}</Text>
                   <TextInput value={fSell} onChangeText={setFSell} keyboardType="numeric" placeholder="0" style={styles.input} />
+                </View>
+              </View>
+              <View style={styles.twoCol}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "MRP (वैकल्पिक)" : "MRP (optional)"}</Text>
+                  <TextInput value={fMrp} onChangeText={setFMrp} keyboardType="numeric" placeholder="—" style={styles.input} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "राउंड ऑफ (₹)" : "Price rounding"}</Text>
+                  <View style={styles.filterRow}>
+                    {["1", "5"].map((r) => (
+                      <Pressable
+                        key={r}
+                        onPress={() => setFRoundTo(r)}
+                        style={[styles.filterPill, fRoundTo === r && styles.filterPillActive]}
+                      >
+                        <Text style={[styles.filterText, fRoundTo === r && styles.filterTextActive]}>₹{r}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
               </View>
               {!editingItem && (
@@ -698,8 +789,18 @@ const styles = StyleSheet.create({
   itemMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.inkSecondary },
   stockQty: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.inkPrimary },
   priceMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.inkMuted },
+  marginMeta: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.inkSecondary },
   actionsRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 },
-  stepperRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  stepperRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  receiveBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.saffron,
+  },
+  receiveBtnText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.accentInk },
   stepBtn: {
     width: 36,
     height: 36,

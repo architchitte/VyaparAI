@@ -9,7 +9,7 @@ import type { MerchantContext } from "../../lib/merchant";
 import { emitToMerchant } from "../../lib/realtime";
 import { istDate } from "../../lib/time";
 import { createCustomer, softDeleteCustomerIfUnused, updateCustomerContact } from "../customers";
-import { adjustInventory, getInventory, recordCashSale, undoCashSale } from "../inventory";
+import { adjustInventory, getInventory, receiveStock, recordCashSale, undoCashSale, undoStockReceive } from "../inventory";
 import { createKhataEntry, undoKhataEntry } from "../khata";
 import { createPaymentFollowup } from "../paymentFollowup";
 import { approveProposal, createProposal, createProposalWithMeta, undoProposal } from "../proposals";
@@ -128,6 +128,48 @@ export async function confirmDraft(
       };
       replyText = `${updated.name} ka stock ${updated.stock} ${updated.unit} ho gaya.`;
       replySpeech = `${updated.name} का स्टॉक ${updated.stock} हो गया।`;
+      break;
+    }
+
+    case "stock_receive": {
+      const itemId = String(p.itemId);
+      const qty = typeof edits.qty === "number" && Number.isFinite(edits.qty) && edits.qty > 0 ? edits.qty : Number(p.qty);
+      const unitCost = typeof edits.unitCost === "number" && Number.isFinite(edits.unitCost) && edits.unitCost >= 0
+        ? edits.unitCost
+        : Number(p.unitCost);
+      const vendorId = typeof p.vendorId === "string" && p.vendorId ? p.vendorId : null;
+
+      const applySell = typeof edits.applySuggestedPrice === "boolean"
+        ? edits.applySuggestedPrice
+        : typeof edits.newSellPrice === "number"
+          ? true
+          : Boolean(p.applySuggestedPrice);
+      const candidateSell = typeof edits.newSellPrice === "number" && Number.isFinite(edits.newSellPrice) && edits.newSellPrice > 0
+        ? edits.newSellPrice
+        : typeof p.newSellPrice === "number" && p.newSellPrice > 0
+          ? p.newSellPrice
+          : undefined;
+      const newSellPrice = applySell ? candidateSell : undefined;
+
+      const res = await receiveStock(merchant.id, {
+        itemId,
+        qty,
+        unitCost,
+        vendorId,
+        ...(newSellPrice !== undefined ? { newSellPrice } : {}),
+      }, "voice");
+
+      executed = { kind: "stock_receive", ...res };
+      lastExec = {
+        kind: "stock_receive",
+        refId: res.purchase.id,
+        label: `${res.item.name} +${qty} ${res.item.unit} @ ${formatRupees(unitCost)}`,
+        at: new Date().toISOString(),
+        meta: { itemId: res.item.id },
+      };
+      const sellPart = newSellPrice !== undefined ? `, selling rate ${formatRupees(newSellPrice)}` : "";
+      replyText = `${res.item.name} mein ${qty} ${res.item.unit} joda (@ ${formatRupees(unitCost)}, avg cost ${formatRupees(res.pricing.newAvgCost)}${sellPart}). Wapas lene ke liye 'wapas karo' boliye.`;
+      replySpeech = `${res.item.name} में ${qty} ${res.item.unit} जोड़ दिया, नया औसत भाव ${res.pricing.newAvgCost} रुपये।`;
       break;
     }
 
@@ -543,6 +585,13 @@ export async function undoLastAction(merchant: MerchantContext, sessionId?: stri
         replyText = `${inv.name} ka stock wapas ${inv.stock} ${inv.unit} kar diya.`;
         replySpeech = `स्टॉक वापस कर दिया।`;
       }
+      break;
+    }
+    case "stock_receive": {
+      const u = await undoStockReceive(merchant.id, lastExec.refId);
+      result = u;
+      replyText = `${u.item.name} ka stock receive wapas le liya (stock ${u.item.stock} ${u.item.unit}, purana rate restore ho gaya).`;
+      replySpeech = `${u.item.name} का स्टॉक और भाव पहले जैसा कर दिया।`;
       break;
     }
     case "proposal": {

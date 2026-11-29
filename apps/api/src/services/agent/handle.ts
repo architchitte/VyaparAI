@@ -14,6 +14,7 @@ import { createCustomer, type CustomerCandidate } from "../customers";
 import { getHomeSummary, getSalesSnapshot } from "../home";
 import { getInventory, type InventoryItemView } from "../inventory";
 import { getCustomerDue, getKhataOverview } from "../khata";
+import { toLatinKey } from "../names";
 import { checkPayment } from "../payments";
 import { festivalSpeechName, loadRestock, shortItemName } from "../restock";
 import { listVendors, type VendorView } from "../vendors";
@@ -25,6 +26,7 @@ import {
   buildKhataDraftAction,
   buildPaymentFollowupDraftAction,
   buildStockAdjustDraftAction,
+  buildStockReceiveDraftAction,
   buildUdhaarReminderDraftAction,
   buildUpdateContactDraftAction,
   buildVendorOrderDraftAction,
@@ -118,6 +120,7 @@ async function handlePendingQuestion(
 
   const yn = classifyConfirmReject(transcript);
   const trimmed = transcript.trim();
+  const latin = toLatinKey(trimmed);
 
   if (q.kind === "offer_create_customer") {
     const spokenName = String(q.spokenName ?? "Customer");
@@ -423,16 +426,69 @@ async function handlePendingQuestion(
     return null;
   }
 
+  if (q.kind === "stock_receive_price") {
+    const qty = Number(q.qty);
+    const defaultCost = q.defaultCost !== null && q.defaultCost !== undefined ? Number(q.defaultCost) : null;
+    const itemId = String(q.itemId ?? "");
+    const inv = await getInventory(merchant.id);
+    const item = inv.items.find((i) => i.id === itemId);
+    if (!item || !(qty > 0)) {
+      await updateSession(merchant.id, session.id, { lastQuestion: null });
+      return null;
+    }
+    const vendorId = typeof q.vendorId === "string" && q.vendorId ? q.vendorId : null;
+    const vendorName = typeof q.vendorName === "string" && q.vendorName ? q.vendorName : null;
+
+    if (trimmed === "ask_new_cost" || (/\b(naya|nava|alag|badla|change|different|nahi)\b/i.test(latin) && parseAmount(transcript) === undefined)) {
+      return outcome(
+        {
+          type: "stock_receive",
+          status: "needs_info",
+          replyText: `${item.name} kis naye rate (${item.unit}) par aaya hai?`,
+          question: "Naya purchase rate?",
+        },
+        { kind: "needs_input", missing: "amount" },
+        `${item.name} किस नये भाव से आया है?`,
+      );
+    }
+
+    if ((trimmed === "same_cost" || yn === "confirm" || /\b(vahi|wahi|same|purana|purane)\b/i.test(latin)) && defaultCost !== null) {
+      await updateSession(merchant.id, session.id, { lastQuestion: null });
+      const built = await buildStockReceiveDraftAction({
+        merchant, sessionId: session.id, item, qty, unitCost: defaultCost, vendorId, vendorName,
+      });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+
+    const num = parseAmount(transcript);
+    if (num !== undefined && num >= 0) {
+      const isTotal = /\b(ka|ki|cha|chi|mein|me|total|kul|bill|bil)\b/i.test(latin)
+        && !/\b(kilo|kg|litre|liter|packet|pack|piece|pcs|per|prati|vale|wale|rate|bhav)\b/i.test(latin);
+      const unitCost = isTotal ? round2(num / qty) : num;
+      await updateSession(merchant.id, session.id, { lastQuestion: null });
+      const built = await buildStockReceiveDraftAction({
+        merchant, sessionId: session.id, item, qty, unitCost, vendorId, vendorName,
+      });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+    return null;
+  }
+
   if (q.kind === "missing_slot" && q.action) {
     const base = { ...(q.action as ParsedAction) };
     if (q.missing === "amount") {
       const amt = parseAmount(transcript);
       if (amt !== undefined) {
         await updateSession(merchant.id, session.id, { lastQuestion: null });
-        if (base.type === "stock_adjust") base.qty = amt;
+        if (base.type === "stock_adjust" || base.type === "stock_receive") base.qty = amt;
         else base.amount = amt;
         return dispatchSingleAction(merchant, session, base, transcript, language);
       }
+    }
+    if (q.missing === "item" && trimmed.length >= 2 && !yn) {
+      await updateSession(merchant.id, session.id, { lastQuestion: null });
+      base.itemName = trimmed;
+      return dispatchSingleAction(merchant, session, base, transcript, language);
     }
     if (q.missing === "customer" && trimmed.length >= 2 && !/\d/.test(trimmed) && !yn) {
       await updateSession(merchant.id, session.id, { lastQuestion: null });
@@ -556,6 +612,47 @@ async function handleCorrectionOnDraft(
         merchant, sessionId: session.id, item,
         mode: (draft.payload.mode as "set" | "add" | "remove") ?? "set",
         qty: val, existingDraftId: draft.id,
+      });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+  }
+
+  if (draft.type === "stock_receive" && field === "keepSellPrice") {
+    const p = draft.payload;
+    const inv = await getInventory(merchant.id);
+    const item = inv.items.find((i) => i.id === String(p.itemId));
+    if (item) {
+      const built = await buildStockReceiveDraftAction({
+        merchant,
+        sessionId: session.id,
+        item,
+        qty: Number(p.qty),
+        unitCost: Number(p.unitCost),
+        vendorId: typeof p.vendorId === "string" ? p.vendorId : null,
+        vendorName: typeof p.vendorName === "string" ? p.vendorName : null,
+        keepSellPrice: true,
+        existingDraftId: draft.id,
+      });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+  }
+
+  if (draft.type === "stock_receive" && typeof val === "number" && val >= 0) {
+    const p = draft.payload;
+    const inv = await getInventory(merchant.id);
+    const item = inv.items.find((i) => i.id === String(p.itemId));
+    if (item) {
+      const isSellEdit = field === "sellPrice" || /\b(sell|selling|bikri|bech)\b/i.test(toLatinKey(transcript));
+      const built = await buildStockReceiveDraftAction({
+        merchant,
+        sessionId: session.id,
+        item,
+        qty: Number(p.qty),
+        unitCost: isSellEdit ? Number(p.unitCost) : val,
+        vendorId: typeof p.vendorId === "string" ? p.vendorId : null,
+        vendorName: typeof p.vendorName === "string" ? p.vendorName : null,
+        newSellPrice: isSellEdit ? val : (typeof p.newSellPrice === "number" ? p.newSellPrice : undefined),
+        existingDraftId: draft.id,
       });
       return outcome(built.action, built.legacy, built.speech);
     }
@@ -898,7 +995,7 @@ async function runVendorOrder(
           qty: unitCheck.qty,
           unit: item.unit,
           packSize: item.packSize,
-          unitCost: item.costPrice ?? item.sellPrice ?? 0,
+          unitCost: item.lastCost ?? item.costPrice ?? item.sellPrice ?? 0,
         });
       }
       linesByVendor.set(vendor.id, bucket);
@@ -1249,6 +1346,128 @@ async function dispatchSingleAction(
         item,
         mode: action.mode ?? "set",
         qty: unitCheck.qty,
+      });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+
+    case "stock_receive": {
+      const query = action.itemName ?? action.items?.[0]?.itemName ?? extractStockItemName(transcript);
+      if (!query) {
+        await updateSession(merchant.id, session.id, { lastQuestion: { kind: "missing_slot", action, missing: "item" } });
+        return outcome(
+          { type: "stock_receive", status: "needs_info", replyText: "Kis item ka stock aaya hai?", question: "Item ka naam?" },
+          { kind: "needs_input", missing: "item" },
+          "किस आइटम का स्टॉक आया है?",
+        );
+      }
+      const res = await resolveItem(merchant.id, query);
+      if (res.status === "not_found") {
+        return outcome(
+          { type: "stock_receive", status: "needs_info", replyText: `"${query}" inventory mein nahi mila. Kis item ka maal aaya?` },
+          { kind: "needs_input", missing: "item" },
+          `${query} इन्वेंटरी में नहीं मिला।`,
+        );
+      }
+      if (res.status === "ambiguous") {
+        await updateSession(merchant.id, session.id, { lastQuestion: { kind: "disambiguate_item", action, candidates: res.candidates } });
+        return outcome(
+          {
+            type: "stock_receive",
+            status: "needs_info",
+            replyText: `Kaunsa "${query}" aaya?`,
+            question: "Item select karein:",
+            chips: res.candidates.slice(0, 4).map((c) => ({ label: c.name, value: `select_item:${c.id}` })),
+          },
+          { kind: "needs_input", missing: "item" },
+          `कौन सा ${query} आया?`,
+        );
+      }
+      const item = res.item;
+      const qty = action.qty ?? action.items?.[0]?.qty;
+      if (qty === undefined || qty === null || qty <= 0) {
+        await updateSession(merchant.id, session.id, {
+          lastQuestion: { kind: "missing_slot", action: { ...action, itemName: item.name }, missing: "amount" },
+        });
+        return outcome(
+          { type: "stock_receive", status: "needs_info", replyText: `${item.name} kitna (${item.unit}) aaya hai?`, question: `${item.name} ki quantity?` },
+          { kind: "needs_input", missing: "amount" },
+          `${item.name} कितना आया है?`,
+        );
+      }
+      const unitCheck = resolveItemUnit(item, qty, action.unit ?? action.items?.[0]?.unit);
+      if (!unitCheck.ok) {
+        return outcome(
+          { type: "stock_receive", status: "needs_info", replyText: unitCheck.reason, question: unitCheck.reason },
+          { kind: "needs_input", missing: "item" },
+          unitCheck.reason,
+        );
+      }
+
+      let resolvedVendorId: string | null = item.vendorId;
+      let resolvedVendorName: string | null = item.vendorName;
+      if (action.vendorName) {
+        const vRes = await resolveVendor(merchant.id, action.vendorName);
+        if (vRes.status !== "not_found") {
+          const v = vRes.status === "found" ? vRes.vendor : vRes.candidates[0]!;
+          resolvedVendorId = v.id;
+          resolvedVendorName = v.name;
+        }
+      }
+
+      let unitCost: number | undefined;
+      if (action.unitCost !== undefined && action.unitCost !== null) {
+        unitCost = action.unitCost;
+      } else if (action.totalCost !== undefined && action.totalCost !== null) {
+        unitCost = round2(action.totalCost / unitCheck.qty);
+      }
+
+      if (unitCost === undefined) {
+        const defaultCost = item.lastCost ?? item.costPrice ?? null;
+        await updateSession(merchant.id, session.id, {
+          lastQuestion: {
+            kind: "stock_receive_price",
+            itemId: item.id,
+            itemName: item.name,
+            qty: unitCheck.qty,
+            unit: item.unit,
+            defaultCost,
+            vendorId: resolvedVendorId,
+            vendorName: resolvedVendorName,
+          },
+        });
+        const qText = defaultCost !== null
+          ? `Rate wahi ${formatRupees(defaultCost)}/${item.unit} hai?`
+          : `${item.name} kis rate (${item.unit}) par aaya hai?`;
+        return outcome(
+          {
+            type: "stock_receive",
+            status: "needs_info",
+            replyText: qText,
+            question: qText,
+            ...(defaultCost !== null
+              ? {
+                  chips: [
+                    { label: `Haan, wahi (${formatRupees(defaultCost)})`, value: "same_cost" },
+                    { label: "Naya rate boliye", value: "ask_new_cost" },
+                  ],
+                }
+              : {}),
+          },
+          { kind: "needs_input", missing: "amount" },
+          defaultCost !== null ? `रेट वही ${defaultCost} रुपये है?` : `${item.name} किस भाव से आया है?`,
+        );
+      }
+
+      const built = await buildStockReceiveDraftAction({
+        merchant,
+        sessionId: session.id,
+        item,
+        qty: unitCheck.qty,
+        unitCost,
+        vendorId: resolvedVendorId,
+        vendorName: resolvedVendorName,
+        newSellPrice: action.newSellPrice ?? undefined,
+        keepSellPrice: action.keepSellPrice ?? undefined,
       });
       return outcome(built.action, built.legacy, built.speech);
     }
@@ -1822,7 +2041,22 @@ export async function handleCommandPlan(
 
   // 1) If a pending draft is waiting and user replied YES / NO / correction
   if (pendingDraft) {
-    if (firstAction.type === "confirm") {
+    const latin = toLatinKey(transcript);
+    const hasDigits = /\d|[०-९]/.test(transcript);
+    const fallbackYn = classifyConfirmReject(transcript);
+    const softConfirm =
+      !hasDigits &&
+      firstAction.type === "unknown" &&
+      (fallbackYn === "confirm" ||
+        (/\b(han|ha|haa|haan|yes|ok|okay|thik|theek|sahi|pakka|bilkul|likh|dal|daal|jod|bhej|save|confirm|karo|kardo|kar\s+do|kar\s+de|kar\s+du|kar\s+dun|likh\s+do|likh\s+de|likh\s+dun)\b/.test(latin) &&
+          !/\b(nahi|nahin|nai|na|no|nope|mat|cancel|radd|chhodo|hatao|rehne|badlo|change)\b/.test(latin)));
+    const softCancel =
+      !hasDigits &&
+      firstAction.type === "unknown" &&
+      (fallbackYn === "cancel" ||
+        /\b(nahi|nahin|nai|no|nope|cancel|radd|mat\s+karo|mat\s+likho|mat\s+bhejo|rehne\s+do|chhodo|hatao)\b/.test(latin));
+
+    if (firstAction.type === "confirm" || softConfirm) {
       const res = await confirmDraft(merchant, pendingDraft.id);
       if (res.nextActions?.length) {
         const nextFirst = res.nextActions[0]!;
@@ -1843,7 +2077,7 @@ export async function handleCommandPlan(
         replySpeech: res.replySpeech,
       };
     }
-    if (firstAction.type === "cancel") {
+    if (firstAction.type === "cancel" || softCancel) {
       const res = await cancelDraft(merchant, pendingDraft.id);
       return {
         actions: [{ type: "cancel", status: "done", replyText: res.replyText, replySpeech: res.replySpeech, data: { cancelledDraftId: res.draftId } }],

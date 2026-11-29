@@ -21,6 +21,11 @@ import {
   type StockResponse,
   type TtsResponse,
   type VoiceCommandResponse,
+  type ItemPriceHistoryResponse,
+  type ReceivePreviewResponse,
+  type ReceivedLineBody,
+  type ReceiveStockBody,
+  type ReceiveStockResponse,
   type RegularsResponse,
   type RestockResponse,
   type BriefingResponse,
@@ -245,6 +250,19 @@ export const api = {
     request<InventoryItem>(`/inventory/items/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteItem: (id: string) => request<DeleteResult>(`/inventory/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
   adjustStock: (body: InventoryAdjustBody) => request<InventoryItem>("/inventory/adjust", { method: "POST", body: JSON.stringify(body) }),
+  previewReceiveStock: (body: ReceiveStockBody) =>
+    request<ReceivePreviewResponse>("/inventory/receive/preview", { method: "POST", body: JSON.stringify(body) }),
+  receiveStock: (body: ReceiveStockBody) =>
+    request<ReceiveStockResponse>("/inventory/receive", { method: "POST", body: JSON.stringify(body) }),
+  undoReceiveStock: (purchaseId: string) =>
+    request<{ undone: true; item: InventoryItem }>(`/inventory/receive/${encodeURIComponent(purchaseId)}/undo`, { method: "POST" }),
+  updateItemSellPrice: (itemId: string, sellPrice: number, reason?: string) =>
+    request<InventoryItem>(`/inventory/items/${encodeURIComponent(itemId)}/sell-price`, {
+      method: "PATCH",
+      body: JSON.stringify({ sellPrice, ...(reason ? { reason } : {}) }),
+    }),
+  itemPriceHistory: (itemId: string) =>
+    request<ItemPriceHistoryResponse>(`/inventory/items/${encodeURIComponent(itemId)}/price-history`),
   cashSale: (body: CashSaleBody) => request<CashSaleResult>("/inventory/cash-sale", { method: "POST", body: JSON.stringify(body) }),
   undoCashSale: (saleId: string) => request<CashSaleUndoResult>(`/inventory/cash-sale/${encodeURIComponent(saleId)}/undo`, { method: "POST" }),
   vendors: () => request<VendorsResponse>("/vendors"),
@@ -334,7 +352,11 @@ export const api = {
       "/restock/order",
       { method: "POST", body: JSON.stringify(body) },
     ),
-  restockReceived: (proposalId: string) => request<RestockReceivedResult>(`/restock/${encodeURIComponent(proposalId)}/received`, { method: "POST" }),
+  restockReceived: (proposalId: string, items?: ReceivedLineBody[]) =>
+    request<RestockReceivedResult>(`/restock/${encodeURIComponent(proposalId)}/received`, {
+      method: "POST",
+      ...(items?.length ? { body: JSON.stringify({ items }) } : {}),
+    }),
   briefing: (refresh = false) => request<BriefingResponse>(`/briefing/today${refresh ? "?refresh=true" : ""}`),
   briefingAudio: () => request<BriefingAudioResponse>("/briefing/today/audio"),
   loanScore: (refresh = false) => request<LoanScoreResponse>(`/loan-score${refresh ? "?refresh=true" : ""}`),

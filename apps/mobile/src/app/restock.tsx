@@ -4,6 +4,7 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,12 +15,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useApproveProposal,
   useInventory,
+  usePreviewReceiveStock,
+  useProposals,
   useProposeRestock,
+  useReceiveRestock,
   useRestock,
   useRestockOrder,
   useVendors,
 } from "@/api/hooks";
-import type { InventoryItem, RestockItem, RestockResponse } from "@/api/types";
+import type {
+  InventoryItem,
+  ProposalView,
+  ReceivePricingPreview,
+  RestockItem,
+  RestockResponse,
+} from "@/api/types";
 import { EditorialCard, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
 import {
   Amount,
@@ -129,6 +139,16 @@ const RestockSupplierSection = memo(function RestockSupplierSection({
   );
 });
 
+type DeliveryLineState = {
+  itemId: string;
+  name: string;
+  unit: string;
+  qtyText: string;
+  costText: string;
+  applySuggested: boolean;
+  pricing: ReceivePricingPreview | null;
+};
+
 export default function RestockScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -138,15 +158,23 @@ export default function RestockScreen() {
   const restockQuery = useRestock();
   const inventoryQuery = useInventory();
   const vendorsQuery = useVendors();
+  const sentOrdersQuery = useProposals({ type: "restock_order", status: "sent", limit: 20 });
   const proposeMutation = useProposeRestock();
   const approveMutation = useApproveProposal();
   const singleOrderMutation = useRestockOrder();
+  const previewMutation = usePreviewReceiveStock();
+  const receiveRestockMutation = useReceiveRestock();
 
   const [sectionFilter, setSectionFilter] = useState<RestockSectionFilter>("all");
   const [dbSearch, setDbSearch] = useState("");
   const [qtyOverrides, setQtyOverrides] = useState<Record<string, number>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [sentSuppliers, setSentSuppliers] = useState<string[] | null>(null);
+
+  // Delivery received modal for sent orders
+  const [receivingProposal, setReceivingProposal] = useState<ProposalView | null>(null);
+  const [deliveryLines, setDeliveryLines] = useState<DeliveryLineState[]>([]);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
 
   // Modal for ordering DB items that do not have a default supplier
   const [manualItem, setManualItem] = useState<InventoryItem | null>(null);
@@ -158,8 +186,11 @@ export default function RestockScreen() {
     useCallback(() => {
       void restockQuery.refetch();
       void inventoryQuery.refetch();
-    }, [restockQuery, inventoryQuery]),
+      void sentOrdersQuery.refetch();
+    }, [restockQuery, inventoryQuery, sentOrdersQuery]),
   );
+
+  const sentOrders = sentOrdersQuery.data?.proposals ?? [];
 
   const data = restockQuery.data;
   const allDbItems = inventoryQuery.data?.items ?? [];
@@ -310,6 +341,116 @@ export default function RestockScreen() {
     });
   };
 
+  const openDeliveryModal = (p: ProposalView) => {
+    const items = p.preview.items ?? [];
+    const initial: DeliveryLineState[] = items.map((it) => {
+      const inv = allDbItems.find((x) => x.id === it.item_id);
+      const baseCost = it.unit_cost ?? inv?.lastCost ?? inv?.costPrice ?? 0;
+      return {
+        itemId: it.item_id,
+        name: it.name,
+        unit: it.unit ?? inv?.unit ?? "",
+        qtyText: String(it.qty),
+        costText: baseCost > 0 ? String(baseCost) : "0",
+        applySuggested: false,
+        pricing: null,
+      };
+    });
+    setDeliveryLines(initial);
+    setDeliveryError(null);
+    setReceivingProposal(p);
+    for (const line of initial) {
+      const q = Number(line.qtyText);
+      const c = Number(line.costText);
+      if (q > 0 && Number.isFinite(c) && c >= 0) {
+        previewMutation
+          .mutateAsync({ itemId: line.itemId, qty: q, unitCost: c, vendorId: p.supplier?.id ?? null })
+          .then((res) => {
+            setDeliveryLines((prev) =>
+              prev.map((x) =>
+                x.itemId === line.itemId
+                  ? {
+                      ...x,
+                      pricing: res.pricing,
+                      applySuggested: res.pricing.flags.marginDrop && res.pricing.suggestedSellPrice !== null,
+                    }
+                  : x,
+              ),
+            );
+          })
+          .catch(() => {});
+      }
+    }
+  };
+
+  const updateDeliveryLine = (itemId: string, field: "qtyText" | "costText", value: string) => {
+    setDeliveryLines((prev) => {
+      const next = prev.map((x) => (x.itemId === itemId ? { ...x, [field]: value } : x));
+      const target = next.find((x) => x.itemId === itemId);
+      if (target) {
+        const q = Number(target.qtyText);
+        const c = Number(target.costText);
+        if (q > 0 && Number.isFinite(c) && c >= 0 && receivingProposal) {
+          previewMutation
+            .mutateAsync({ itemId, qty: q, unitCost: c, vendorId: receivingProposal.supplier?.id ?? null })
+            .then((res) => {
+              setDeliveryLines((curr) =>
+                curr.map((x) =>
+                  x.itemId === itemId
+                    ? {
+                        ...x,
+                        pricing: res.pricing,
+                        applySuggested: res.pricing.flags.marginDrop && res.pricing.suggestedSellPrice !== null,
+                      }
+                    : x,
+                ),
+              );
+            })
+            .catch(() => {});
+        }
+      }
+      return next;
+    });
+  };
+
+  const submitDeliveryReceived = async () => {
+    if (!receivingProposal) return;
+    const payload: Array<{ itemId: string; qty?: number; unitCost?: number; newSellPrice?: number }> = [];
+    for (const line of deliveryLines) {
+      const q = Number(line.qtyText);
+      const c = Number(line.costText);
+      if (!(q > 0)) {
+        setDeliveryError(isHindi ? `${line.name} की सही मात्रा लिखें` : `Enter valid quantity for ${line.name}`);
+        return;
+      }
+      if (!Number.isFinite(c) || c < 0) {
+        setDeliveryError(isHindi ? `${line.name} का सही खरीद भाव लिखें` : `Enter valid rate for ${line.name}`);
+        return;
+      }
+      const newSell =
+        line.applySuggested && line.pricing?.suggestedSellPrice !== null && line.pricing?.suggestedSellPrice !== undefined
+          ? line.pricing.suggestedSellPrice
+          : undefined;
+      payload.push({
+        itemId: line.itemId,
+        qty: q,
+        unitCost: c,
+        ...(newSell !== undefined ? { newSellPrice: newSell } : {}),
+      });
+    }
+    setDeliveryError(null);
+    try {
+      await receiveRestockMutation.mutateAsync({ id: receivingProposal.id, items: payload });
+      hapticSuccess();
+      bumpDataVersion();
+      setReceivingProposal(null);
+      void sentOrdersQuery.refetch();
+      void restockQuery.refetch();
+    } catch (err) {
+      setDeliveryError(err instanceof Error ? err.message : "Failed to mark order received");
+    }
+  };
+
   const isSubmitting = proposeMutation.isPending || approveMutation.isPending;
   const cashAvailable = data?.cashAvailable ?? 0;
   const overCash = grandTotal > cashAvailable;
@@ -318,6 +459,27 @@ export default function RestockScreen() {
 
   const listHeader = (
     <View style={{ gap: SPACING.md }}>
+      {/* Sent orders pending delivery */}
+      {sentOrders.length > 0 && (
+        <EditorialCard borderColor={COLORS.primary} style={{ gap: 8, backgroundColor: COLORS.canvasAlt }}>
+          <Text style={styles.sentHead}>
+            {isHindi ? `भेजे गए ऑर्डर (${sentOrders.length}) — माल मिलने पर दर्ज करें` : `Sent Orders (${sentOrders.length}) — Mark Received`}
+          </Text>
+          {sentOrders.map((ord) => (
+            <View key={ord.id} style={styles.sentRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.itemName}>{ord.supplier?.name ?? ord.title}</Text>
+                <Text style={styles.stockLine}>
+                  {(ord.preview.items ?? []).map((x) => `${x.qty} ${x.unit ?? ""} ${x.name}`).join(", ")}
+                </Text>
+              </View>
+              <Pressable onPress={() => openDeliveryModal(ord)} style={styles.receiveActionBtn}>
+                <Text style={styles.receiveActionText}>{isHindi ? "माल मिला ✓" : "Mark Received"}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </EditorialCard>
+      )}
       {/* Section switcher: Festive & Smart vs All DB Items */}
       <View style={styles.segmentRow}>
         {([
@@ -638,6 +800,79 @@ export default function RestockScreen() {
           </EditorialCard>
         </View>
       </Modal>
+
+      {/* Delivery Received (Sent Restock Order) Modal with actual unitCost */}
+      <Modal visible={Boolean(receivingProposal)} transparent animationType="slide" onRequestClose={() => setReceivingProposal(null)}>
+        <View style={styles.modalBackdrop}>
+          <EditorialCard style={{ gap: 12, backgroundColor: COLORS.white }} borderColor={COLORS.inkPrimary}>
+            <Text style={styles.supplierName}>
+              {isHindi ? "माल प्राप्त हुआ" : "Mark Delivery Received"} — {receivingProposal?.supplier?.name ?? ""}
+            </Text>
+            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
+              {deliveryLines.map((line) => (
+                <View key={line.itemId} style={styles.deliveryLineCard}>
+                  <Text style={styles.itemName}>{line.name}</Text>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={styles.stockLine}>{isHindi ? `मिली मात्रा (${line.unit})` : `Qty (${line.unit})`}</Text>
+                      <TextInput
+                        value={line.qtyText}
+                        onChangeText={(v) => updateDeliveryLine(line.itemId, "qtyText", v)}
+                        keyboardType="numeric"
+                        style={styles.modalInput}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={styles.stockLine}>{isHindi ? `असली भाव (₹/${line.unit})` : `Actual Cost (₹/${line.unit})`}</Text>
+                      <TextInput
+                        value={line.costText}
+                        onChangeText={(v) => updateDeliveryLine(line.itemId, "costText", v)}
+                        keyboardType="numeric"
+                        style={styles.modalInput}
+                      />
+                    </View>
+                  </View>
+                  {line.pricing && (
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.stockLine}>
+                        {isHindi ? "औसत लागत" : "Avg cost"}: {formatINR(line.pricing.oldAvgCost)} → {formatINR(line.pricing.newAvgCost)}
+                        {line.pricing.changePct !== 0 ? ` (${line.pricing.changePct > 0 ? "+" : ""}${line.pricing.changePct}%)` : ""}
+                        {line.pricing.oldSellPrice !== null ? ` · Margin ${line.pricing.oldMarginPct}% → ${line.pricing.newMarginPct}%` : ""}
+                      </Text>
+                      {line.pricing.suggestedSellPrice !== null && line.pricing.suggestedSellPrice !== line.pricing.oldSellPrice && (
+                        <Pressable
+                          onPress={() =>
+                            setDeliveryLines((prev) =>
+                              prev.map((x) => (x.itemId === line.itemId ? { ...x, applySuggested: !x.applySuggested } : x)),
+                            )
+                          }
+                          style={[styles.toggleDeliveryBtn, line.applySuggested && styles.toggleDeliveryBtnActive]}
+                        >
+                          <Text style={[styles.toggleDeliveryText, line.applySuggested && styles.toggleDeliveryTextActive]}>
+                            {line.applySuggested
+                              ? `✓ ${isHindi ? "बिक्री भाव बदलें" : "Update sell rate"} → ${formatINR(line.pricing.suggestedSellPrice)}`
+                              : `${isHindi ? "सुझाव अपनाएँ" : "Apply suggested"} ${formatINR(line.pricing.suggestedSellPrice)}`}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+            {deliveryError && <Text style={styles.cashWarnNote}>{deliveryError}</Text>}
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <SecondaryButton title={isHindi ? "रद्द करें" : "Cancel"} onPress={() => setReceivingProposal(null)} style={{ flex: 1, width: "auto" }} />
+              <PrimaryButton
+                title={isHindi ? "माल जोड़ें" : "Confirm Received"}
+                loading={receiveRestockMutation.isPending}
+                onPress={() => void submitDeliveryReceived()}
+                style={{ flex: 1.4, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -736,4 +971,13 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: SPACING.md },
   modalCard: { backgroundColor: COLORS.white },
   modalInput: { minHeight: 42, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderStrong, backgroundColor: COLORS.white, paddingHorizontal: 10, fontFamily: FONTS.regular, fontSize: 15, color: COLORS.inkPrimary },
+  sentHead: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.primary },
+  sentRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.borderDefault },
+  receiveActionBtn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: RADII.md, backgroundColor: COLORS.primary },
+  receiveActionText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.white },
+  deliveryLineCard: { padding: SPACING.sm, borderRadius: RADII.md, backgroundColor: COLORS.canvasAlt, borderWidth: 1, borderColor: COLORS.borderDefault, gap: 8 },
+  toggleDeliveryBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderStrong, backgroundColor: COLORS.white, alignSelf: "flex-start" },
+  toggleDeliveryBtnActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  toggleDeliveryText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkPrimary },
+  toggleDeliveryTextActive: { color: COLORS.white },
 });

@@ -148,5 +148,21 @@ export function buildPoints(f: BriefingFacts): BriefingResponse["points"] {
     value: `${rupees(f.udhaarToCollect)} · ${f.udhaarCustomers} ग्राहक`,
   });
   points.push({ icon: "regulars", labelHi: "AI सुझाव बाकी", labelEn: "Pending suggestions", value: `${f.pendingSuggestions}` });
+  if (f.priceChanges?.length) {
+    const top = f.priceChanges
+      .slice(0, 2)
+      .map((p) => {
+        const sign = p.changePct > 0 ? "+" : "";
+        const m = p.marginAfterPct !== null ? ` · margin ${p.marginAfterPct}%` : "";
+        return `${p.itemName} ${rupees(p.oldCost)}→${rupees(p.newCost)} (${sign}${p.changePct}%${m})`;
+      })
+      .join("; ");
+    points.push({
+      icon: "stock",
+      labelHi: "खरीद भाव बदलाव",
+      labelEn: "Purchase cost shifts",
+      value: top,
+    });
+  }
   return points;
 }

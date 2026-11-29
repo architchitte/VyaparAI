@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { router, usePathname } from "expo-router";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   getRecordingPermissionsAsync,
@@ -9,23 +10,47 @@ import {
   useAudioRecorderState,
 } from "expo-audio";
 import { api } from "@/api/client";
-import { ApiError, type PaymentEvent, type VoiceCommandResponse } from "@/api/types";
+import { invalidateVoiceData } from "@/api/hooks";
+import {
+  ApiError,
+  type AgentActionResult,
+  type AppLanguage,
+  type PaymentEvent,
+  type ProposalView,
+  type VoiceCommandResponse,
+  type VoiceRequestContext,
+} from "@/api/types";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { playVoiceReply, speakOnDevice, stopAllSpeech } from "@/utils/audio";
 import { hapticSuccess } from "@/utils/haptics";
-import { classifyDraftReply } from "./confirmPhrases";
 
 export type AgentStatus = "idle" | "listening" | "thinking" | "speaking";
+export type AgentActionFeedState = "pending" | "confirmed" | "cancelled" | "undone";
 
 export type FeedItem =
   | { id: string; type: "user"; text: string }
+  | {
+      id: string;
+      type: "action";
+      action: AgentActionResult;
+      res: VoiceCommandResponse;
+      state: AgentActionFeedState;
+      confirmedData?: unknown;
+      confirmedReplyText?: string;
+    }
   | { id: string; type: "reply" | "summary" | "khata_draft" | "payment_check" | "cash_sale" | "reminder_draft"; res: VoiceCommandResponse }
   | { id: string; type: "live_payment"; payment: PaymentEvent }
   | { id: string; type: "evening_summary"; text: string; date: string };
 
 export type SnackbarState = { message: string; onUndo?: () => void } | null;
 export type DraftHandlers = { confirm: () => Promise<void> | void; cancel: () => void };
+
+export type VoiceProposalEvent = {
+  id: string;
+  action: "approved" | "rejected";
+  at: number;
+};
 
 type VoiceAgentValue = {
   status: AgentStatus;
@@ -37,20 +62,27 @@ type VoiceAgentValue = {
   keyboardOpen: boolean;
   setKeyboardOpen: (open: boolean) => void;
   toggleListening: () => Promise<void>;
-  sendText: (text: string) => Promise<void>;
-  replay: (res: VoiceCommandResponse) => void;
+  sendText: (text: string, displayLabel?: string) => Promise<void>;
+  sendChip: (value: string, label?: string) => Promise<void>;
+  confirmAgentDraft: (draftId: string, edits?: Record<string, unknown>) => Promise<void>;
+  cancelAgentDraft: (draftId: string) => Promise<void>;
+  undoLastAgentAction: () => Promise<void>;
+  replay: (res: VoiceCommandResponse | { replySpeech?: string; replyText: string; language?: AppLanguage }) => void;
   removeItem: (id: string) => void;
   snackbar: SnackbarState;
   showSnackbar: (s: SnackbarState, ms?: number) => void;
-  /** A draft card (khata / cash sale) waiting for "Haan, save karo": voice/typed yes/no acts on the newest one. */
+  /** Backwards-compatible draft registration hook. */
   registerDraft: (handlers: DraftHandlers) => () => void;
   /** "Aaj ka hisaab taiyaar hai" banner on Home. */
   summaryBanner: boolean;
   dismissSummaryBanner: () => void;
+  /** Last suggestion approved/rejected by voice so Suggestions screen can animate "Bheja ✓". */
+  lastVoiceProposalEvent: VoiceProposalEvent | null;
 };
 
 const SUMMARY_SEEN_KEY = "vyaparai:summary_seen_date";
 const SUMMARY_HOUR_IST = 19;
+const SESSION_IDLE_MS = 10 * 60 * 1000;
 const istNow = () => new Date(Date.now() + 5.5 * 3600_000);
 const istDate = () => istNow().toISOString().slice(0, 10);
 
@@ -62,19 +94,62 @@ const Ctx = createContext<VoiceAgentValue | null>(null);
 let seq = 0;
 const nextId = () => `f${Date.now()}-${seq++}`;
 
-function feedTypeFor(res: VoiceCommandResponse): FeedItem["type"] {
-  const kind = res.result.kind;
-  if (kind === "khata_draft") return "khata_draft";
-  if (kind === "reminder_draft") return "reminder_draft";
-  if (kind === "payment_check") return "payment_check";
-  if (kind === "inventory_cash_sale" || res.intent.intent === "inventory_cash_sale") return "cash_sale";
-  if (kind === "sales" || kind === "khata_balance" || kind === "khata_total") return "summary";
-  return "reply";
+const ROUTE_MAP: Record<string, string> = {
+  home: "/",
+  restock: "/restock",
+  regulars: "/regulars",
+  briefing: "/briefing",
+  khata: "/khata",
+  suggestions: "/suggestions",
+  inventory: "/inventory",
+  vendors: "/vendors",
+  loan: "/loan",
+  dashboard: "/(tabs)/dashboard",
+  profile: "/profile",
+  audit: "/audit",
+  "payment-check": "/payment-check",
+};
+
+function screenFromPathname(pathname: string): string {
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/") return "home";
+  const seg = clean.split("/").filter(Boolean)[0] ?? "home";
+  if (seg === "(tabs)") return clean.includes("dashboard") ? "dashboard" : "home";
+  return seg;
+}
+
+function synthesiseActions(res: VoiceCommandResponse): AgentActionResult[] {
+  if (Array.isArray(res.actions) && res.actions.length > 0) return res.actions;
+  return [
+    {
+      type: (res.intent?.intent as AgentActionResult["type"]) || "unknown",
+      status: res.result?.kind === "khata_draft" || res.result?.kind === "reminder_draft" || res.result?.kind === "inventory_cash_sale"
+        ? "needs_confirmation"
+        : "done",
+      replyText: res.replyText,
+      replySpeech: res.replySpeech,
+      data: res.result,
+      navigateTo: res.navigateTo,
+    },
+  ];
 }
 
 export function VoiceAgentProvider({ children }: { children: React.ReactNode }) {
-  const { latestPayment, latestPaymentAt, latestSummary, latestSummaryAt, soundboxEnabled, apiUrl } = useApp();
+  const {
+    latestPayment,
+    latestPaymentAt,
+    latestSummary,
+    latestSummaryAt,
+    soundboxEnabled,
+    apiUrl,
+    focusedProposalId,
+    setFocusedProposalId,
+    visibleProposalIds,
+    setLastVoiceResponse,
+    bumpDataVersion,
+  } = useApp();
   const { t, uiLanguage } = useTranslation();
+  const pathname = usePathname();
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const rec = useAudioRecorderState(recorder, 120);
 
@@ -83,6 +158,8 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   const [error, setError] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<SnackbarState>(null);
+  const [summaryBanner, setSummaryBanner] = useState(false);
+  const [lastVoiceProposalEvent, setLastVoiceProposalEvent] = useState<VoiceProposalEvent | null>(null);
 
   const stoppingRef = useRef(false);
   const startedAtRef = useRef(0);
@@ -91,13 +168,16 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPaymentAt = useRef<number | null>(null);
   const lastSummaryAt = useRef<number | null>(null);
-  // Open drafts, newest last. Cards add themselves while they wait for "Haan, save karo".
   const draftsRef = useRef<{ key: number; handlers: DraftHandlers }[]>([]);
   const draftSeq = useRef(0);
-  const [summaryBanner, setSummaryBanner] = useState(false);
-  const dismissSummaryBanner = useCallback(() => setSummaryBanner(false), []);
 
-  const push = useCallback((item: FeedItem) => setFeed((prev) => [item, ...prev].slice(0, 50)), []);
+  const sessionIdRef = useRef<string | undefined>(undefined);
+  const lastActivityRef = useRef<number>(0);
+  const pendingNavigateRef = useRef<string | null>(null);
+  const navFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissSummaryBanner = useCallback(() => setSummaryBanner(false), []);
+  const push = useCallback((item: FeedItem) => setFeed((prev) => [item, ...prev].slice(0, 60)), []);
   const removeItem = useCallback((id: string) => setFeed((prev) => prev.filter((f) => f.id !== id)), []);
 
   const showSnackbar = useCallback((s: SnackbarState, ms = 10_000) => {
@@ -106,15 +186,51 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
     if (s) snackTimer.current = setTimeout(() => setSnackbar(null), ms);
   }, []);
 
-  const replay = useCallback((res: VoiceCommandResponse) => {
-    void playVoiceReply({
-      audioBase64: res.replyAudioBase64,
-      mimeType: res.replyAudioMimeType,
-      fallbackText: res.replySpeech || res.replyText,
-      language: res.language,
-      onStatus: (playing) => setStatus(playing ? "speaking" : "idle"),
-    });
+  const getActiveSessionId = useCallback((): string | undefined => {
+    if (sessionIdRef.current && Date.now() - lastActivityRef.current > SESSION_IDLE_MS) {
+      sessionIdRef.current = undefined;
+    }
+    return sessionIdRef.current;
   }, []);
+
+  const buildContext = useCallback((): VoiceRequestContext => ({
+    screen: screenFromPathname(pathname),
+    ...(focusedProposalId ? { focusedProposalId } : {}),
+    ...(visibleProposalIds.length ? { visibleProposalIds } : {}),
+  }), [pathname, focusedProposalId, visibleProposalIds]);
+
+  const flushNavigate = useCallback(() => {
+    if (navFallbackTimerRef.current) {
+      clearTimeout(navFallbackTimerRef.current);
+      navFallbackTimerRef.current = null;
+    }
+    const target = pendingNavigateRef.current;
+    pendingNavigateRef.current = null;
+    if (!target) return;
+    const route = ROUTE_MAP[target];
+    if (!route) return;
+    const currentScreen = screenFromPathname(pathname);
+    if (currentScreen !== target) {
+      router.push(route as never);
+    }
+  }, [pathname]);
+
+  const replay = useCallback(
+    (res: VoiceCommandResponse | { replySpeech?: string; replyText: string; language?: AppLanguage }) => {
+      const full = "replyAudioBase64" in res ? res : null;
+      void playVoiceReply({
+        audioBase64: full?.replyAudioBase64 ?? null,
+        mimeType: full?.replyAudioMimeType ?? null,
+        fallbackText: res.replySpeech || res.replyText,
+        language: res.language ?? uiLanguage,
+        onStatus: (playing) => {
+          setStatus(playing ? "speaking" : "idle");
+          if (!playing) flushNavigate();
+        },
+      });
+    },
+    [uiLanguage, flushNavigate],
+  );
 
   const registerDraft = useCallback((handlers: DraftHandlers) => {
     const key = ++draftSeq.current;
@@ -122,37 +238,256 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
     return () => { draftsRef.current = draftsRef.current.filter((d) => d.key !== key); };
   }, []);
 
-  /** If a draft is waiting and `text` is a plain yes/no, act on the newest draft. Returns true if handled. */
-  const answerDraft = useCallback((text: string): boolean => {
-    const draft = draftsRef.current[draftsRef.current.length - 1];
-    if (!draft) return false;
-    const reply = classifyDraftReply(text);
-    if (!reply) return false;
-    const hi = uiLanguage !== "en";
-    if (reply === "confirm") {
-      void Promise.resolve(draft.handlers.confirm()).catch(() => {});
-      speakOnDevice(hi ? "ठीक है, सेव कर रहा हूँ" : "Okay, saving", uiLanguage === "en" ? "en" : "hi");
-    } else {
-      draft.handlers.cancel();
-      speakOnDevice(hi ? "ठीक है, रद्द कर दिया" : "Okay, cancelled", uiLanguage === "en" ? "en" : "hi");
+  const undoLastAgentAction = useCallback(async () => {
+    try {
+      setError(null);
+      const out = await api.undoLastVoice(getActiveSessionId());
+      lastActivityRef.current = Date.now();
+      if (out.undone) {
+        hapticSuccess();
+        invalidateVoiceData();
+        bumpDataVersion();
+        setFeed((prev) => {
+          let updated = false;
+          return prev.map((f) => {
+            if (!updated && f.type === "action" && f.state === "confirmed") {
+              updated = true;
+              return { ...f, state: "undone" as const, confirmedReplyText: out.replyText };
+            }
+            return f;
+          });
+        });
+      }
+      showSnackbar({ message: out.replyText }, 5000);
+      speakOnDevice(out.replySpeech || out.replyText, uiLanguage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.speak.voiceCommandError);
     }
-    setStatus("idle");
-    return true;
-  }, [uiLanguage]);
+  }, [getActiveSessionId, bumpDataVersion, showSnackbar, uiLanguage, t.speak.voiceCommandError]);
+
+  const applyConfirmedUpdate = useCallback(
+    (draftId: string, replyText: string, executed: unknown, nextActions?: AgentActionResult[], baseRes?: VoiceCommandResponse) => {
+      hapticSuccess();
+      invalidateVoiceData();
+      bumpDataVersion();
+      setFeed((prev) => {
+        const mapped = prev.map((f): FeedItem => {
+          if (f.type === "action" && f.action.draft?.id === draftId) {
+            return {
+              ...f,
+              state: "confirmed",
+              confirmedData: executed,
+              confirmedReplyText: replyText,
+            };
+          }
+          return f;
+        });
+        if (nextActions?.length && baseRes) {
+          const extras: FeedItem[] = nextActions.map((act) => ({
+            id: nextId(),
+            type: "action",
+            action: act,
+            res: baseRes,
+            state: "pending",
+          }));
+          return [...extras, ...mapped].slice(0, 60);
+        }
+        return mapped;
+      });
+      showSnackbar({ message: replyText, onUndo: () => void undoLastAgentAction() }, 8000);
+    },
+    [bumpDataVersion, showSnackbar, undoLastAgentAction],
+  );
+
+  const confirmAgentDraft = useCallback(
+    async (draftId: string, edits?: Record<string, unknown>) => {
+      try {
+        setError(null);
+        const out = await api.confirmVoiceDraft(draftId, edits);
+        lastActivityRef.current = Date.now();
+        applyConfirmedUpdate(draftId, out.replyText, out.executed, out.nextActions, lastResponseRef.current ?? undefined);
+        speakOnDevice(out.replySpeech || out.replyText, uiLanguage);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t.speak.voiceCommandError);
+      }
+    },
+    [applyConfirmedUpdate, uiLanguage, t.speak.voiceCommandError],
+  );
+
+  const cancelAgentDraft = useCallback(
+    async (draftId: string) => {
+      try {
+        setError(null);
+        const out = await api.cancelVoiceDraft(draftId);
+        lastActivityRef.current = Date.now();
+        setFeed((prev) =>
+          prev.map((f): FeedItem =>
+            f.type === "action" && f.action.draft?.id === draftId
+              ? { ...f, state: "cancelled", confirmedReplyText: out.replyText }
+              : f,
+          ),
+        );
+        speakOnDevice(out.replySpeech || out.replyText, uiLanguage);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t.speak.voiceCommandError);
+      }
+    },
+    [uiLanguage, t.speak.voiceCommandError],
+  );
+
+  const lastResponseRef = useRef<VoiceCommandResponse | null>(null);
 
   const handleResponse = useCallback(
     (res: VoiceCommandResponse, typed: boolean) => {
-      // Spoken "haan, save karo" while a draft waits: the API sees only an unknown command, so the app acts on the draft.
-      if (!typed && res.transcript && answerDraft(res.transcript)) {
-        push({ id: nextId(), type: "user", text: res.transcript });
-        return;
+      lastResponseRef.current = res;
+      if (res.sessionId) sessionIdRef.current = res.sessionId;
+      lastActivityRef.current = Date.now();
+      setLastVoiceResponse(res);
+
+      const actions = synthesiseActions(res);
+      let mutated = false;
+      let proposalApprovedId: string | null = null;
+      let proposalRejectedId: string | null = null;
+
+      setFeed((prev) => {
+        let next = [...prev];
+        if (!typed && res.transcript) {
+          next = [{ id: nextId(), type: "user", text: res.transcript }, ...next];
+        }
+
+        const toPrepend: FeedItem[] = [];
+        for (const a of actions) {
+          if (a.type === "confirm" && a.status === "done") {
+            mutated = true;
+            const d = (a.data ?? {}) as Record<string, unknown>;
+            const confirmedId = typeof d.confirmedDraftId === "string" ? d.confirmedDraftId : null;
+            let matched = false;
+            next = next.map((f): FeedItem => {
+              if (
+                !matched &&
+                f.type === "action" &&
+                f.state === "pending" &&
+                f.action.draft &&
+                (confirmedId ? f.action.draft.id === confirmedId : true)
+              ) {
+                matched = true;
+                return { ...f, state: "confirmed", confirmedData: a.data, confirmedReplyText: a.replyText };
+              }
+              return f;
+            });
+            if (!matched) {
+              toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "confirmed", confirmedData: a.data, confirmedReplyText: a.replyText });
+            }
+            continue;
+          }
+
+          if (a.type === "cancel" && a.status === "done") {
+            const d = (a.data ?? {}) as Record<string, unknown>;
+            const cancelledId = typeof d.cancelledDraftId === "string" ? d.cancelledDraftId : null;
+            let matched = false;
+            next = next.map((f): FeedItem => {
+              if (
+                !matched &&
+                f.type === "action" &&
+                f.state === "pending" &&
+                f.action.draft &&
+                (cancelledId ? f.action.draft.id === cancelledId : true)
+              ) {
+                matched = true;
+                return { ...f, state: "cancelled", confirmedReplyText: a.replyText };
+              }
+              return f;
+            });
+            if (!matched) {
+              toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "cancelled", confirmedReplyText: a.replyText });
+            }
+            continue;
+          }
+
+          if (a.type === "undo_last" && a.status === "done") {
+            mutated = true;
+            let matched = false;
+            next = next.map((f): FeedItem => {
+              if (!matched && f.type === "action" && f.state === "confirmed") {
+                matched = true;
+                return { ...f, state: "undone", confirmedReplyText: a.replyText };
+              }
+              return f;
+            });
+            toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "pending" });
+            continue;
+          }
+
+          // In-place draft update when same draft.id comes back after a correction
+          if (a.draft?.id) {
+            const existingIdx = next.findIndex(
+              (f) => f.type === "action" && f.action.draft?.id === a.draft!.id && f.state !== "confirmed" && f.state !== "cancelled",
+            );
+            if (existingIdx >= 0) {
+              next[existingIdx] = { id: next[existingIdx]!.id, type: "action", action: a, res, state: "pending" };
+              continue;
+            }
+          }
+
+          if (a.type === "proposal_approve" && a.status === "done") {
+            mutated = true;
+            const d = (a.data ?? {}) as { proposal?: ProposalView; proposalIds?: string[] };
+            if (d.proposal?.id) proposalApprovedId = d.proposal.id;
+          } else if (a.type === "proposal_reject" && a.status === "done") {
+            mutated = true;
+            const d = (a.data ?? {}) as { proposal?: ProposalView; proposalId?: string };
+            proposalRejectedId = d.proposal?.id ?? d.proposalId ?? null;
+          } else if (
+            a.status === "done" &&
+            ["khata_entry", "inventory_cash_sale", "stock_adjust", "add_customer", "add_vendor", "update_contact", "vendor_order", "udhaar_reminder", "payment_followup"].includes(a.type)
+          ) {
+            mutated = true;
+          }
+
+          toPrepend.push({ id: nextId(), type: "action", action: a, res, state: "pending" });
+        }
+
+        if (toPrepend.length > 0) {
+          if (next[0]?.type === "user") {
+            next = [next[0], ...toPrepend, ...next.slice(1)];
+          } else {
+            next = [...toPrepend, ...next];
+          }
+        }
+        return next.slice(0, 60);
+      });
+
+      if (proposalApprovedId) {
+        setLastVoiceProposalEvent({ id: proposalApprovedId, action: "approved", at: Date.now() });
+        setFocusedProposalId(null);
+      } else if (proposalRejectedId) {
+        setLastVoiceProposalEvent({ id: proposalRejectedId, action: "rejected", at: Date.now() });
+        setFocusedProposalId(null);
       }
-      if (!typed || res.transcript) push({ id: nextId(), type: "user", text: res.transcript });
-      push({ id: nextId(), type: feedTypeFor(res), res } as FeedItem);
+
+      if (mutated) {
+        hapticSuccess();
+        invalidateVoiceData();
+        bumpDataVersion();
+        const confirmedAction = actions.find((a) => (a.type === "confirm" || a.type === "proposal_approve") && a.status === "done");
+        if (confirmedAction) {
+          showSnackbar({ message: confirmedAction.replyText, onUndo: () => void undoLastAgentAction() }, 8000);
+        }
+      }
+
+      const navTarget = res.navigateTo || actions.find((a) => a.navigateTo)?.navigateTo || null;
+      if (navTarget && ROUTE_MAP[navTarget]) {
+        pendingNavigateRef.current = navTarget;
+        if (navFallbackTimerRef.current) clearTimeout(navFallbackTimerRef.current);
+        navFallbackTimerRef.current = setTimeout(flushNavigate, 3500);
+      } else {
+        pendingNavigateRef.current = null;
+      }
+
       setStatus("idle");
       replay(res);
     },
-    [push, replay, answerDraft],
+    [setLastVoiceResponse, setFocusedProposalId, bumpDataVersion, showSnackbar, undoLastAgentAction, flushNavigate, replay],
   );
 
   const handleError = useCallback(
@@ -172,14 +507,19 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
       await recorder.stop();
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
       if (!recorder.uri) throw new Error(t.speak.noAudioError);
-      const res = await api.voiceAudioCommand(recorder.uri, { language: uiLanguage, tts: true });
+      const res = await api.voiceAudioCommand(recorder.uri, {
+        language: uiLanguage,
+        tts: true,
+        sessionId: getActiveSessionId(),
+        context: buildContext(),
+      });
       handleResponse(res, false);
     } catch (err) {
       handleError(err, t.speak.audioProcessError);
     } finally {
       stoppingRef.current = false;
     }
-  }, [recorder, uiLanguage, handleResponse, handleError, t.speak.noAudioError, t.speak.audioProcessError]);
+  }, [recorder, uiLanguage, getActiveSessionId, buildContext, handleResponse, handleError, t.speak.noAudioError, t.speak.audioProcessError]);
 
   const begin = useCallback(async () => {
     setError(null);
@@ -213,22 +553,31 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   }, [status, stopAndSubmit, begin, t.speak.micDeniedError]);
 
   const sendText = useCallback(
-    async (text: string) => {
+    async (text: string, displayLabel?: string) => {
       const clean = text.trim();
       if (!clean || status === "thinking") return;
       setError(null);
       stopAllSpeech();
-      push({ id: nextId(), type: "user", text: clean });
-      if (answerDraft(clean)) return;
+      push({ id: nextId(), type: "user", text: displayLabel ?? clean });
       setStatus("thinking");
       try {
-        const res = await api.voiceTextCommand(clean, uiLanguage, true);
+        const res = await api.voiceTextCommand(clean, uiLanguage, true, {
+          sessionId: getActiveSessionId(),
+          context: buildContext(),
+        });
         handleResponse(res, true);
       } catch (err) {
         handleError(err, t.speak.voiceCommandError);
       }
     },
-    [status, push, uiLanguage, handleResponse, handleError, answerDraft, t.speak.voiceCommandError],
+    [status, push, uiLanguage, getActiveSessionId, buildContext, handleResponse, handleError, t.speak.voiceCommandError],
+  );
+
+  const sendChip = useCallback(
+    async (value: string, label?: string) => {
+      await sendText(value, label ?? value);
+    },
+    [sendText],
   );
 
   // Auto-stop after 10 s or ~1.5 s of silence once speech was heard.
@@ -263,7 +612,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
 
   // 7 PM summary: one highlighted card at the top of the feed (replaces an older one) + banner.
   const showSummary = useCallback((text: string, date: string) => {
-    setFeed((prev) => [{ id: nextId(), type: "evening_summary", text, date } as FeedItem, ...prev.filter((f) => f.type !== "evening_summary")].slice(0, 50));
+    setFeed((prev) => [{ id: nextId(), type: "evening_summary", text, date } as FeedItem, ...prev.filter((f) => f.type !== "evening_summary")].slice(0, 60));
     setSummaryBanner(true);
     hapticSuccess();
     AsyncStorage.setItem(SUMMARY_SEEN_KEY, date).catch(() => {});
@@ -294,6 +643,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => () => {
     if (snackTimer.current) clearTimeout(snackTimer.current);
+    if (navFallbackTimerRef.current) clearTimeout(navFallbackTimerRef.current);
     stopAllSpeech();
   }, []);
 
@@ -302,9 +652,27 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   return (
     <Ctx.Provider
       value={{
-        status, level, durationMs: rec.durationMillis, feed, error, keyboardOpen, setKeyboardOpen,
-        toggleListening, sendText, replay, removeItem, snackbar, showSnackbar, summaryBanner, dismissSummaryBanner,
+        status,
+        level,
+        durationMs: rec.durationMillis,
+        feed,
+        error,
+        keyboardOpen,
+        setKeyboardOpen,
+        toggleListening,
+        sendText,
+        sendChip,
+        confirmAgentDraft,
+        cancelAgentDraft,
+        undoLastAgentAction,
+        replay,
+        removeItem,
+        snackbar,
+        showSnackbar,
+        summaryBanner,
+        dismissSummaryBanner,
         registerDraft,
+        lastVoiceProposalEvent,
       }}
     >
       {children}
@@ -313,8 +681,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
 }
 
 /**
- * Lets a draft card be confirmed / cancelled by voice while `active` (phase "draft").
- * The latest handlers are always used, so edited qty / customer / amount are what gets saved.
+ * Legacy helper retained for backwards-compatibility with older draft cards.
  */
 export function useDraftVoiceReply(active: boolean, confirm: () => Promise<void> | void, cancel: () => void) {
   const { registerDraft } = useVoiceAgent();

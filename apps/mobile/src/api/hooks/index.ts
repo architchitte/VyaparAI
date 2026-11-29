@@ -6,6 +6,7 @@ import type {
   AppLanguage, CreateCustomerBody, CreateKhataEntryBody, DevJobName,
   PaymentLinkBody, ProposalEdits, ProposalStatus, ProposalType,
   InventoryAdjustBody, InventoryFilter, InventoryItemBody, MerchantBody, VendorBody,
+  VoiceRequestContext,
 } from "../types";
 
 const scoped = (group: string, ...params: unknown[]) =>
@@ -38,6 +39,26 @@ export const queryKeys = {
 
 function invalidate(...groups: string[]) {
   for (const group of groups) void queryClient.invalidateQueries({ queryKey: [group] });
+}
+
+export function invalidateVoiceData() {
+  invalidate(
+    "khata",
+    "customerKhata",
+    "customerSearch",
+    "vendors",
+    "inventory",
+    "dashboard",
+    "stock",
+    "restock",
+    "proposals",
+    "regulars",
+    "home",
+    "briefing",
+    "loanScore",
+    "transactions",
+    "audit",
+  );
 }
 
 export const useHealth = () => useQuery({ queryKey: queryKeys.health(), queryFn: endpoints.getHealth, refetchInterval: 60_000 });
@@ -118,11 +139,35 @@ export const useProposeRestock = () => useMutation({
 });
 export const useReceiveRestock = () => useMutation({
   mutationFn: (id: string) => endpoints.receiveRestock(id),
-  onSuccess: () => invalidate("restock", "stock", "proposals", "home", "briefing"),
+  onSuccess: () => invalidate("restock", "stock", "inventory", "proposals", "home", "briefing"),
+});
+export const useRestockOrder = () => useMutation({
+  mutationFn: (body: { vendorId: string; qty: number; itemId?: string; newItem?: { name: string; unit?: string; category?: string } }) =>
+    import("../client").then(({ api }) => api.restockOrder(body)),
+  onSuccess: () => invalidate("restock", "stock", "inventory", "proposals", "home", "dashboard"),
 });
 export const useCreatePaymentLink = () => useMutation({ mutationFn: (body: PaymentLinkBody) => endpoints.createPaymentLink(body) });
 export const useCreateDemoLink = () => useMutation({ mutationFn: (amount: number) => endpoints.createDemoLink(amount) });
-export const useVoiceCommand = () => useMutation({ mutationFn: (body: { text: string; language?: AppLanguage; tts?: boolean }) => endpoints.voiceCommand(body) });
+export const useVoiceCommand = () =>
+  useMutation({
+    mutationFn: (body: { text: string; language?: AppLanguage; tts?: boolean; sessionId?: string; context?: VoiceRequestContext }) =>
+      endpoints.voiceCommand(body),
+  });
+export const useConfirmVoiceDraft = () =>
+  useMutation({
+    mutationFn: ({ draftId, edits }: { draftId: string; edits?: Record<string, unknown> }) =>
+      endpoints.confirmVoiceDraft(draftId, edits),
+    onSuccess: invalidateVoiceData,
+  });
+export const useCancelVoiceDraft = () =>
+  useMutation({
+    mutationFn: (draftId: string) => endpoints.cancelVoiceDraft(draftId),
+  });
+export const useUndoLastVoice = () =>
+  useMutation({
+    mutationFn: (sessionId?: string) => endpoints.undoLastVoice(sessionId),
+    onSuccess: invalidateVoiceData,
+  });
 export const useTts = () => useMutation({ mutationFn: ({ text, language }: { text: string; language?: AppLanguage }) => endpoints.tts(text, language) });
 export const useRunDevJob = () => useMutation({
   mutationFn: (name: DevJobName) => endpoints.runDevJob(name),

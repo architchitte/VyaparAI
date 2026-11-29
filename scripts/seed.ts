@@ -105,6 +105,7 @@ async function seed(sql: Sql, reset: boolean): Promise<string> {
   const { festivals, boosts } = await loadFestivals(sql);
 
   return sql.begin(async (tx) => {
+    await tx`set local statement_timeout = '180s'`;
     const existingById = env.DEMO_MERCHANT_ID
       ? await tx<{ id: string }[]>`select id from merchants where id = ${env.DEMO_MERCHANT_ID}`
       : [];

@@ -114,6 +114,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as Record<string, unknown>) : null),
   },
   speakSlot: {
     flex: 1,
@@ -122,6 +123,7 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
     gap: 2,
     marginTop: Platform.OS === "web" ? -28 : -30,
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as Record<string, unknown>) : null),
   },
   speakButton: {
     width: 64,

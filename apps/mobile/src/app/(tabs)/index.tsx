@@ -9,7 +9,15 @@ import { KeyboardIcon } from "@/components/Icons";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { AgentOrb } from "@/voice/AgentOrb";
-import { CashSaleCard, LivePaymentCard, PaymentCheckCard, ReplyCard, SummaryCard, UserBubble } from "@/voice/FeedCards";
+import {
+  ActionFeedCard,
+  CashSaleCard,
+  LivePaymentCard,
+  PaymentCheckCard,
+  ReplyCard,
+  SummaryCard,
+  UserBubble,
+} from "@/voice/FeedCards";
 import { EveningSummaryCard } from "@/voice/EveningSummaryCard";
 import { KhataDraftCard } from "@/voice/KhataDraftCard";
 import { ReminderDraftCard } from "@/voice/ReminderDraftCard";
@@ -35,6 +43,15 @@ export default function HomeScreen() {
     const remove = () => agent.removeItem(item.id);
     switch (item.type) {
       case "user": return <UserBubble text={item.text} />;
+      case "action":
+        return (
+          <ActionFeedCard
+            action={item.action}
+            res={item.res}
+            state={item.state}
+            confirmedReplyText={item.confirmedReplyText}
+          />
+        );
       case "live_payment": return <LivePaymentCard payment={item.payment} />;
       case "khata_draft": return <KhataDraftCard res={item.res} onCancel={remove} />;
       case "cash_sale": return <CashSaleCard res={item.res} onCancel={remove} />;
@@ -63,7 +80,7 @@ export default function HomeScreen() {
         </Pressable>
       )}
 
-      <View style={styles.orbArea}>
+      <View style={[styles.orbArea, agent.feed.length > 0 && styles.orbAreaCompact]}>
         <Pressable onPress={() => void agent.toggleListening()} accessibilityRole="button" accessibilityLabel={statusLabel}>
           <AgentOrb status={agent.status} level={agent.level} />
         </Pressable>
@@ -104,7 +121,7 @@ export default function HomeScreen() {
         keyExtractor={(c) => c}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chips}
-        style={{ flexGrow: 0 }}
+        style={styles.chipsList}
         renderItem={({ item }) => (
           <Pressable onPress={() => void agent.sendText(item)} style={({ pressed }) => [styles.chip, pressed && { opacity: 0.7 }]}>
             <Text style={styles.chipText}>{item}</Text>
@@ -142,7 +159,8 @@ const styles = StyleSheet.create({
   banner: { marginHorizontal: SPACING.md, marginTop: 4, paddingVertical: 10, paddingHorizontal: 14, borderRadius: RADII.md, backgroundColor: COLORS.saffron, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   bannerText: { fontFamily: FONTS.hindiSemibold, fontSize: 15, color: COLORS.inkPrimary, flexShrink: 1 },
   bannerSub: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.inkPrimary },
-  orbArea: { flexBasis: "36%", minHeight: 250, alignItems: "center", justifyContent: "center", gap: 6 },
+  orbArea: { minHeight: 220, paddingVertical: 10, alignItems: "center", justifyContent: "center", gap: 6 },
+  orbAreaCompact: { minHeight: 185, paddingVertical: 6 },
   status: { fontSize: 16, color: COLORS.inkPrimary },
   sub: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.inkSecondary },
   kbBtn: { position: "absolute", right: SPACING.md, bottom: 8, width: 44, height: 44, borderRadius: RADII.full, borderWidth: 1.5, borderColor: COLORS.primary, backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center" },
@@ -151,9 +169,10 @@ const styles = StyleSheet.create({
   input: { flex: 1, minHeight: 46, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderStrong, backgroundColor: COLORS.white, paddingHorizontal: 12, fontFamily: FONTS.regular, fontSize: 16, color: COLORS.inkPrimary },
   sendBtn: { paddingHorizontal: 16, borderRadius: RADII.md, backgroundColor: COLORS.primary, alignItems: "center", justifyContent: "center" },
   sendText: { fontFamily: FONTS.hindiSemibold, fontSize: 15, color: COLORS.white },
-  chips: { gap: 8, paddingHorizontal: SPACING.md, paddingBottom: 10 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADII.full, backgroundColor: COLORS.canvasAlt, borderWidth: 1, borderColor: COLORS.borderDefault },
-  chipText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.inkPrimary },
-  feed: { padding: SPACING.md, paddingTop: 4, paddingBottom: 140, gap: 12 },
+  chipsList: { minHeight: 48, maxHeight: 48, flexGrow: 0, flexShrink: 0 },
+  chips: { gap: 8, paddingHorizontal: SPACING.md, paddingVertical: 6, alignItems: "center" },
+  chip: { minHeight: 34, paddingHorizontal: 14, paddingVertical: 6, borderRadius: RADII.full, backgroundColor: COLORS.canvasAlt, borderWidth: 1, borderColor: COLORS.borderDefault, justifyContent: "center", alignItems: "center" },
+  chipText: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, color: COLORS.inkPrimary },
+  feed: { padding: SPACING.md, paddingTop: 6, paddingBottom: 180, gap: 12 },
   empty: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.inkSecondary, textAlign: "center", marginTop: 24 },
 });

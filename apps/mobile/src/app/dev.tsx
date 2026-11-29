@@ -12,16 +12,31 @@ import { COLORS, FONTS, SPACING } from "@/theme/tokens";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
 
 const SMOKE_VOICE_PHRASES = [
-  "Suresh ka 200 udhaar likh do",
-  "Suresh ne 500 de diye",
-  "Sureshla don sho udhari lihi",
+  "chawal kitna bacha hai",
+  "kya kya khatam ho raha hai",
+  "chawal ka stock 20 kilo kar do",
+  "2 kilo chawal aur 1 tel cash mein bika",
+  "cheeni ka rate kya hai",
+  "naya vendor jodo Balaji Traders, number 9876543210, chawal aur dal deta hai",
+  "Gupta Traders ko 20 kilo chawal aur 10 litre tel ka order bhejo",
+  "jo kam hai woh mangwa lo",
+  "Gupta Traders ka number kya hai",
+  "naya customer jodo Vikram, 9820012345",
+  "Suresh ka number badlo 9811122233",
+  "Suresh ka dedh sau udhaar likh do",
+  "Deepak ne paanch sau de diye",
+  "sabse zyada udhaar kiska hai",
+  "Vedant ko reminder bhejo",
   "500 aaya kya?",
-  "Deepak ka kitna baaki hai?",
-  "aaj kitna bika?",
-  "kal ke liye kya mangwana hai?",
-  "kaun customer nahi aa raha?",
+  "Amit se 600 aaye nahi, reminder bhejo",
+  "aaj kitna bika aur UPI kitna hai",
   "aaj ka hisaab sunao",
-  "340 aaya kya",
+  "Mehta ji kab aaye the",
+  "kya sujhav hain",
+  "haan",
+  "wapas karo",
+  "chawal kitna hai aur Suresh ka 200 udhaar likho",
+  "Sureshla don sho udhari lihi",
 ];
 
 const exampleBodies: Record<string, unknown> = {
@@ -69,6 +84,7 @@ export default function DevScreen() {
   const [running, setRunning] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState<string | null>(null);
   const [voiceOutput, setVoiceOutput] = useState<VoiceCommandResponse | { error: string } | null>(null);
+  const [devSessionId, setDevSessionId] = useState<string | undefined>(undefined);
 
   const readHealth = async () => {
     setHealthBusy(true);
@@ -80,7 +96,8 @@ export default function DevScreen() {
   const runVoicePhrase = async (phrase: string) => {
     setVoiceBusy(phrase);
     try {
-      const out = await api.voiceTextCommand(phrase, undefined, true);
+      const out = await api.voiceTextCommand(phrase, undefined, true, { sessionId: devSessionId });
+      if (out.sessionId) setDevSessionId(out.sessionId);
       setVoiceOutput(out);
     } catch (error) {
       setVoiceOutput({ error: error instanceof Error ? error.message : String(error) });
@@ -197,10 +214,19 @@ export default function DevScreen() {
           <Text selectable style={styles.json}>{health === null ? "Tap Check to call /health" : JSON.stringify(health, null, 2)}</Text>
         </Card>
 
-        {/* Voice Test Phrases */}
+        {/* Test commands (25 samples) */}
         <Card>
-          <Text style={styles.heading}>Voice smoke test phrases</Text>
-          <Text style={styles.caption}>Tap a phrase to send {"{ text }"} to POST /voice/command and view timings.</Text>
+          <View style={styles.row}>
+            <Text style={styles.heading}>Test commands (25)</Text>
+            {devSessionId && (
+              <SecondaryButton
+                title="Reset session"
+                onPress={() => setDevSessionId(undefined)}
+                style={styles.smallButton}
+              />
+            )}
+          </View>
+          <Text style={styles.caption}>Tap a sample command to call POST /voice/command (with session) and inspect actions & timings.</Text>
           <View style={styles.phrasesWrap}>
             {SMOKE_VOICE_PHRASES.map((phrase) => (
               <Pressable
@@ -222,7 +248,7 @@ export default function DevScreen() {
               ) : (
                 <>
                   <Text style={styles.timingLine}>
-                    {`total: ${voiceOutput.timings.totalMs}ms · stt: ${voiceOutput.timings.sttMs}ms · llm: ${voiceOutput.timings.llmMs}ms · action: ${voiceOutput.timings.actionMs}ms · tts: ${voiceOutput.timings.ttsMs}ms`}
+                    {`total: ${voiceOutput.timings.totalMs}ms · llm: ${voiceOutput.timings.llmMs}ms · action: ${voiceOutput.timings.actionMs}ms · actions: ${voiceOutput.actions?.map((a) => `${a.type}:${a.status}`).join(", ")}`}
                   </Text>
                   <Text style={styles.caption}>
                     {`${voiceOutput.intent.intent} (${voiceOutput.intentSource}) → ${voiceOutput.replyText}`}

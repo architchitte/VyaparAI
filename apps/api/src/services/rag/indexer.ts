@@ -152,6 +152,7 @@ async function buildCustomerDocs(merchantId: string, customerId?: string): Promi
       select id, name, phone, language, opted_in, is_staff, last_contacted_at
       from customers
       where merchant_id = ${merchantId}
+        and not archived
         ${customerId ? db`and id = ${customerId}` : db``}
       order by name`,
     db<{ customer_id: string; visit_days: number; usual_gap: number | null; days_since: number | null; monthly_spend: number; avg_bill: number; last_visit: string | null }[]>`

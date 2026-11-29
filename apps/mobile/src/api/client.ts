@@ -56,6 +56,10 @@ import {
   type DeleteResult,
   type Merchant,
   type MerchantBody,
+  type VoiceRequestContext,
+  type ConfirmDraftResponse,
+  type CancelDraftResponse,
+  type UndoLastResponse,
 } from "./types";
 
 let baseUrlOverride: string | null = null;
@@ -251,13 +255,27 @@ export const api = {
   merchant: () => request<Merchant>("/merchant"),
   updateMerchant: (body: Partial<MerchantBody>) => request<Merchant>("/merchant", { method: "PATCH", body: JSON.stringify(body) }),
 
-  voiceTextCommand: (text: string, language?: AppLanguage, tts = true) =>
+  voiceTextCommand: (
+    text: string,
+    language?: AppLanguage,
+    tts = true,
+    opts?: { sessionId?: string; context?: VoiceRequestContext },
+  ) =>
     request<VoiceCommandResponse>("/voice/command", {
       method: "POST",
-      body: JSON.stringify({ text, ...(language ? { language } : {}), tts }),
+      body: JSON.stringify({
+        text,
+        ...(language ? { language } : {}),
+        tts,
+        ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}),
+        ...(opts?.context ? { context: opts.context } : {}),
+      }),
     }),
 
-  voiceAudioCommand: async (audioUri: string, opts?: { language?: AppLanguage; text?: string; tts?: boolean }) => {
+  voiceAudioCommand: async (
+    audioUri: string,
+    opts?: { language?: AppLanguage; text?: string; tts?: boolean; sessionId?: string; context?: VoiceRequestContext },
+  ) => {
     const form = new FormData();
     if (Platform.OS === "web") {
       const resp = await fetch(audioUri);
@@ -276,9 +294,29 @@ export const api = {
     }
     if (opts?.language) form.append("language", opts.language);
     if (opts?.text) form.append("text", opts.text);
+    if (opts?.sessionId) form.append("sessionId", opts.sessionId);
+    if (opts?.context) form.append("context", JSON.stringify(opts.context));
     form.append("tts", String(opts?.tts ?? true));
     return request<VoiceCommandResponse>("/voice/command", { method: "POST", body: form });
   },
+
+  confirmVoiceDraft: (draftId: string, edits?: Record<string, unknown>) =>
+    request<ConfirmDraftResponse>("/voice/confirm", {
+      method: "POST",
+      body: JSON.stringify({ draftId, ...(edits ? { edits } : {}) }),
+    }),
+
+  cancelVoiceDraft: (draftId: string) =>
+    request<CancelDraftResponse>("/voice/cancel", {
+      method: "POST",
+      body: JSON.stringify({ draftId }),
+    }),
+
+  undoLastVoice: (sessionId?: string) =>
+    request<UndoLastResponse>("/voice/undo-last", {
+      method: "POST",
+      body: JSON.stringify(sessionId ? { sessionId } : {}),
+    }),
 
   tts: (text: string, language: AppLanguage = "hi") =>
     request<TtsResponse>("/voice/tts", { method: "POST", body: JSON.stringify({ text, language }) }),
@@ -291,6 +329,11 @@ export const api = {
   proposeRegulars: (customerIds: string[]) => request<ProposalIdsResponse>("/regulars/propose", { method: "POST", body: JSON.stringify({ customerIds }) }),
   restock: () => request<RestockResponse>("/restock"),
   proposeRestock: (items: { itemId: string; qty: number }[]) => request<ProposalIdsResponse>("/restock/propose", { method: "POST", body: JSON.stringify({ items }) }),
+  restockOrder: (body: { vendorId: string; qty: number; itemId?: string; newItem?: { name: string; unit?: string; category?: string } }) =>
+    request<{ proposalId: string; status: string; supplierName: string; itemId: string; itemName: string; qty: number; unit: string; messagePreview: string }>(
+      "/restock/order",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   restockReceived: (proposalId: string) => request<RestockReceivedResult>(`/restock/${encodeURIComponent(proposalId)}/received`, { method: "POST" }),
   briefing: (refresh = false) => request<BriefingResponse>(`/briefing/today${refresh ? "?refresh=true" : ""}`),
   briefingAudio: () => request<BriefingAudioResponse>("/briefing/today/audio"),

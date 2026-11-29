@@ -77,7 +77,7 @@ export async function scanOverdue(merchant: MerchantContext): Promise<{ created:
            (c.last_contacted_at is not null and c.last_contacted_at > now() - make_interval(days => ${RECONTACT_DAYS})) as contacted_recently
     from khata_balances(${merchant.id}) k
     join customers c on c.id = k.customer_id and c.merchant_id = ${merchant.id}
-    where k.balance > 0 and k.days_overdue > ${OVERDUE_DAYS} and c.opted_in and c.phone is not null and not c.is_staff
+    where k.balance > 0 and k.days_overdue > ${OVERDUE_DAYS} and c.opted_in and c.phone is not null and not c.is_staff and not c.archived
     order by k.balance * k.days_overdue desc`;
   const active = await activeReminders(merchant.id);
   const oldest = await oldestOverdueDays(merchant.id);

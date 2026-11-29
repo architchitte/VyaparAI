@@ -217,7 +217,7 @@ const en = {
     totalDueCustomers: (count: number) => `TOTAL DUE (${count} CUSTOMERS)`,
     openKhata: "Open Khata",
     enterAmountPlaceholder: "Enter amount (₹)",
-    openScreen: (screen: "restock" | "regulars" | "briefing" | "khata") => {
+    openScreen: (screen: string) => {
       switch (screen) {
         case "restock":
           return "Open Restock";
@@ -227,6 +227,26 @@ const en = {
           return "Open Evening Briefing";
         case "khata":
           return "Open Khata";
+        case "inventory":
+          return "Open Inventory";
+        case "vendors":
+          return "Open Vendors";
+        case "suggestions":
+          return "Open Suggestions";
+        case "loan":
+          return "Open Loan Score";
+        case "dashboard":
+          return "Open Dashboard";
+        case "profile":
+          return "Open Profile";
+        case "audit":
+          return "Open Audit Log";
+        case "payment-check":
+          return "Open Payment Check";
+        case "home":
+          return "Open Home";
+        default:
+          return `Open ${screen}`;
       }
     },
     intentLabels: {
@@ -775,7 +795,7 @@ const hi: TranslationDict = {
     totalDueCustomers: (count: number) => `कुल बाकी (${count} ग्राहक)`,
     openKhata: "खाता देखें",
     enterAmountPlaceholder: "रकम दर्ज करें (₹)",
-    openScreen: (screen: "restock" | "regulars" | "briefing" | "khata") => {
+    openScreen: (screen: string) => {
       switch (screen) {
         case "restock":
           return "रीस्टॉक खोलें";
@@ -785,6 +805,26 @@ const hi: TranslationDict = {
           return "शाम की रिपोर्ट खोलें";
         case "khata":
           return "खाता खोलें";
+        case "inventory":
+          return "इन्वेंटरी खोलें";
+        case "vendors":
+          return "सप्लायर खोलें";
+        case "suggestions":
+          return "सुझाव खोलें";
+        case "loan":
+          return "लोन स्कोर खोलें";
+        case "dashboard":
+          return "डैशबोर्ड खोलें";
+        case "profile":
+          return "दुकान प्रोफ़ाइल खोलें";
+        case "audit":
+          return "ऑडिट लॉग खोलें";
+        case "payment-check":
+          return "पेमेंट जाँच खोलें";
+        case "home":
+          return "होम खोलें";
+        default:
+          return `${screen} खोलें`;
       }
     },
     intentLabels: {

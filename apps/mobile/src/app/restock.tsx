@@ -1,16 +1,25 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import {
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useApproveProposal, useProposeRestock, useRestock } from "@/api/hooks";
-import type { RestockItem, RestockResponse } from "@/api/types";
+import {
+  useApproveProposal,
+  useInventory,
+  useProposeRestock,
+  useRestock,
+  useRestockOrder,
+  useVendors,
+} from "@/api/hooks";
+import type { InventoryItem, RestockItem, RestockResponse } from "@/api/types";
 import { EditorialCard, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
 import {
   Amount,
@@ -19,6 +28,7 @@ import {
   EmptyState,
   ErrorState,
   PrimaryButton,
+  SecondaryButton,
   Skeleton,
   Tag,
   TextLink,
@@ -27,6 +37,7 @@ import {
   AlertTriangleIcon,
   CheckCircleIcon,
   KiteIllustrationSvg,
+  SearchIcon,
   StoreIcon,
 } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
@@ -36,6 +47,7 @@ import { formatINR } from "@/utils/format";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
 
 type SupplierGroup = RestockResponse["suppliers"][number];
+type RestockSectionFilter = "all" | "festive" | "database";
 
 const RestockSupplierSection = memo(function RestockSupplierSection({
   supplier,
@@ -84,11 +96,7 @@ const RestockSupplierSection = memo(function RestockSupplierSection({
 
             <View style={styles.itemBottomRow}>
               <Text style={styles.unitRateText}>
-                {unitRateFn(
-                  formatINR(item.unitCost),
-                  item.unit,
-                  Math.max(1, item.packSize || 1),
-                )}
+                {unitRateFn(formatINR(item.unitCost), item.unit, Math.max(1, item.packSize || 1))}
               </Text>
 
               <View style={styles.stepper}>
@@ -101,11 +109,9 @@ const RestockSupplierSection = memo(function RestockSupplierSection({
                 >
                   <Text style={styles.stepBtnText}>−</Text>
                 </Pressable>
-
                 <Text style={styles.stepQtyText}>
                   {qty} {item.unit}
                 </Text>
-
                 <Pressable
                   onPress={() => onStep(item, 1)}
                   accessibilityRole="button"
@@ -126,60 +132,108 @@ const RestockSupplierSection = memo(function RestockSupplierSection({
 export default function RestockScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { t, isHindi } = useTranslation();
   const { bumpDataVersion } = useApp();
+  const { t, isHindi } = useTranslation();
 
   const restockQuery = useRestock();
+  const inventoryQuery = useInventory();
+  const vendorsQuery = useVendors();
   const proposeMutation = useProposeRestock();
   const approveMutation = useApproveProposal();
+  const singleOrderMutation = useRestockOrder();
 
-
+  const [sectionFilter, setSectionFilter] = useState<RestockSectionFilter>("all");
+  const [dbSearch, setDbSearch] = useState("");
   const [qtyOverrides, setQtyOverrides] = useState<Record<string, number>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [sentSuppliers, setSentSuppliers] = useState<string[] | null>(null);
 
-  const data = restockQuery.data;
+  // Modal for ordering DB items that do not have a default supplier
+  const [manualItem, setManualItem] = useState<InventoryItem | null>(null);
+  const [manualVendorId, setManualVendorId] = useState<string | null>(null);
+  const [manualQty, setManualQty] = useState("10");
+  const [manualError, setManualError] = useState<string | null>(null);
 
-  const stepItemQty = useCallback((item: RestockItem, direction: -1 | 1) => {
-    const step = Math.max(1, item.packSize || 1);
+  useFocusEffect(
+    useCallback(() => {
+      void restockQuery.refetch();
+      void inventoryQuery.refetch();
+    }, [restockQuery, inventoryQuery]),
+  );
+
+  const data = restockQuery.data;
+  const allDbItems = inventoryQuery.data?.items ?? [];
+  const vendors = vendorsQuery.data?.vendors ?? [];
+
+  const recommendedById = useMemo(() => {
+    const map = new Map<string, { item: RestockItem; supplierName: string }>();
+    for (const sup of data?.suppliers ?? []) {
+      for (const it of sup.items) map.set(it.itemId, { item: it, supplierName: sup.name });
+    }
+    return map;
+  }, [data]);
+
+  const stepFestiveQty = useCallback((item: RestockItem, direction: -1 | 1) => {
     hapticLight();
-    setSubmitError(null);
+    const step = Math.max(1, item.packSize || 1);
     setQtyOverrides((prev) => {
       const current = prev[item.itemId] ?? item.suggestedQty;
-      return { ...prev, [item.itemId]: Math.max(0, current + direction * step) };
+      const next = Math.max(0, current + direction * step);
+      return { ...prev, [item.itemId]: next };
     });
   }, []);
 
-  const { supplierTotals, grandTotal, selectedItems, orderedSupplierNames } = useMemo(() => {
-    if (!data) {
-      return {
-        supplierTotals: {} as Record<string, number>,
-        grandTotal: 0,
-        selectedItems: [] as { itemId: string; qty: number }[],
-        orderedSupplierNames: [] as string[],
-      };
-    }
+  const stepDbQty = useCallback(
+    (item: InventoryItem, direction: -1 | 1) => {
+      hapticLight();
+      const step = Math.max(1, item.packSize || 1);
+      const rec = recommendedById.get(item.id)?.item.suggestedQty ?? 0;
+      setQtyOverrides((prev) => {
+        const current = prev[item.id] ?? rec;
+        const next = Math.max(0, current + direction * step);
+        return { ...prev, [item.id]: next };
+      });
+    },
+    [recommendedById],
+  );
 
+  const filteredDbItems = useMemo(() => {
+    const q = dbSearch.trim().toLowerCase();
+    return allDbItems.filter(
+      (i) => !q || i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q) || (i.vendorName ?? "").toLowerCase().includes(q),
+    );
+  }, [allDbItems, dbSearch]);
+
+  const { supplierTotals, grandTotal, selectedItems, orderedSupplierNames } = useMemo(() => {
     const totals: Record<string, number> = {};
     const itemsToOrder: { itemId: string; qty: number }[] = [];
-    const supNames: string[] = [];
+    const supNames = new Set<string>();
     let grand = 0;
 
-    for (const sup of data.suppliers) {
-      let sub = 0;
-      let hasItem = false;
+    for (const item of allDbItems) {
+      if (!item.vendorId) continue;
+      const rec = recommendedById.get(item.id)?.item;
+      const q = qtyOverrides[item.id] ?? rec?.suggestedQty ?? 0;
+      if (q <= 0) continue;
+      const cost = rec?.unitCost ?? item.costPrice ?? 0;
+      const lineTotal = q * cost;
+      itemsToOrder.push({ itemId: item.id, qty: q });
+      grand += lineTotal;
+      totals[item.vendorId] = (totals[item.vendorId] ?? 0) + lineTotal;
+      if (item.vendorName) supNames.add(item.vendorName);
+    }
+
+    // Also count any recommended items not yet in allDbItems (fallback)
+    for (const sup of data?.suppliers ?? []) {
       for (const item of sup.items) {
+        if (allDbItems.some((dbIt) => dbIt.id === item.itemId)) continue;
         const q = qtyOverrides[item.itemId] ?? item.suggestedQty;
-        sub += q * item.unitCost;
-        if (q > 0) {
-          itemsToOrder.push({ itemId: item.itemId, qty: q });
-          hasItem = true;
-        }
-      }
-      totals[sup.supplierId] = sub;
-      grand += sub;
-      if (hasItem) {
-        supNames.push(sup.name);
+        if (q <= 0) continue;
+        const lineTotal = q * item.unitCost;
+        itemsToOrder.push({ itemId: item.itemId, qty: q });
+        grand += lineTotal;
+        totals[sup.supplierId] = (totals[sup.supplierId] ?? 0) + lineTotal;
+        supNames.add(sup.name);
       }
     }
 
@@ -187,9 +241,9 @@ export default function RestockScreen() {
       supplierTotals: totals,
       grandTotal: grand,
       selectedItems: itemsToOrder,
-      orderedSupplierNames: supNames,
+      orderedSupplierNames: [...supNames],
     };
-  }, [data, qtyOverrides]);
+  }, [allDbItems, data, recommendedById, qtyOverrides]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -216,52 +270,214 @@ export default function RestockScreen() {
     }
   };
 
+  const handleManualVendorOrder = async () => {
+    if (!manualItem || !manualVendorId) {
+      setManualError(isHindi ? "सप्लायर चुनें" : "Select a supplier");
+      return;
+    }
+    const qty = Number(manualQty);
+    if (!(qty > 0)) {
+      setManualError(isHindi ? "सही मात्रा लिखें" : "Enter valid quantity");
+      return;
+    }
+    setManualError(null);
+    try {
+      const out = await singleOrderMutation.mutateAsync({
+        vendorId: manualVendorId,
+        itemId: manualItem.id,
+        qty,
+      });
+      hapticSuccess();
+      bumpDataVersion();
+      setManualItem(null);
+      setSentSuppliers([out.supplierName]);
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : t.restock.approveError);
+    }
+  };
+
+  const selectAllLowStock = () => {
+    hapticLight();
+    setQtyOverrides((prev) => {
+      const next = { ...prev };
+      for (const item of allDbItems) {
+        if (item.vendorId && item.status === "low" && (next[item.id] ?? 0) === 0) {
+          const pack = Math.max(1, item.packSize || 1);
+          next[item.id] = Math.max(pack, Math.ceil(Math.max(item.dailyAvg * 7, pack) / pack) * pack);
+        }
+      }
+      return next;
+    });
+  };
+
   const isSubmitting = proposeMutation.isPending || approveMutation.isPending;
   const cashAvailable = data?.cashAvailable ?? 0;
   const overCash = grandTotal > cashAvailable;
+  const showFestive = sectionFilter === "all" || sectionFilter === "festive";
+  const showAllDb = sectionFilter === "all" || sectionFilter === "database";
 
-  const listHeader = data ? (
-    data.festival ? (
-      <EditorialCard style={styles.festivalBanner} borderColor={COLORS.saffron}>
-        <View style={styles.festivalRow}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text
-              style={[
-                styles.festivalTitle,
-                { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-              ]}
-            >
-              {t.restock.festivalSoon(data.festival.name, data.festival.daysLeft)}
+  const listHeader = (
+    <View style={{ gap: SPACING.md }}>
+      {/* Section switcher: Festive & Smart vs All DB Items */}
+      <View style={styles.segmentRow}>
+        {([
+          ["all", isHindi ? "दोनों / All" : "Festive + All DB"],
+          ["festive", isHindi ? "त्यौहार सुझाव" : "Festive Section"],
+          ["database", isHindi ? `सभी आइटम (${allDbItems.length})` : `All DB Items (${allDbItems.length})`],
+        ] as const).map(([key, label]) => (
+          <Pressable
+            key={key}
+            onPress={() => setSectionFilter(key)}
+            style={[styles.segmentBtn, sectionFilter === key && styles.segmentBtnActive]}
+          >
+            <Text style={[styles.segmentText, sectionFilter === key && styles.segmentTextActive]} numberOfLines={1}>
+              {label}
             </Text>
-            <Text style={styles.festivalSub}>{t.restock.orderBy(data.festival.orderBy)}</Text>
-          </View>
-          <KiteIllustrationSvg size={58} />
-        </View>
-      </EditorialCard>
-    ) : (
-      <EditorialCard style={styles.noFestivalBanner}>
-        <Text style={styles.noFestivalText}>{t.restock.noFestivalBanner}</Text>
-      </EditorialCard>
-    )
-  ) : null;
+          </Pressable>
+        ))}
+      </View>
 
-  const listFooter =
-    data && data.deadStock.length > 0 ? (
-      <EditorialCard style={styles.deadStockCard} borderColor={COLORS.borderStrong}>
-        <BilingualLabel hi="मत मंगवाओ" en="Don't reorder" />
-        <View style={styles.deadStockList}>
-          {data.deadStock.map((dead) => (
-            <View key={dead.itemId} style={styles.deadRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.deadName}>{dead.name}</Text>
-                <Text style={styles.deadMeta}>{t.restock.deadStockQty(dead.stock)}</Text>
+      {showFestive && data && (
+        <View style={{ gap: SPACING.sm }}>
+          <BilingualLabel hi="खंड 1: त्यौहार एवं स्मार्ट रीस्टॉक" en="Section 1: Festive & Recommended Restock" />
+          {data.festival ? (
+            <EditorialCard style={styles.festivalBanner} borderColor={COLORS.saffron}>
+              <View style={styles.festivalRow}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={[styles.festivalTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
+                    {t.restock.festivalSoon(data.festival.name, data.festival.daysLeft)}
+                  </Text>
+                  <Text style={styles.festivalSub}>{t.restock.orderBy(data.festival.orderBy)}</Text>
+                </View>
+                <KiteIllustrationSvg size={58} />
               </View>
-              <Tag label={t.restock.deadStockTag(dead.daysSinceLastSale)} tone="neutral" />
-            </View>
-          ))}
+            </EditorialCard>
+          ) : (
+            <EditorialCard style={styles.noFestivalBanner}>
+              <Text style={styles.noFestivalText}>{t.restock.noFestivalBanner}</Text>
+            </EditorialCard>
+          )}
         </View>
-      </EditorialCard>
-    ) : null;
+      )}
+    </View>
+  );
+
+  const listFooter = (
+    <View style={{ gap: SPACING.md, marginTop: SPACING.xs }}>
+      {showFestive && data && data.deadStock.length > 0 && (
+        <EditorialCard style={styles.deadStockCard} borderColor={COLORS.borderStrong}>
+          <BilingualLabel hi="मत मंगवाओ" en="Don't reorder" />
+          <View style={styles.deadStockList}>
+            {data.deadStock.map((dead) => (
+              <View key={dead.itemId} style={styles.deadRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.deadName}>{dead.name}</Text>
+                  <Text style={styles.deadMeta}>{t.restock.deadStockQty(dead.stock)}</Text>
+                </View>
+                <Tag label={t.restock.deadStockTag(dead.daysSinceLastSale)} tone="neutral" />
+              </View>
+            ))}
+          </View>
+        </EditorialCard>
+      )}
+
+      {showAllDb && (
+        <View style={{ gap: SPACING.sm }}>
+          <View style={styles.dbSectionHead}>
+            <View style={{ flex: 1 }}>
+              <BilingualLabel
+                hi="खंड 2: डेटाबेस के सभी आइटम"
+                en="Section 2: All Database Items"
+              />
+            </View>
+            <Pressable onPress={selectAllLowStock} style={styles.quickSelectBtn}>
+              <Text style={styles.quickSelectText}>
+                {isHindi ? "+ कम स्टॉक भरें" : "+ Fill Low Stock"}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.searchWrap}>
+            <SearchIcon size={18} color={COLORS.inkMuted} />
+            <TextInput
+              value={dbSearch}
+              onChangeText={setDbSearch}
+              placeholder={isHindi ? "डेटाबेस से कोई भी आइटम चुनें…" : "Search any item in database…"}
+              placeholderTextColor={COLORS.inkMuted}
+              style={styles.searchInput}
+            />
+          </View>
+
+          {filteredDbItems.length === 0 ? (
+            <EmptyState title={isHindi ? "कोई आइटम नहीं मिला" : "No database items found"} />
+          ) : (
+            filteredDbItems.map((item) => {
+              const rec = recommendedById.get(item.id)?.item;
+              const qty = qtyOverrides[item.id] ?? rec?.suggestedQty ?? 0;
+              const lineTotal = qty * (rec?.unitCost ?? item.costPrice ?? 0);
+              const statusTone = item.status === "low" ? "red" : item.status === "dead" ? "saffron" : "neutral";
+
+              return (
+                <EditorialCard key={item.id} style={styles.itemCard} borderColor={qty > 0 ? COLORS.primary : COLORS.borderDefault}>
+                  <View style={styles.itemTopRow}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <Text style={styles.itemName}>{item.name}</Text>
+                        {item.status !== "ok" && (
+                          <Chip tone={statusTone} label={item.status === "low" ? (isHindi ? "कम" : "Low") : (isHindi ? "धीमा" : "Dead")} />
+                        )}
+                        {rec && <Chip tone="green" label={isHindi ? "त्यौहार सुझाव" : "Festive"} />}
+                      </View>
+                      <Text style={styles.stockLine}>
+                        {isHindi ? "मौजूदा" : "In stock"}: {item.stock} {item.unit} ·{" "}
+                        {item.vendorName ?? (isHindi ? "कोई डिफ़ॉल्ट सप्लायर नहीं" : "No default vendor")}
+                      </Text>
+                    </View>
+                    {qty > 0 && <Amount value={lineTotal} size={16} />}
+                  </View>
+
+                  <View style={styles.itemBottomRow}>
+                    <Text style={styles.unitRateText}>
+                      {t.restock.unitRate(formatINR(item.costPrice ?? 0), item.unit, Math.max(1, item.packSize || 1))}
+                    </Text>
+
+                    {item.vendorId ? (
+                      <View style={styles.stepper}>
+                        <Pressable
+                          onPress={() => stepDbQty(item, -1)}
+                          disabled={qty === 0}
+                          style={[styles.stepBtn, qty === 0 && styles.stepBtnDisabled]}
+                        >
+                          <Text style={styles.stepBtnText}>−</Text>
+                        </Pressable>
+                        <Text style={styles.stepQtyText}>
+                          {qty} {item.unit}
+                        </Text>
+                        <Pressable onPress={() => stepDbQty(item, 1)} style={styles.stepBtn}>
+                          <Text style={styles.stepBtnText}>+</Text>
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <SecondaryButton
+                        title={isHindi ? "सप्लायर से मँगवाएँ" : "Order via Vendor"}
+                        onPress={() => {
+                          setManualError(null);
+                          setManualVendorId(vendors[0]?.id ?? null);
+                          setManualQty(String(Math.max(1, item.packSize || 1) * 5));
+                          setManualItem(item);
+                        }}
+                        style={{ paddingHorizontal: 12, minHeight: 38, width: "auto" }}
+                      />
+                    )}
+                  </View>
+                </EditorialCard>
+              );
+            })
+          )}
+        </View>
+      )}
+    </View>
+  );
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -269,6 +485,11 @@ export default function RestockScreen() {
         title={t.restock.title}
         subtitle={t.restock.subtitle}
         onBack={handleBack}
+        right={
+          <Pressable onPress={() => router.push("/inventory")} style={styles.inventoryLinkBtn}>
+            <Text style={styles.inventoryLinkText}>{isHindi ? "इन्वेंटरी →" : "Inventory →"}</Text>
+          </Pressable>
+        }
       />
 
       {sentSuppliers !== null ? (
@@ -277,12 +498,7 @@ export default function RestockScreen() {
             <View style={styles.successIconBadge}>
               <CheckCircleIcon size={40} color={COLORS.moneyIn} />
             </View>
-            <Text
-              style={[
-                styles.successTitle,
-                { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-              ]}
-            >
+            <Text style={[styles.successTitle, { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold }]}>
               {t.restock.orderSentTitle}
             </Text>
             <Text style={styles.successBody}>{t.restock.orderSentBody(sentSuppliers)}</Text>
@@ -291,16 +507,12 @@ export default function RestockScreen() {
                 <Chip key={supName} label={`${supName} ✓`} tone="green" />
               ))}
             </View>
-            <PrimaryButton
-              title={t.restock.doneBackHome}
-              onPress={handleBack}
-              style={{ marginTop: SPACING.sm }}
-            />
+            <PrimaryButton title={t.restock.doneBackHome} onPress={handleBack} style={{ marginTop: SPACING.sm }} />
           </EditorialCard>
         </View>
       ) : (
         <>
-          {restockQuery.isLoading ? (
+          {(restockQuery.isLoading || inventoryQuery.isLoading) && !data ? (
             <View style={styles.content}>
               <Skeleton height={96} />
               <Skeleton height={160} />
@@ -311,7 +523,10 @@ export default function RestockScreen() {
               <ErrorState
                 title={t.restock.loadError}
                 detail={restockQuery.error instanceof Error ? restockQuery.error.message : undefined}
-                onRetry={() => void restockQuery.refetch()}
+                onRetry={() => {
+                  void restockQuery.refetch();
+                  void inventoryQuery.refetch();
+                }}
               />
             </View>
           ) : !data ? (
@@ -320,19 +535,25 @@ export default function RestockScreen() {
             </View>
           ) : (
             <FlatList
-              data={data.suppliers}
+              data={showFestive ? data.suppliers : []}
               keyExtractor={(item) => item.supplierId}
               contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
               refreshControl={
                 <RefreshControl
-                  refreshing={restockQuery.isRefetching}
-                  onRefresh={() => void restockQuery.refetch()}
+                  refreshing={restockQuery.isRefetching || inventoryQuery.isRefetching}
+                  onRefresh={() => {
+                    void restockQuery.refetch();
+                    void inventoryQuery.refetch();
+                  }}
                   tintColor={COLORS.primary}
                 />
               }
-              ListHeaderComponent={listHeader ?? undefined}
-              ListFooterComponent={listFooter ?? undefined}
-              ListEmptyComponent={<EmptyState title={t.restock.empty} />}
+              ListHeaderComponent={listHeader}
+              ListFooterComponent={listFooter}
+              ListEmptyComponent={
+                showFestive ? <EmptyState title={t.restock.empty} /> : undefined
+              }
               renderItem={({ item }) => (
                 <RestockSupplierSection
                   supplier={item}
@@ -341,23 +562,19 @@ export default function RestockScreen() {
                   qtyOverrides={qtyOverrides}
                   stockLineFn={t.restock.stockLine}
                   unitRateFn={t.restock.unitRate}
-                  onStep={stepItemQty}
+                  onStep={stepFestiveQty}
                 />
               )}
             />
           )}
 
           {data && (
-            <View
-              style={[
-                styles.footer,
-                { paddingBottom: Math.max(insets.bottom, SPACING.md) },
-              ]}
-            >
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, SPACING.md) }]}>
               <View style={[styles.cashBar, overCash && styles.cashBarWarn]}>
                 {overCash && <AlertTriangleIcon size={16} color={COLORS.errorInk} />}
                 <Text style={[styles.cashBarText, overCash && styles.cashBarTextWarn]}>
                   {t.restock.cashCheck(formatINR(grandTotal), formatINR(cashAvailable))}
+                  {selectedItems.length > 0 ? ` · ${selectedItems.length} items` : ""}
                 </Text>
               </View>
               {overCash && <Text style={styles.cashWarnNote}>{t.restock.cashOverWarning}</Text>}
@@ -375,13 +592,105 @@ export default function RestockScreen() {
           )}
         </>
       )}
+
+      {/* Order vendor-less DB item modal */}
+      <Modal visible={Boolean(manualItem)} transparent animationType="fade" onRequestClose={() => setManualItem(null)}>
+        <View style={styles.modalBackdrop}>
+          <EditorialCard style={{ gap: 12, backgroundColor: COLORS.white }} borderColor={COLORS.inkPrimary}>
+            <Text style={styles.supplierName}>
+              {isHindi ? "सप्लायर से ऑर्डर करें" : "Order from Vendor"} — {manualItem?.name}
+            </Text>
+            <View style={{ gap: 6 }}>
+              <Text style={styles.stockLine}>{isHindi ? "सप्लायर चुनें" : "Pick supplier"}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {vendors.map((v) => (
+                  <Pressable
+                    key={v.id}
+                    onPress={() => setManualVendorId(v.id)}
+                    style={[styles.segmentBtn, manualVendorId === v.id && styles.segmentBtnActive, { flex: 0, paddingHorizontal: 12 }]}
+                  >
+                    <Text style={[styles.segmentText, manualVendorId === v.id && styles.segmentTextActive]}>{v.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+            <View style={{ gap: 4 }}>
+              <Text style={styles.stockLine}>
+                {isHindi ? `मात्रा (${manualItem?.unit ?? ""})` : `Quantity (${manualItem?.unit ?? ""})`}
+              </Text>
+              <TextInput
+                value={manualQty}
+                onChangeText={setManualQty}
+                keyboardType="numeric"
+                style={styles.modalInput}
+              />
+            </View>
+            {manualError && <Text style={styles.cashWarnNote}>{manualError}</Text>}
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <SecondaryButton title={isHindi ? "रद्द करें" : "Cancel"} onPress={() => setManualItem(null)} style={{ flex: 1, width: "auto" }} />
+              <PrimaryButton
+                title={isHindi ? "ऑर्डर भेजें" : "Send Order"}
+                loading={singleOrderMutation.isPending}
+                onPress={() => void handleManualVendorOrder()}
+                style={{ flex: 1.3, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.canvasPrimary },
-  content: { padding: SPACING.md, paddingBottom: 200, gap: SPACING.md },
+  content: { padding: SPACING.md, paddingBottom: 210, gap: SPACING.md },
+  inventoryLinkBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.canvasAlt,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  inventoryLinkText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkPrimary },
+  segmentRow: { flexDirection: "row", gap: 6 },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+    backgroundColor: COLORS.canvasAlt,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  segmentBtnActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  segmentText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkSecondary },
+  segmentTextActive: { color: COLORS.white },
+  dbSectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  quickSelectBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.saffron,
+  },
+  quickSelectText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.accentInk },
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15, color: COLORS.inkPrimary },
   festivalBanner: { backgroundColor: COLORS.accentSoft },
   festivalRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
   festivalTitle: { fontSize: 18, lineHeight: 24, color: COLORS.accentInk },
@@ -424,4 +733,7 @@ const styles = StyleSheet.create({
   successTitle: { fontSize: 24, color: COLORS.successInk, textAlign: "center" },
   successBody: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22, color: COLORS.inkSecondary, textAlign: "center" },
   supplierChipWrap: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 4 },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: SPACING.md },
+  modalCard: { backgroundColor: COLORS.white },
+  modalInput: { minHeight: 42, borderRadius: RADII.md, borderWidth: 1, borderColor: COLORS.borderStrong, backgroundColor: COLORS.white, paddingHorizontal: 10, fontFamily: FONTS.regular, fontSize: 15, color: COLORS.inkPrimary },
 });

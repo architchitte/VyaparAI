@@ -1,23 +1,20 @@
 /**
- * One voice command: audio → Sarvam STT → the LLM intent → services → reply template → Sarvam TTS.
- * Typed / MOCK_VOICE input skips STT. TTS failures never fail the command (the app can use
- * on-device speech instead).
+ * One voice command: audio → Sarvam STT → fast YES/NO or LLM/rules multi-action plan →
+ * session/drafts/services → reply template → TTS.
+ * Keeps legacy fields (intent, result, replyText) populated from actions[0] for backwards compatibility.
  */
 import { badRequest } from "../../lib/errors";
-import type { MerchantContext } from "../../lib/merchant";
 import { speak } from "../../lib/elevenlabs";
-import { transcribe, type AppLanguage } from "../../lib/sarvam";
 import { env } from "../../lib/env";
-import { handleIntent, type AgentResult, type NavigateTo } from "./handle";
-import { extractIntent, type Intent } from "./intent";
+import type { MerchantContext } from "../../lib/merchant";
+import { transcribe, type AppLanguage } from "../../lib/sarvam";
+import { handleCommandPlan } from "./handle";
+import { extractCommandPlan, toLegacyIntent } from "./intent";
 import { replies } from "./replies";
+import { getOrCreateSession } from "./sessions";
+import type { AgentActionResult, AgentResult, Intent, NavigateTo, VoiceRequestContext } from "./types";
 
-/** Longer replies are not synthesised (TTS time grows with length); the app speaks replyText on-device. */
 const TTS_MAX_CHARS = 90;
-/**
- * Whole-command budget. TTS gets what is left of it (at least TTS_MIN_MS, at most TTS_MAX_MS); past that the
- * reply comes back without audio and the app speaks replyText on-device. Keeps every command under ~4.5 s.
- */
 const TOTAL_BUDGET_MS = 4500;
 const TTS_MIN_MS = 1000;
 const TTS_MAX_MS = 2500;
@@ -27,13 +24,16 @@ export type VoiceInput = {
   text?: string;
   languageHint?: AppLanguage;
   tts: boolean;
+  sessionId?: string;
+  context?: VoiceRequestContext;
 };
 
 export type VoiceCommandResponse = {
   transcript: string;
-  /** True when Sarvam rejected the upload and it was converted to WAV with ffmpeg. */
   sttConverted: boolean;
   language: AppLanguage;
+  sessionId: string;
+  actions: AgentActionResult[];
   intent: Intent;
   intentSource: "llm" | "fallback";
   llmError?: { kind: string; message: string; retryAfterSec?: number };
@@ -43,7 +43,6 @@ export type VoiceCommandResponse = {
   replyAudioBase64: string | null;
   replyAudioMimeType: string | null;
   ttsError?: string;
-  /** Why no server audio was made: "too_long" (speak replyText on-device) or "disabled". */
   ttsSkipped?: "too_long" | "disabled";
   navigateTo?: NavigateTo;
   timings: { sttMs: number; llmMs: number; actionMs: number; ttsMs: number; totalMs: number };
@@ -67,36 +66,55 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
   }
   if (!input.audio && !transcript) throw badRequest("AUDIO_OR_TEXT_REQUIRED", "Send an 'audio' file or a 'text' field");
 
-  // 2) Text → intent (the LLM, falling back to rules)
-  let intent: Intent;
+  const session = await getOrCreateSession(merchant.id, input.sessionId);
+
+  // 2) Text → multi-action plan (fast YES/NO or LLM + fallback rules)
+  let plan: Awaited<ReturnType<typeof extractCommandPlan>>["plan"];
   let intentSource: "llm" | "fallback" = "fallback";
   let llmError: VoiceCommandResponse["llmError"];
   if (transcript) {
-    const extracted = await extractIntent(transcript);
-    intent = extracted.intent;
+    const extracted = await extractCommandPlan(transcript);
+    plan = extracted.plan;
     intentSource = extracted.source;
     llmError = extracted.llmError;
     timings.llmMs = extracted.llmMs;
   } else {
-    intent = { intent: "unknown", language: sttLanguage ?? "hi", confidence: 0 }; // silence / noise
+    plan = { language: sttLanguage ?? "hi", actions: [{ type: "unknown", confidence: 0 }] };
   }
 
-  // 3) Intent → services (read-only) → reply
+  // 3) Plan → session / draft / services
   const t3 = Date.now();
-  const outcome = transcript
-    ? await handleIntent(merchant, intent, transcript)
-    : { result: { kind: "unknown" as const }, reply: replies(intent.language).unknown() };
+  let actions: AgentActionResult[];
+  let legacyResult: AgentResult;
+  let replyText: string;
+  let replySpeech: string;
+  let navigateTo: NavigateTo | undefined;
+
+  if (transcript) {
+    const handled = await handleCommandPlan(merchant, session, plan, transcript, input.context);
+    actions = handled.actions;
+    legacyResult = handled.legacyResult;
+    replyText = handled.replyText;
+    replySpeech = handled.replySpeech;
+    navigateTo = handled.navigateTo;
+  } else {
+    const u = replies(plan.language).unknown();
+    actions = [{ type: "unknown", status: "done", replyText: u.text, replySpeech: u.speech }];
+    legacyResult = { kind: "unknown" };
+    replyText = u.text;
+    replySpeech = u.speech;
+  }
   timings.actionMs = Date.now() - t3;
 
   // 4) Reply → speech
   let audio: { audioBase64: string | null; mimeType: string | null } = { audioBase64: null, mimeType: null };
   let ttsError: string | undefined;
-  const ttsSkipped = !input.tts || env.MOCK_VOICE ? "disabled" : outcome.reply.speech.length > TTS_MAX_CHARS ? "too_long" : undefined;
+  const ttsSkipped = !input.tts || env.MOCK_VOICE ? "disabled" : replySpeech.length > TTS_MAX_CHARS ? "too_long" : undefined;
   if (!ttsSkipped) {
     const t4 = Date.now();
     try {
       const budget = Math.min(TTS_MAX_MS, Math.max(TTS_MIN_MS, TOTAL_BUDGET_MS - (Date.now() - started)));
-      audio = await speak(outcome.reply.speech, intent.language, { timeoutMs: budget, quality: "fast" });
+      audio = await speak(replySpeech, plan.language, { timeoutMs: budget, quality: "fast" });
     } catch (err) {
       ttsError = err instanceof Error ? err.message : String(err);
     }
@@ -104,8 +122,9 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
   }
 
   timings.totalMs = Date.now() - started;
+  const intent = toLegacyIntent(plan, transcript);
   console.log(
-    `voice: ${intent.intent} via ${intentSource}${llmError ? `(${llmError.kind})` : ""} ` +
+    `voice: ${plan.actions.map((a) => a.type).join("+")} via ${intentSource}${llmError ? `(${llmError.kind})` : ""} ` +
       `stt=${timings.sttMs}${sttConverted ? "(converted)" : ""} llm=${timings.llmMs} action=${timings.actionMs} tts=${timings.ttsMs} total=${timings.totalMs}ms ` +
       `"${transcript.slice(0, 60)}"`,
   );
@@ -113,18 +132,20 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
   return {
     transcript,
     sttConverted,
-    language: intent.language,
+    language: plan.language,
+    sessionId: session.id,
+    actions,
     intent,
     intentSource,
     ...(llmError ? { llmError } : {}),
-    result: outcome.result,
-    replyText: outcome.reply.text,
-    replySpeech: outcome.reply.speech,
+    result: legacyResult,
+    replyText,
+    replySpeech,
     replyAudioBase64: audio.audioBase64,
     replyAudioMimeType: audio.mimeType,
     ...(ttsError ? { ttsError } : {}),
     ...(ttsSkipped ? { ttsSkipped } : {}),
-    ...(outcome.navigateTo ? { navigateTo: outcome.navigateTo } : {}),
+    ...(navigateTo ? { navigateTo } : {}),
     timings,
   };
 }

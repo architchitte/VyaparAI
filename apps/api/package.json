@@ -26,6 +26,7 @@
     "smoke:bb": "tsx ../../scripts/smoke-bb.ts",
     "smoke:bc": "tsx ../../scripts/smoke-bc.ts",
     "smoke:all": "tsx ../../scripts/smoke-all.ts",
+    "test:commands": "tsx ../../scripts/test-commands.ts",
     "demo:prepare": "tsx ../../scripts/demo-prepare.ts",
     "mode": "tsx ../../scripts/mode.ts",
     "tunnel:url": "tsx ../../scripts/tunnel-url.ts",

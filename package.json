@@ -4,6 +4,7 @@
   "private": true,
   "description": "VyaparAI — voice-first AI copilot for kirana shops on Paytm (team sudo rm -rf)",
   "scripts": {
+    "whatsapp:diagnose": "node scripts/whatsapp-diagnose.mjs",
     "postinstall": "node scripts/install-apps.mjs",
     "install:all": "node scripts/install-apps.mjs",
     "dev:api": "npm --prefix apps/api run dev",

@@ -406,29 +406,70 @@ Sunita Devi 18 d, Mohanlal Yadav 16 d). One customer failing doesn't stop the ot
 
 ## WhatsApp messages
 
-Approved reminders / offers never send immediately. The executor inserts a `messages` row with status `queued` and
-`send_at = now + SEND_DELAY_SECONDS` (env, default **20 s**). A dispatcher (every 5 s, plus a sweep at startup) sends due rows.
+WhatsApp is sent through **Twilio Programmable Messaging**. The mobile API, proposal approval, queue, undo grace period and customer opt-in behavior are unchanged. The mobile app holds no Twilio credentials.
 
-```
-queued ──send_at──▶ sent | failed          queued ──undo before send_at──▶ cancelled (nothing sent)
+### Twilio configuration
+
+Add these backend-only keys to `apps/api/.env` (blank placeholders are in `.env.example`):
+
+```dotenv
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
+MOCK_WHATSAPP=true
 ```
 
-- **Undo** inside the grace period → message `cancelled`, proposal `undone`, payment link cancelled (Paytm Expire Link
-  API; if Paytm refuses, cancelled on our side), `last_contacted_at` restored. Undo after sending → proposal still
-  `undone` and the link cancelled, but the reply says **"Message pehle hi chala gaya"** (`alreadySent: true`).
-- **Allowlist (safety):** real WhatsApp messages go **only** to numbers in `DEMO_PHONES`. Every other number is
-  "mock-sent" (logged, `status: sent`, `note: "not allowlisted"`, `mock: true`). `MOCK_WHATSAPP=true` → everything is mock-sent.
-- **Failures** never crash a request. The message becomes `failed` with a readable `error`; the proposal becomes `failed`
-  with `payload.delivery.reason`. Meta error 131047 (24-hour window) →
-  *"Customer ne 24 ghante mein message nahi kiya — pehle 'Hi' bhejna hoga"*. Others: 190 token expired, 131026 not on
-  WhatsApp, 130403 blocked, 130429 / 131048 / 131056 rate limits, 131030 test-number allowed list.
-- Sent via Graph API `POST https://graph.facebook.com/v27.0/{WHATSAPP_PHONE_ID}/messages` (text message, `preview_url: true`).
-- **Message text:** Groq writes a short template (≤ 300 chars, respectful "ji", no pressure / threats / shaming) in the
-  customer's language: Hinglish (Roman) by default, Marathi if `customers.language = "mr"`, English for `"en"`. The model
-  uses placeholders `{{amount}} {{link}} {{offer}} {{code}} {{days}}`; code fills them. A template with a missing placeholder,
-  any digit, a URL or > 300 chars is replaced by a fixed template (also used when the LLM fails or `MOCK_LLM=true`).
-  The pending card's `payload.message` shows `[Paytm link]` until the link exists; if the merchant edits the message,
-  the edited text is sent (with the real link swapped in).
+Use the Account SID and primary Auth Token from Twilio Console. The example sender is Twilio's Sandbox; for production use your approved Twilio WhatsApp sender. Meta's old WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_VERIFY_TOKEN and WHATSAPP_APP_SECRET are retired and never used for sending or callback authentication.
+
+For the Sandbox, each recipient must first send the Console's `join <code>` from their WhatsApp account to the Sandbox sender, then send `Hi` to open the 24-hour customer service window. Normal app messages send the merchant-approved text via `Body`; there is no automatic template substitution that would change the preview. Outside this window, an approved Content Template is required. The optional diagnostic template is configured with `TWILIO_WHATSAPP_CONTENT_SID=HX...` and `TWILIO_WHATSAPP_CONTENT_VARIABLES={"1":"example"}`; it does not replace application messages.
+
+```powershell
+# Adds missing empty Twilio keys, preserving existing credentials and CRLF:
+& .\apps\api\node_modules\.bin\tsx.cmd scripts/whatsapp-configure.ts
+npm run tunnel
+npm run whatsapp:diagnose -- --check-only
+# When credentials and Sandbox membership are ready, allow live app sends:
+npm run mode -- whatsapp=real
+# Explicit real diagnostic text (even when MOCK_WHATSAPP is true), allowlist still enforced:
+npm run whatsapp:diagnose -- --to=919987614157
+# Optional approved template, using the configured Content SID/variables:
+npm run whatsapp:diagnose -- --to=919987614157 --template
+& .\apps\api\node_modules\.bin\tsx.cmd scripts/whatsapp-report.ts
+```
+
+Twilio keys and DEMO_PHONES hot-reload after saving the API env file. The mock flag is deliberately separate: use `/dev/mode` or restart with the desired env flags. Keep `MOCK_WHATSAPP=true` while credentials are missing. Health reports unconfigured in live mode when Twilio settings are incomplete; there is no fallback to Meta. Diagnostic commands print masked phones and no credentials.
+
+### Twilio Console webhooks
+
+After `npm run tunnel`, set these URLs in Twilio Console → WhatsApp sender / Sandbox settings, using HTTP **POST**:
+
+| Setting | URL |
+| --- | --- |
+| When a message comes in | `<API_BASE_URL>/whatsapp/webhook` |
+| Status callback | `<API_BASE_URL>/whatsapp/status` |
+
+Every API send also includes its `StatusCallback` automatically. No Meta GET challenge or verify token is used. Re-save the Twilio Console incoming URL when the tunnel changes; old outbound messages retain the callback URL they were created with. `scripts/whatsapp-subscription.ts` now prints these Twilio setup URLs and never calls Meta.
+
+- `GET /whatsapp/webhook`: returns `{data:{provider:"twilio",incomingWebhook,statusCallback}}`; no merchant header or secrets.
+- `POST /whatsapp/status`: accepts Twilio's form-urlencoded `AccountSid`, `MessageSid`, `MessageStatus`, optional `ErrorCode`, `ErrorMessage`, `ChannelStatusMessage` and other signed fields.
+- `POST /whatsapp/webhook`: incoming `AccountSid`, `MessageSid`, `From=whatsapp:+...`, `To=whatsapp:+...`, `Body`, `NumMedia`. Returns empty TwiML `<Response></Response>` so acknowledgment sends no automatic reply.
+- Both POSTs require `X-Twilio-Signature`, verified with Twilio's official SDK using the primary TWILIO_AUTH_TOKEN, all form parameters, and the configured public API_BASE_URL plus original request path/query. This works behind cloudflared without trusting Host or forwarded headers. AccountSid must match the configured account; incoming To must match the configured sender. Invalid signature/account/sender → 403; missing credentials → 503; invalid body → 400. Verification remains required in mock mode.
+- Valid callbacks return 200 after durable local enqueue in `apps/api/.cache/whatsapp-webhooks`. A worker applies updates immediately, every 5 seconds and on startup. DB failures or callbacks arriving before the send transaction commits stay queued for retry. Preserve this directory until drained across restarts/deploys. Disk enqueue failure → 503 for provider retry.
+- Twilio `SM...` Message SIDs are stored in existing `messages.wa_message_id` (legacy column name, no migration). `sent`, `delivered`, `read` map directly; `undelivered`, `failed`, `canceled` map to `failed`. Accepted/queued/sending progress never puts a message back in the application send queue. Duplicate callbacks are idempotent; late events cannot downgrade read/delivered status.
+- All persisted delivery updates and full error details are audited transactionally with merchant scope. Incoming metadata and whether the body was `Hi` are logged/audited for matching customer/supplier phones, without storing arbitrary customer reply text in the audit.
+- Socket.IO `message:status` keeps the existing fields and adds `provider:"twilio"`, `providerMessageId`. The old `wamid` event property is a compatibility alias for the SM SID. Proposal delivery also emits `proposal:updated`. Finished/undone proposals are not reopened by late callbacks.
+- `GET /health` adds `whatsapp.provider:"twilio"`; `GET /health/full` adds `whatsappProvider:"twilio"` and `whatsappDelivery` with the latest real Twilio message, status and error. Historical Meta records remain in the database/audit but do not appear as the latest Twilio delivery. `accepted` means no final callback has arrived. Health checks only read the Twilio account; they never send a message and do not establish sender/recipient delivery readiness.
+- `/demo/live` displays the Twilio delivery status and refreshes on `message:status`. Existing mobile screens keep using the same proposals/reminders API and socket invalidation.
+
+Common errors: 63015 = recipient has not joined Sandbox; 63016 = outside 24-hour window; 63007 = invalid WhatsApp sender; 20003 = invalid Twilio authentication; 21608 = trial recipient verification; 63051/63120 = sender/business account locked. Details are saved and shown in Hinglish.
+
+### Approval queue and undo
+
+Executors queue a message with `send_at = now + SEND_DELAY_SECONDS` (default 20 seconds). The dispatcher runs every 5 seconds. Undo before dispatch cancels the message; undo after submission cannot recall a delivered WhatsApp message. Real sends still go only to DEMO_PHONES; all other numbers are mock-sent. Groq drafts wording with placeholders, code fills exact facts and Paytm links, and merchant edits remain the outgoing text. Twilio HTTP 201/SM SID means accepted; delivery is determined by status callbacks.
+
+`scripts/smoke-whatsapp.ts` uses isolated temporary DB fixtures to check statuses, duplicates, ordering, merchant scoping and incoming Hi without sending messages. `scripts/whatsapp-report.ts --check-signature` sends an empty synthetic callback to test the running endpoint without inventing a delivery event.
+
+References: [Twilio Messages API](https://www.twilio.com/docs/messaging/api/message-resource), [request signature validation](https://www.twilio.com/docs/usage/security), [Sandbox setup](https://www.twilio.com/docs/whatsapp/sandbox).
 
 ---
 

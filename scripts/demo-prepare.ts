@@ -54,7 +54,7 @@ function checkEnv(): boolean {
     ["GROQ_API_KEY", !env.MOCK_LLM], ["GROQ_MODEL", !env.MOCK_LLM],
     ["SARVAM_API_KEY", !env.MOCK_VOICE],
     ["PAYTM_MID", !env.MOCK_PAYTM], ["PAYTM_KEY", !env.MOCK_PAYTM],
-    ["WHATSAPP_TOKEN", !env.MOCK_WHATSAPP], ["WHATSAPP_PHONE_ID", !env.MOCK_WHATSAPP],
+    ["TWILIO_ACCOUNT_SID", !env.MOCK_WHATSAPP], ["TWILIO_AUTH_TOKEN", !env.MOCK_WHATSAPP], ["TWILIO_WHATSAPP_FROM", !env.MOCK_WHATSAPP],
   ];
   const missing = need.filter(([k, required]) => required && !file[k]).map(([k]) => k);
   const allOk = record("required keys present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${need.filter(([, r]) => r).length} keys`);
@@ -167,7 +167,7 @@ async function checklist(): Promise<void> {
   console.log(`  WhatsApp       ${services.whatsapp ? `${services.whatsapp.mode} · ${services.whatsapp.ok ? "🟢" : "🔴"} ${services.whatsapp.detail}` : "?"}`);
   if (phones.length) {
     phones.forEach((p, i) => console.log(`  DEMO_PHONES ${i + 1}  ${maskPhone(p)} → ${roles[i] ?? "next opted-in customer"}`));
-    console.log("  👉 From EVERY demo phone, send 'Hi' to the WhatsApp test number NOW (opens Meta's 24-hour window).");
+    console.log("  👉 Every demo phone must join the Twilio Sandbox (if used), then send 'Hi' to the Twilio WhatsApp sender (opens the 24-hour window).");
   } else {
     console.log("  DEMO_PHONES    not set: every WhatsApp message is mock-sent (set it + re-seed to receive real ones)");
   }

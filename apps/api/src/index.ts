@@ -12,6 +12,7 @@ import { prewarmSpeech } from "./lib/elevenlabs";
 import { fixedSpeech } from "./services/agent/replies";
 import { startJobs } from "./services/jobs";
 import { startDispatcher } from "./services/messageQueue";
+import { startWhatsappInbox } from "./services/whatsappInbox";
 
 installConsoleRedaction(); // no secrets / full phone numbers in the console
 
@@ -45,9 +46,10 @@ async function main() {
     if (env.DATABASE_URL) {
       keepDbWarm(); // no connection setup inside requests
       startDispatcher(); // queued WhatsApp messages go out after SEND_DELAY_SECONDS (undo grace period)
+      startWhatsappInbox(); // replay durably queued delivery callbacks after restarts
       startJobs(); // restockScan 09:00, udhaarScan 10:00, regularsScan 18:00 IST
     }
-    console.log(`  WhatsApp: ${env.MOCK_WHATSAPP ? "MOCK (all mock-sent)" : "live for DEMO_PHONES only, others mock-sent"}, send delay ${env.SEND_DELAY_SECONDS}s`);
+    console.log(`  WhatsApp (Twilio): ${env.MOCK_WHATSAPP ? "MOCK (all mock-sent)" : "live for DEMO_PHONES only, others mock-sent"}, send delay ${env.SEND_DELAY_SECONDS}s`);
     prewarmSpeech(fixedSpeech()); // fixed voice replies become instant
     watchEnvFile(); // API_BASE_URL (npm run tunnel) and DEV_ADMIN_TOKEN hot-reload from .env
     if (!env.DEV_ADMIN_TOKEN) console.warn("  ⚠ DEV_ADMIN_TOKEN not set: /dev/* answers 503 (npm run demo:prepare creates one)");

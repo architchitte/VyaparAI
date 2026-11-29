@@ -250,7 +250,7 @@ async function main(): Promise<void> {
 
   // No secret from apps/api/.env may appear in any response body.
   const envValues = readEnvFile();
-  const secretKeys = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "GROQ_API_KEY", "SARVAM_API_KEY", "PAYTM_KEY", "WHATSAPP_TOKEN", "DEV_ADMIN_TOKEN", "DATABASE_URL"];
+  const secretKeys = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "GROQ_API_KEY", "SARVAM_API_KEY", "PAYTM_KEY", "WHATSAPP_TOKEN", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_APP_SECRET", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "DEV_ADMIN_TOKEN", "DATABASE_URL"];
   const secrets = secretKeys.map((k) => [k, envValues[k]] as const).filter(([, v]) => v && v.length >= 6);
   const leaks: string[] = [];
   for (const url of ["/health", "/health/full", "/dev/mode", "/home/summary", "/khata", "/proposals", "/audit", "/demo/live", "/regulars", "/briefing/today", "/loan-score"]) {

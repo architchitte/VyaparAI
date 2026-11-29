@@ -33,6 +33,7 @@ import { summaryRouter } from "./routes/summary";
 import { transactionsRouter } from "./routes/transactions";
 import { vendorsRouter } from "./routes/vendors";
 import { voiceRouter } from "./routes/voice";
+import { whatsappRouter } from "./routes/whatsapp";
 
 /** The mock cashier exists only while MOCK_PAYTM is on (checked per request: panic switches). */
 const onlyInMockPaytm: RequestHandler = (req, _res, next) => {
@@ -44,6 +45,8 @@ export function createApp(plugins: LoadedPlugin[] = []) {
   const app = express();
   app.disable("x-powered-by");
   app.use(cors()); // Expo app on a phone (same Wi-Fi) calls us from another origin
+  // Twilio's signed form webhooks parse their own body before the general JSON parser.
+  app.use(whatsappRouter);
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "100kb" })); // Paytm webhooks are key/value pairs
   app.use(requestLogger);

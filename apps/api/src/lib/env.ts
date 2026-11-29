@@ -67,9 +67,17 @@ const envSchema = z.object({
   PAYTM_LINK_HOST: z.url().optional().or(z.literal("").transform(() => undefined)),
   PAYTM_STATUS_HOST: z.url().optional().or(z.literal("").transform(() => undefined)),
 
-  // WhatsApp Cloud API
+  // WhatsApp via Twilio. Optional so mock mode works before credentials are supplied.
+  TWILIO_ACCOUNT_SID: optionalString,
+  TWILIO_AUTH_TOKEN: optionalString,
+  TWILIO_WHATSAPP_FROM: optionalString,
+  TWILIO_WHATSAPP_CONTENT_SID: optionalString,
+  TWILIO_WHATSAPP_CONTENT_VARIABLES: optionalString,
+  // Retired Meta credentials: parsed only for log redaction; never used for messaging.
   WHATSAPP_TOKEN: optionalString,
   WHATSAPP_PHONE_ID: optionalString,
+  WHATSAPP_VERIFY_TOKEN: optionalString,
+  WHATSAPP_APP_SECRET: optionalString,
   /** Undo grace period: approved messages wait this long in the queue before they are sent. */
   SEND_DELAY_SECONDS: z.coerce.number().int().min(0).max(600).default(20),
 

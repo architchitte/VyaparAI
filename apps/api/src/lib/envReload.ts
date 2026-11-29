@@ -40,6 +40,14 @@ function reload(): void {
     env.DEMO_MERCHANT_ID = merchantId;
     console.log(`[env] DEMO_MERCHANT_ID → ${merchantId} (hot-reloaded)`);
   }
+  for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM",
+    "TWILIO_WHATSAPP_CONTENT_SID", "TWILIO_WHATSAPP_CONTENT_VARIABLES", "DEMO_PHONES"] as const) {
+    const value = parsed[key]?.trim() || undefined;
+    if (value !== env[key]) {
+      env[key] = value;
+      console.log(`[env] ${key} ${value ? "updated" : "removed"} (hot-reloaded)`);
+    }
+  }
 }
 
 export function watchEnvFile(): void {

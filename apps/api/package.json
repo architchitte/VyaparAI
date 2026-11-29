@@ -29,7 +29,7 @@
     "demo:prepare": "tsx ../../scripts/demo-prepare.ts",
     "mode": "tsx ../../scripts/mode.ts",
     "tunnel:url": "tsx ../../scripts/tunnel-url.ts",
-    "test": "tsx --test src/services/restock/engine.test.ts src/services/loanScore/scorecard.test.ts"
+    "test": "tsx --test src/services/restock/engine.test.ts src/services/loanScore/scorecard.test.ts src/routes/whatsapp.test.ts src/lib/twilioWhatsapp.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -44,6 +44,7 @@
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
+    "twilio": "^6.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

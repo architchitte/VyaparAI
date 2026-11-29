@@ -70,6 +70,7 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
     <div class="url" id="url"></div>
   </section>
   <section>
+    <p id="wa-delivery" role="status">WhatsApp (Twilio): waiting for delivery status</p>
     <h2>Live payments <span class="status off" id="status">connecting</span></h2>
     <div id="feed"><div class="empty" id="empty">Payment ka intezaar… · Waiting for a payment</div></div>
   </section>
@@ -115,12 +116,17 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
   socket.on("disconnect", () => { status.className = "status off"; status.textContent = "reconnecting"; });
   socket.on("payment:new", (e) => add(e, false));
   socket.on("payment:failed", (e) => add(e, true));
+  socket.on("message:status", () => checkServices());
   document.getElementById("refresh").onclick = newQr;
 
   async function checkServices() {
     try {
       const r = await fetch("/health/full");
       const j = await r.json();
+      const delivery = j.data.whatsappDelivery;
+      document.getElementById("wa-delivery").textContent = delivery
+        ? "WhatsApp (Twilio): " + delivery.status + (delivery.errorCode ? " (" + delivery.errorCode + ")" : "") + (delivery.error ? " — " + delivery.error : "")
+        : "WhatsApp (Twilio): no real message recorded yet";
       for (const [key, s] of Object.entries(j.data.services)) {
         const el = document.getElementById("svc-" + key);
         if (!el) continue;

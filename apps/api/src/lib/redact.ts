@@ -21,6 +21,8 @@ function secretValues(): string[] {
   const values = [
     env.SUPABASE_SERVICE_ROLE_KEY, env.SUPABASE_ANON_KEY, env.GROQ_API_KEY, env.SARVAM_API_KEY,
     env.ELEVENLABS_API_KEY, env.PAYTM_KEY, env.WHATSAPP_TOKEN, env.DEV_ADMIN_TOKEN, env.DATABASE_URL,
+    env.WHATSAPP_VERIFY_TOKEN, env.WHATSAPP_APP_SECRET,
+    env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN,
   ];
   // The DB password on its own as well (it can show up inside driver errors).
   try {
@@ -34,7 +36,8 @@ function secretValues(): string[] {
 export function redact(text: string): string {
   let out = text;
   for (const secret of secretValues()) out = out.split(secret).join("[redacted]");
-  return out.replace(PHONE, (m) => maskPhone(m));
+  // Twilio can include international E.164 senders in errors, not only Indian recipients.
+  return out.replace(/\+[1-9]\d{7,14}(?!\d)/g, (m) => maskPhone(m)).replace(PHONE, (m) => maskPhone(m));
 }
 
 let installed = false;

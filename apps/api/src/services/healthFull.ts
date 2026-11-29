@@ -8,6 +8,7 @@ import { llmStats, pingLlm } from "../lib/llm";
 import { pingPaytm } from "../lib/paytm";
 import { pingSarvam } from "../lib/sarvam";
 import { pingWhatsapp } from "../lib/whatsapp";
+import { latestWhatsappDelivery } from "./whatsappStatus";
 
 const CACHE_MS = 30_000;
 
@@ -46,7 +47,7 @@ let lastFlags = "";
 
 export async function fullHealth(refresh = false) {
   // A panic switch (POST /dev/mode) changes the answer, so it invalidates the cache too.
-  const flags = `${env.MOCK_LLM}${env.MOCK_VOICE}${env.MOCK_PAYTM}${env.MOCK_WHATSAPP}`;
+  const flags = `${env.MOCK_LLM}${env.MOCK_VOICE}${env.MOCK_PAYTM}${env.MOCK_WHATSAPP}|${env.TWILIO_ACCOUNT_SID}|${env.TWILIO_AUTH_TOKEN}|${env.TWILIO_WHATSAPP_FROM}`;
   let fresh = false;
   if (refresh || !cached || Date.now() - cached.at > CACHE_MS || flags !== lastFlags) {
     cached = { at: Date.now(), value: runChecks() };
@@ -54,5 +55,6 @@ export async function fullHealth(refresh = false) {
     fresh = true;
   }
   const result = await cached.value;
-  return { ...result, cached: !fresh, llm: llmStats() };
+  const whatsappDelivery = await latestWhatsappDelivery().catch(() => null);
+  return { ...result, cached: !fresh, llm: llmStats(), whatsappProvider: "twilio", whatsappDelivery };
 }

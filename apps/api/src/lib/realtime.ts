@@ -10,6 +10,7 @@ import { Server } from "socket.io";
 import { env } from "./env";
 
 export type RealtimeEvent =
+  | "message:status"
   | "payment:new"
   | "payment:failed"
   | "payment:pending"

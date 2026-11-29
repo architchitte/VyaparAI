@@ -114,3 +114,62 @@ export async function deleteVendor(merchantId: string, vendorId: string): Promis
     return { deleted: true, soft: false };
   });
 }
+
+export async function findVendorByPhone(merchantId: string, phone: string) {
+  const digits = phone.replace(/\D/g, "").slice(-10);
+  if (digits.length !== 10) return undefined;
+  const [row] = await getDb()<{ id: string; name: string; phone: string | null }[]>`
+    select id, name, phone from suppliers
+    where merchant_id = ${merchantId} and not archived
+      and right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = ${digits}
+    limit 1`;
+  return row;
+}
+
+export async function linkItemsToVendor(
+  merchantId: string,
+  vendorId: string,
+  itemIds: string[],
+): Promise<Array<{ itemId: string; previousVendorId: string | null }>> {
+  if (!itemIds.length) return [];
+  return getDb().begin(async (tx) => {
+    const prevRows = await tx<{ id: string; supplier_id: string | null }[]>`
+      select id, supplier_id from items
+      where merchant_id = ${merchantId} and id in ${tx(itemIds)} and not archived`;
+    await tx`
+      update items set supplier_id = ${vendorId}
+      where merchant_id = ${merchantId} and id in ${tx(itemIds)} and not archived`;
+    await logAudit(merchantId, "merchant", "vendor_items_linked", "vendor", vendorId, { itemIds }, tx);
+    return prevRows.map((r) => ({ itemId: r.id, previousVendorId: r.supplier_id }));
+  });
+}
+
+export async function softDeleteVendorIfUnused(
+  merchantId: string,
+  vendorId: string,
+  unlinkItemRestores: Array<{ itemId: string; previousVendorId: string | null }> = [],
+) {
+  return getDb().begin(async (tx) => {
+    const [existing] = await tx<{ id: string; name: string }[]>`
+      select id, name from suppliers where merchant_id = ${merchantId} and id = ${vendorId} and not archived for update`;
+    if (!existing) throw notFound("Vendor");
+
+    for (const r of unlinkItemRestores) {
+      await tx`
+        update items set supplier_id = ${r.previousVendorId}
+        where merchant_id = ${merchantId} and id = ${r.itemId} and supplier_id = ${vendorId}`;
+    }
+
+    const [refs] = await tx<{ has_refs: boolean }[]>`
+      select (
+        exists(select 1 from items where merchant_id = ${merchantId} and supplier_id = ${vendorId} and not archived)
+        or exists(select 1 from proposals where merchant_id = ${merchantId} and supplier_id = ${vendorId} and status not in ('undone', 'rejected'))
+      ) as has_refs`;
+    if (refs!.has_refs) {
+      return { deleted: false as const, reason: "Vendor already has linked items or active orders" };
+    }
+    await tx`update suppliers set archived = true where merchant_id = ${merchantId} and id = ${vendorId}`;
+    await logAudit(merchantId, "merchant", "vendor_archived", "vendor", vendorId, { name: existing.name }, tx);
+    return { deleted: true as const, soft: true as const };
+  });
+}

@@ -20,12 +20,15 @@ export const udhaarReminderExecutor: Executor = {
     const { merchant, customer } = await loadParties(proposal);
     const due = await getCustomerDue(proposal.merchantId, customer.id);
     if (due.balance <= 0) throw new Error(`${customer.name} ka koi udhaar baaki nahi hai`);
+    const custom = typeof proposal.payload.custom_amount === "number" && proposal.payload.custom_amount > 0
+      ? Math.min(due.balance, Number(proposal.payload.custom_amount))
+      : due.balance;
 
     let link: { id: string; shortUrl: string; provider: string } | null = null;
     let linkError: string | null = null;
     try {
       link = await createLink(proposal.merchantId, {
-        amount: due.balance, purpose: "udhaar", description: `Udhaar ${customer.name}`.slice(0, 30),
+        amount: custom, purpose: "udhaar", description: `Udhaar ${customer.name}`.slice(0, 30),
         customerId: customer.id, proposalId: proposal.id,
       }, "system");
     } catch (err) {
@@ -34,7 +37,7 @@ export const udhaarReminderExecutor: Executor = {
 
     const facts = { kind: "udhaar_reminder" as const, customerName: customer.name, shopName: merchant.shopName, language: customer.language };
     const body = bodyForSend(proposal.payload, {
-      amount: due.balance, days: due.daysOverdue, link: link?.shortUrl ?? noLinkText(messageLanguage(customer.language)),
+      amount: custom, days: due.daysOverdue, link: link?.shortUrl ?? noLinkText(messageLanguage(customer.language)),
     }, facts);
     const delivery = await handler.send({
       merchantId: proposal.merchantId, proposalId: proposal.id, customerId: customer.id, toPhone: customer.phone!,
@@ -49,11 +52,11 @@ export const udhaarReminderExecutor: Executor = {
         ...(delivery.messageId ? { message_id: delivery.messageId } : {}),
         ...(delivery.sendAt ? { send_at: delivery.sendAt } : {}),
         ...(delivery.details ?? {}),
-        amount: due.balance,
+        amount: custom,
         link_id: link?.id ?? null, link_url: link?.shortUrl ?? null, link_provider: link?.provider ?? null,
         link_error: linkError, message: body, previous_last_contacted_at: previous,
       },
-      payloadPatch: { amount: due.balance, message: body, link_url: link?.shortUrl ?? null },
+      payloadPatch: { amount: custom, message: body, link_url: link?.shortUrl ?? null },
     };
   },
   undo(proposal, db) {

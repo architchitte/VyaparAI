@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { badRequest } from "../lib/errors";
 import type { ProposalType } from "./executors/types";
+import { renderMessage, rupees, type MessageLanguage, type MessageValues } from "./messages";
 
 const restockItem = z.looseObject({
   item_id: z.uuid(),
@@ -57,6 +58,7 @@ export function parsePayload(type: ProposalType, payload: unknown): Record<strin
 export const editsSchema = z.strictObject({
   message: z.string().trim().min(1).max(1000).optional(),
   offerAmount: z.number().positive().optional(),
+  amount: z.number().positive().optional(),
   items: z.array(z.strictObject({ itemId: z.uuid(), qty: z.number().int().nonnegative() })).min(1).optional(),
 });
 export type ProposalEdits = z.infer<typeof editsSchema>;
@@ -69,6 +71,26 @@ export function applyEdits(
   maxOfferAmount: number,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...payload };
+
+  if (edits.amount !== undefined) {
+    if (type !== "udhaar_reminder" && type !== "payment_followup") {
+      throw badRequest("EDIT_NOT_ALLOWED", "amount can only be edited on udhaar_reminder or payment_followup");
+    }
+    const oldAmount = Number(payload.amount);
+    next.amount = edits.amount;
+    next.custom_amount = edits.amount;
+    if (edits.message === undefined) {
+      if (typeof payload.template === "string") {
+        const storedValues = (payload.values ?? {}) as MessageValues;
+        const nextValues: MessageValues = { ...storedValues, amount: edits.amount };
+        const lang = (payload.template_language as MessageLanguage | undefined) ?? "hi";
+        next.values = nextValues;
+        next.message = renderMessage(payload.template, nextValues, lang);
+      } else if (typeof payload.message === "string" && Number.isFinite(oldAmount)) {
+        next.message = payload.message.split(rupees(oldAmount)).join(rupees(edits.amount));
+      }
+    }
+  }
 
   if (edits.offerAmount !== undefined) {
     if (type !== "winback_offer") throw badRequest("EDIT_NOT_ALLOWED", "offerAmount can only be edited on winback_offer");

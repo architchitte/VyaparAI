@@ -20,6 +20,7 @@ export type InventoryItemView = {
   stock: number;
   status: InventoryStatus;
   dailyAvg: number;
+  aliases?: string[];
 };
 
 type InventoryRow = {
@@ -35,6 +36,7 @@ type InventoryRow = {
   vendor_lead_days: number | null;
   current_qty: number | null;
   sales_30d: number;
+  aliases?: string[] | null;
 };
 
 const DEFAULT_LEAD_DAYS = 2;
@@ -64,12 +66,13 @@ function toItemView(r: InventoryRow): InventoryItemView {
     stock,
     status,
     dailyAvg: round(perDay, 2),
+    ...(Array.isArray(r.aliases) && r.aliases.length ? { aliases: r.aliases } : {}),
   };
 }
 
 async function fetchItems(db: Queryable, merchantId: string, itemId?: string): Promise<InventoryRow[]> {
   return db<InventoryRow[]>`
-    select i.id, i.name, i.category, i.unit, i.pack_size, i.cost_price, i.sell_price,
+    select i.id, i.name, i.category, i.unit, i.pack_size, i.cost_price, i.sell_price, i.aliases,
            case when s.id is not null and not s.archived then s.id else null end as supplier_id,
            case when s.id is not null and not s.archived then s.name else null end as vendor_name,
            case when s.id is not null and not s.archived then s.lead_days else null end as vendor_lead_days,

@@ -2,6 +2,8 @@ import { logAudit } from "../lib/audit";
 import { getDb, type Queryable } from "../lib/db";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { emitToMerchant } from "../lib/realtime";
+import { istDate } from "../lib/time";
+import { scheduleRagReindex } from "./rag/indexer";
 
 export type InventoryStatus = "ok" | "low" | "dead";
 
@@ -258,6 +260,7 @@ export async function adjustInventory(
   });
 
   emitToMerchant(merchantId, "inventory:updated", { action: "adjusted", itemIds: [input.itemId] });
+  scheduleRagReindex(merchantId, { itemIds: [input.itemId] });
   return item;
 }
 
@@ -348,6 +351,10 @@ export async function recordCashSale(merchantId: string, lines: Array<{ itemId: 
     verified: false,
     purpose: "cash",
   });
+  scheduleRagReindex(merchantId, {
+    date: istDate(new Date(result.paidAt)),
+    itemIds: result.items.map((i) => i.itemId),
+  });
   return { saleId: result.saleId, amount: result.amount, items: result.items };
 }
 
@@ -381,5 +388,6 @@ export async function undoCashSale(merchantId: string, saleId: string): Promise<
   });
 
   emitToMerchant(merchantId, "inventory:updated", { action: "cash_sale_undone", saleId, itemIds });
+  scheduleRagReindex(merchantId, { date: istDate(), itemIds });
   return { undone: true };
 }

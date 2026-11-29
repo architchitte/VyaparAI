@@ -153,8 +153,8 @@ async function main(): Promise<void> {
   const created = await api("POST", "/dev/proposals/test", { offerAmount: 10 });
   const id: string | undefined = created.data?.id;
   check("dev test proposal created as pending", created.status === 201 && created.data?.status === "pending");
-  const pending = await api("GET", "/proposals?status=pending");
-  check("listed in GET /proposals?status=pending", pending.data?.proposals?.some((p: any) => p.id === id));
+  const fetched = await api("GET", `/proposals/${id}`);
+  check("fetched by GET /proposals/:id while pending", fetched.status === 200 && fetched.data?.id === id && fetched.data?.status === "pending");
   const tooHigh = await api("POST", `/proposals/${id}/approve`, { edits: { offerAmount: 999 } });
   check("offer above max_offer_amount → 400 OFFER_TOO_HIGH", tooHigh.status === 400 && tooHigh.error?.code === "OFFER_TOO_HIGH");
   const badEdit = await api("POST", `/proposals/${id}/approve`, { edits: { customerId: "x" } });

@@ -3,6 +3,7 @@ import { getDb, type Queryable } from "../lib/db";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { startOfMonth } from "../lib/time";
 import { initials } from "./names";
+import { scheduleRagReindex } from "./rag/indexer";
 
 /** An entry can be undone only this long after it was written. */
 export const KHATA_UNDO_WINDOW_MINUTES = 10;
@@ -158,57 +159,61 @@ export async function createKhataEntry(
   merchantId: string,
   input: { customerId: string; type: "credit" | "payment"; amount: number; note?: string; source: "voice" | "manual" },
 ) {
-  return getDb().begin(async (tx) => {
-    const [customer] = await tx<{ id: string; name: string }[]>`
-      select id, name from customers where merchant_id = ${merchantId} and id = ${input.customerId} for update`;
-    if (!customer) throw notFound("Customer");
+    const out = await getDb().begin(async (tx) => {
+      const [customer] = await tx<{ id: string; name: string }[]>`
+        select id, name from customers where merchant_id = ${merchantId} and id = ${input.customerId} for update`;
+      if (!customer) throw notFound("Customer");
 
-    const before = await customerBalance(merchantId, customer.id, tx);
-    if (input.type === "payment" && input.amount > before) {
-      throw badRequest("PAYMENT_EXCEEDS_BALANCE", `Payment ₹${input.amount} is more than the balance ₹${before}`);
-    }
+      const before = await customerBalance(merchantId, customer.id, tx);
+      if (input.type === "payment" && input.amount > before) {
+        throw badRequest("PAYMENT_EXCEEDS_BALANCE", `Payment ₹${input.amount} is more than the balance ₹${before}`);
+      }
 
-    const [entry] = await tx<EntryRow[]>`
-      insert into khata_entries (merchant_id, customer_id, type, amount, note, entry_source)
-      values (${merchantId}, ${customer.id}, ${input.type}, ${input.amount}, ${input.note ?? null}, ${input.source})
-      returning id, customer_id, type, amount, note, entry_source, undone, created_at`;
-    const newBalance = await customerBalance(merchantId, customer.id, tx);
+      const [entry] = await tx<EntryRow[]>`
+        insert into khata_entries (merchant_id, customer_id, type, amount, note, entry_source)
+        values (${merchantId}, ${customer.id}, ${input.type}, ${input.amount}, ${input.note ?? null}, ${input.source})
+        returning id, customer_id, type, amount, note, entry_source, undone, created_at`;
+      const newBalance = await customerBalance(merchantId, customer.id, tx);
 
-    await logAudit(merchantId, "merchant", "khata_entry_created", "khata_entry", entry!.id, {
-      customer_id: customer.id, customer_name: customer.name, type: input.type, amount: input.amount,
-      source: input.source, note: input.note ?? null, balance_before: before, balance_after: newBalance,
-    }, tx);
+      await logAudit(merchantId, "merchant", "khata_entry_created", "khata_entry", entry!.id, {
+        customer_id: customer.id, customer_name: customer.name, type: input.type, amount: input.amount,
+        source: input.source, note: input.note ?? null, balance_before: before, balance_after: newBalance,
+      }, tx);
 
-    return { entry: toEntryView(entry!), previousBalance: before, newBalance, customerName: customer.name };
-  });
-}
+      return { entry: toEntryView(entry!), previousBalance: before, newBalance, customerName: customer.name };
+    });
+    scheduleRagReindex(merchantId, { customerId: input.customerId, khata: true });
+    return out;
+  }
 
-export async function undoKhataEntry(merchantId: string, entryId: string) {
-  return getDb().begin(async (tx) => {
-    const [entry] = await tx<(EntryRow & { age_minutes: number; customer_name: string })[]>`
-      select k.id, k.customer_id, k.type, k.amount, k.note, k.entry_source, k.undone, k.created_at,
-             extract(epoch from now() - k.created_at) / 60 as age_minutes, c.name as customer_name
-      from khata_entries k join customers c on c.id = k.customer_id
-      where k.merchant_id = ${merchantId} and k.id = ${entryId}
-      for update of k`;
-    if (!entry) throw notFound("Khata entry");
-    if (entry.undone) throw conflict("ALREADY_UNDONE", "This entry was already undone");
-    if (Number(entry.age_minutes) > KHATA_UNDO_WINDOW_MINUTES) {
-      throw conflict("UNDO_WINDOW_EXPIRED", `Entries can only be undone within ${KHATA_UNDO_WINDOW_MINUTES} minutes`);
-    }
+  export async function undoKhataEntry(merchantId: string, entryId: string) {
+    const out = await getDb().begin(async (tx) => {
+      const [entry] = await tx<(EntryRow & { age_minutes: number; customer_name: string })[]>`
+        select k.id, k.customer_id, k.type, k.amount, k.note, k.entry_source, k.undone, k.created_at,
+               extract(epoch from now() - k.created_at) / 60 as age_minutes, c.name as customer_name
+        from khata_entries k join customers c on c.id = k.customer_id
+        where k.merchant_id = ${merchantId} and k.id = ${entryId}
+        for update of k`;
+      if (!entry) throw notFound("Khata entry");
+      if (entry.undone) throw conflict("ALREADY_UNDONE", "This entry was already undone");
+      if (Number(entry.age_minutes) > KHATA_UNDO_WINDOW_MINUTES) {
+        throw conflict("UNDO_WINDOW_EXPIRED", `Entries can only be undone within ${KHATA_UNDO_WINDOW_MINUTES} minutes`);
+      }
 
-    const [updated] = await tx<EntryRow[]>`
-      update khata_entries set undone = true where merchant_id = ${merchantId} and id = ${entryId}
-      returning id, customer_id, type, amount, note, entry_source, undone, created_at`;
-    const newBalance = await customerBalance(merchantId, entry.customer_id, tx);
+      const [updated] = await tx<EntryRow[]>`
+        update khata_entries set undone = true where merchant_id = ${merchantId} and id = ${entryId}
+        returning id, customer_id, type, amount, note, entry_source, undone, created_at`;
+      const newBalance = await customerBalance(merchantId, entry.customer_id, tx);
 
-    await logAudit(merchantId, "merchant", "khata_entry_undone", "khata_entry", entryId, {
-      customer_id: entry.customer_id, customer_name: entry.customer_name, type: entry.type,
-      amount: Number(entry.amount), balance_after: newBalance,
-    }, tx);
+      await logAudit(merchantId, "merchant", "khata_entry_undone", "khata_entry", entryId, {
+        customer_id: entry.customer_id, customer_name: entry.customer_name, type: entry.type,
+        amount: Number(entry.amount), balance_after: newBalance,
+      }, tx);
 
-    return { entry: toEntryView(updated!), newBalance };
-  });
+      return { entry: toEntryView(updated!), newBalance };
+    });
+    scheduleRagReindex(merchantId, { customerId: out.entry.customerId, khata: true });
+    return out;
 }
 
 /** One customer's balance and age of the oldest unpaid credit, in a single query (voice answers). */

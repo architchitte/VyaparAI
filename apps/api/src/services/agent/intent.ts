@@ -94,12 +94,14 @@ Examples:
 "paanch sau aaye kya" → {"intent":"payment_check","amount":500,"language":"hi","confidence":0.95}
 "Deepak ka kitna baaki hai?" → {"intent":"khata_query","customerName":"Deepak","language":"hi","confidence":0.95}
 "aaj kitna bika?" → {"intent":"sales_query","language":"hi","confidence":0.95}
+"aaj ki bikri kaisi rahi?" → {"intent":"sales_query","language":"hi","confidence":0.95}
 "kal ke liye kya mangwana hai?" → {"intent":"restock_query","language":"hi","confidence":0.9}
 "kaun customer nahi aa raha?" → {"intent":"regulars_query","language":"hi","confidence":0.9}
 "aaj ka hisaab sunao" → {"intent":"briefing","language":"hi","confidence":0.9}
 "2 kilo chawal aur 1 tel cash mein bika" → {"intent":"inventory_cash_sale","items":[{"itemName":"chawal","qty":2,"unit":"kg"},{"itemName":"tel","qty":1,"unit":null}],"language":"hi","confidence":0.95}
 "chawal ka stock kitna hai" → {"intent":"stock_query","itemName":"chawal","language":"hi","confidence":0.95}
 "chawal ka stock 20 kilo kar do" → {"intent":"stock_adjust","itemName":"chawal","amount":20,"language":"hi","confidence":0.95}
+"Mehta ji kab aaye the?" → {"intent":"ask","language":"hi","confidence":0.95}
 "kaunse items low stock hain?" → {"intent":"ask","language":"hi","confidence":0.9}`;
 
 function clean(raw: z.infer<typeof intentSchema>, text: string): Intent {

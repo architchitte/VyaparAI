@@ -1085,6 +1085,8 @@ Today's sales = UPI + cash (`transactions.status = 'SUCCESS'`, not undone).
 
 ### `GET /summary/today[?refresh=true]`
 
+RAG-backed daily summary (`summarize today's sales, best items, dues to collect, one action for tomorrow`), cached for 30 minutes (`briefings` table). Also runs automatically at 19:00 `Asia/Kolkata` CRON (saves to `briefings`, emits `summary:ready`, and sends WhatsApp text to `merchants.phone` when allowlisted).
+
 ```json
 { "data": {
   "date": "2026-11-29",
@@ -1096,9 +1098,7 @@ Today's sales = UPI + cash (`transactions.status = 'SUCCESS'`, not undone).
 
 ### `GET /summary/today/audio`
 
-```json
-{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg" } }
-```
+Returns `{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg" } }` synthesized with ElevenLabs rich model (fallback Sarvam).
 
 ---
 
@@ -1194,12 +1194,14 @@ Allowed within **10 minutes**. Reverses the transaction (`undone = true`), delet
 
 ### `POST /assistant/ask`
 
+Embeds the question (`gemini-embedding-001`), retrieves top-8 merchant-scoped `rag_documents` via pgvector `match_rag_documents`, injects a fresh SQL exact-facts block, and answers in short Devanagari Hindi with optional ElevenLabs audio (`voice/command` `"ask"` and `"sales_query"` share this pipeline).
+
 Body: `{ "question": "Aaj kitna udhaar baaki hai?" }`.
 
 ```json
 { "data": {
-  "answer": "Abhi kul ₹14,050 udhaar 10 logon par baaki hai, jisme 3 purane (15+ din) hain.",
+  "answer": "अभी कुल ₹14,050 उधार 10 ग्राहकों पर बाकी है…",
   "audioBase64": "<base64 mp3>",
-  "sources": [ { "type": "khata", "title": "Khata overview (10 customers)" } ]
+  "sources": [ { "type": "khata_summary", "title": "Khata & Udhaar Summary" } ]
 } }
 ```

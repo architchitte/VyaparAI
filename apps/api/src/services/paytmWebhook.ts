@@ -13,8 +13,9 @@ import { getDb } from "../lib/db";
 import { AppError } from "../lib/errors";
 import { getTransactionStatus, PaytmError, verifyChecksum, type TxnStatus } from "../lib/paytm";
 import { emitToMerchant } from "../lib/realtime";
-import { minutesAgo } from "../lib/time";
+import { istDate, minutesAgo } from "../lib/time";
 import { customerBalance } from "./khata";
+import { scheduleRagReindex } from "./rag/indexer";
 import { onTransactionCreated } from "./regulars";
 import { toPaymentView, type TransactionDbRow } from "./transactions";
 
@@ -157,6 +158,12 @@ export async function handleLinkWebhook(payload: Record<string, unknown>): Promi
     }
     // Every SUCCESS payment: a lapsed regular with a sent win-back offer who pays has come back.
     if (status === "SUCCESS") {
+      scheduleRagReindex(link.merchant_id, {
+        date: istDate(outcome.txn.paid_at),
+        customerId: outcome.txn.customer_id,
+        khata: Boolean(outcome.khataEntryId),
+        proposals: Boolean(outcome.proposalStatus),
+      });
       await onTransactionCreated(link.merchant_id, { id: outcome.txn.id, customerId: outcome.txn.customer_id, status, amount }).catch((err: unknown) =>
         console.error(`onTransactionCreated failed: ${err instanceof Error ? err.message : err}`));
     }

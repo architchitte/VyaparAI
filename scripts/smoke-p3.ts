@@ -136,14 +136,17 @@ async function main(): Promise<void> {
     const s1 = await api("POST", "/dev/jobs/restockScan/run");
     const s2 = await api("POST", "/dev/jobs/restockScan/run");
     const pend = await api("GET", "/proposals?status=pending&type=restock_order");
-    const perSupplier = new Map<string, number>();
-    for (const p of pend.data?.proposals ?? []) perSupplier.set(p.supplier?.name, (perSupplier.get(p.supplier?.name) ?? 0) + 1);
-    const guptaPending = (pend.data?.proposals ?? []).find((p: any) => p.supplier?.name === "Gupta Traders");
-    check("scan 1 creates the Gupta order, scan 2 only updates it", s1.data?.created === 1 && s2.data?.created === 0 && s2.data?.updated >= 1
-      && guptaPending?.payload?.items?.some((i: any) => /Chai Patti/.test(i.name)),
+    const perSupplierCategory = new Map<string, number>();
+    for (const p of pend.data?.proposals ?? []) {
+      const k = `${p.supplier?.name}|${p.category}`;
+      perSupplierCategory.set(k, (perSupplierCategory.get(k) ?? 0) + 1);
+    }
+    const guptaRegular = (pend.data?.proposals ?? []).find((p: any) => p.supplier?.name === "Gupta Traders" && p.category === "stock_order");
+    check("scan 1 creates the Gupta stock_order, scan 2 only updates it", s1.data?.created === 1 && s2.data?.created === 0 && s2.data?.updated >= 1
+      && guptaRegular?.payload?.items?.some((i: any) => /Chai Patti/.test(i.name)),
       `run 1 created ${s1.data?.created}/updated ${s1.data?.updated}, run 2 created ${s2.data?.created}/updated ${s2.data?.updated}; low: ${s1.data?.lowStock?.join(", ")}`);
-    check("still one pending proposal per supplier", [...perSupplier.values()].every((n) => n === 1) && perSupplier.get("Gupta Traders") === 1,
-      [...perSupplier].map(([k, v]) => `${k}: ${v}`).join(", "));
+    check("at most one pending proposal per supplier + category", [...perSupplierCategory.values()].every((n) => n === 1) && perSupplierCategory.get("Gupta Traders|stock_order") === 1,
+      [...perSupplierCategory].map(([k, v]) => `${k}: ${v}`).join(", "));
 
     console.log("\n6) voice");
     const v = await api("POST", "/voice/command", { text: "kal ke liye kya mangwana hai" });

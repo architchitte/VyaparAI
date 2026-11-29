@@ -25,7 +25,7 @@ const ENV_FILE = path.join(__dirname, "..", "apps", "api", ".env");
 
 /** Child tables first, so foreign keys never block a delete. */
 const DELETE_ORDER = [
-  "messages", "payment_links", "item_sales", "khata_entries", "audit_log", "briefings",
+  "rag_documents", "messages", "payment_links", "item_sales", "khata_entries", "audit_log", "briefings",
   "loan_scores", "proposals", "stock", "transactions", "items", "customers", "suppliers",
 ] as const;
 
@@ -105,7 +105,11 @@ async function seed(sql: Sql, reset: boolean): Promise<string> {
   const { festivals, boosts } = await loadFestivals(sql);
 
   return sql.begin(async (tx) => {
-    const existing = await tx<{ id: string }[]>`select id from merchants where shop_name = ${MERCHANT.shop_name}`;
+    const existingById = env.DEMO_MERCHANT_ID
+      ? await tx<{ id: string }[]>`select id from merchants where id = ${env.DEMO_MERCHANT_ID}`
+      : [];
+    const existingByName = await tx<{ id: string }[]>`select id from merchants where shop_name = ${MERCHANT.shop_name}`;
+    const existing = existingById.length ? existingById : existingByName;
     if (existing.length > 1) throw new Error(`More than one "${MERCHANT.shop_name}" merchant exists; fix manually.`);
 
     let merchantId: string;

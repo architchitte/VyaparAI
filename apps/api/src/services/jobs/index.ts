@@ -7,7 +7,8 @@ import cron from "node-cron";
 import { getDb } from "../../lib/db";
 import { IST_TIMEZONE } from "../../lib/time";
 import { loadMerchant, type MerchantContext } from "../../lib/merchant";
-import { runBriefingJob } from "../briefing";
+import { runBriefingJob, runSummaryJob } from "../briefing";
+import { reindexMerchant } from "../rag/indexer";
 import { paymentScan } from "./paymentScan";
 import { regularsScan } from "./regularsScan";
 import { restockScan } from "./restockScan";
@@ -25,7 +26,10 @@ export const JOBS = {
   udhaarScan: { schedule: "0 10 * * *", run: udhaarScan },
   paymentScan: { schedule: "*/15 * * * *", run: paymentScan },
   "scan-all": { schedule: "*/15 * * * *", run: scanAll },
+  ragReindex: { schedule: "*/15 * * * *", run: (m: MerchantContext) => reindexMerchant(m.id) },
   regularsScan: { schedule: "0 18 * * *", run: regularsScan },
+  // 19:00 IST daily summary + socket "summary:ready" + WhatsApp if merchant phone is allowlisted
+  summary: { schedule: "0 19 * * *", run: runSummaryJob },
   // not a detection job: rebuilds the evening briefing (+ audio) and emits "briefing:ready" / "summary:ready"
   briefing: { schedule: "0 21 * * *", run: runBriefingJob },
 } as const satisfies Record<string, { schedule: string; run: (m: MerchantContext) => Promise<unknown> }>;
@@ -54,8 +58,10 @@ let started = false;
 export function startJobs(): void {
   if (started) return;
   started = true;
-  // Unified 15-minute runner for all suggestion scans + nightly briefing
+  // Unified 15-minute runner for all suggestion scans + incremental RAG reindex, plus 19:00 summary & 21:00 briefing
   cron.schedule("*/15 * * * *", () => runForAllMerchants("scan-all"), { timezone: IST_TIMEZONE, name: "scan-all" });
+  cron.schedule("*/15 * * * *", () => runForAllMerchants("ragReindex"), { timezone: IST_TIMEZONE, name: "ragReindex" });
+  cron.schedule(JOBS.summary.schedule, () => runForAllMerchants("summary"), { timezone: IST_TIMEZONE, name: "summary" });
   cron.schedule(JOBS.briefing.schedule, () => runForAllMerchants("briefing"), { timezone: IST_TIMEZONE, name: "briefing" });
-  console.log(`  jobs: scan-all every 15m, briefing 21:00 (${IST_TIMEZONE})`);
+  console.log(`  jobs: scan-all & ragReindex every 15m, summary 19:00, briefing 21:00 (${IST_TIMEZONE})`);
 }

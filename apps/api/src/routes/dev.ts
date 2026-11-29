@@ -7,10 +7,11 @@ import { ok, parseBody } from "../lib/http";
 import { currentMerchant } from "../lib/merchant";
 import { emitToMerchant } from "../lib/realtime";
 import { modeView, setFlags } from "../lib/runtimeFlags";
-import { minutesAgo } from "../lib/time";
+import { istDate, minutesAgo } from "../lib/time";
 import { JOB_NAMES, runJob, type JobName } from "../services/jobs";
 import { dispatchDue } from "../services/messageQueue";
 import { createProposal } from "../services/proposals";
+import { scheduleRagReindex } from "../services/rag/indexer";
 import { onTransactionCreated } from "../services/regulars";
 import { toPaymentView, type TransactionDbRow } from "../services/transactions";
 
@@ -83,6 +84,7 @@ devRouter.post("/dev/simulate-visit", async (req, res) => {
   });
   const view = toPaymentView(txn);
   emitToMerchant(merchantId, "payment:new", { transaction: view, displayName: view.name, minutesAgo: minutesAgo(txn.paid_at), verified: false, purpose: "visit" });
+  scheduleRagReindex(merchantId, { date: istDate(txn.paid_at), customerId: body.customerId });
   const wonBack = await onTransactionCreated(merchantId, { id: txn.id, customerId: body.customerId, status: "SUCCESS", amount: body.amount });
   ok(res, { transaction: view, wonBack }, 201);
 });

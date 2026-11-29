@@ -17,10 +17,13 @@ export type SuiteRow = { suite: string; ok: boolean; passed: string; failed: str
 
 // Order matters: smoke, p2 and p3 change demo data (smoke reminds Deepak, so udhaarScan would skip
 // him in p2), so each is followed by a re-seed. The read-only suites run first on the first seed.
-const SUITES: Array<{ script: string; args?: string[]; reseedAfter?: boolean; note: string }> = [
+const SUITES: Array<{ script: string; args?: string[]; reseedAfter?: boolean; reindexBefore?: boolean; note: string }> = [
   { script: "smoke:voice", note: "10 phrases + TTS→STT loop" },
   { script: "smoke:payments", note: "mock Paytm link → webhook → socket" },
   { script: "smoke:p4", note: "briefing + loan score" },
+  { script: "smoke:bc", reindexBefore: true, note: "RAG Q&A, summary, 7pm cron, isolation" },
+  { script: "smoke:ba", note: "inventory, vendors, cash sale, TTS" },
+  { script: "smoke:bb", reseedAfter: true, note: "4-cat suggestions, WhatsApp, live payments" },
   { script: "smoke", reseedAfter: true, note: "contracts, safety layer, security" },
   { script: "smoke:p2", reseedAfter: true, note: "reminders, regulars, WhatsApp queue" },
   { script: "smoke:p3", reseedAfter: true, note: "festival restock" },
@@ -30,6 +33,13 @@ async function seed(rows: SuiteRow[], why: string): Promise<boolean> {
   console.log(`\n━━━ npm run seed -- --reset (${why}) ━━━`);
   const r = await runNpm("seed", ["--reset"]);
   rows.push({ suite: "seed --reset", ok: r.code === 0, passed: "-", failed: "-", seconds: r.seconds, note: why });
+  return r.code === 0;
+}
+
+async function reindex(rows: SuiteRow[], why: string): Promise<boolean> {
+  console.log(`\n━━━ npm run rag:reindex (${why}) ━━━`);
+  const r = await runNpm("rag:reindex");
+  rows.push({ suite: "rag:reindex", ok: r.code === 0, passed: "-", failed: "-", seconds: r.seconds, note: why });
   return r.code === 0;
 }
 
@@ -55,6 +65,7 @@ export async function runSmokeAll(opts: { liveLlm?: boolean; seed?: boolean } = 
   try {
     if (opts.seed !== false && !(await seed(rows, "fresh demo data"))) return rows;
     for (const suite of SUITES) {
+      if (suite.reindexBefore) await reindex(rows, "index seeded docs for RAG");
       await localApi("POST", "/dev/mode", testMode);
       console.log(`\n━━━ npm run ${suite.script} ━━━`);
       const r = await runNpm(suite.script, [base, ...(suite.args ?? [])]);
@@ -69,6 +80,7 @@ export async function runSmokeAll(opts: { liveLlm?: boolean; seed?: boolean } = 
       });
       if (suite.reseedAfter && opts.seed !== false) await seed(rows, `${suite.script} changed demo data`);
     }
+    if (opts.seed !== false) await reindex(rows, "warm RAG vectors for demo");
   } finally {
     await localApi("POST", "/dev/mode", original).catch(() => undefined);
   }

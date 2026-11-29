@@ -53,6 +53,7 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (v === "sarvam" ? "sarvam" : "elevenlabs") as "elevenlabs" | "sarvam"),
   ELEVENLABS_API_KEY: optionalString,
+  ELEVENLABS: optionalString,
   ELEVENLABS_VOICE_ID: stringWithDefault("FZkK3TvQ0pjyDmT8fzIW"),
   ELEVENLABS_MODEL_FAST: stringWithDefault("eleven_flash_v2_5"),
   ELEVENLABS_MODEL_RICH: stringWithDefault("eleven_multilingual_v2"),
@@ -95,7 +96,10 @@ const envSchema = z.object({
   DEMO_PHONES: optionalString,
 
   API_BASE_URL: z.url().optional().or(z.literal("").transform(() => undefined)),
-});
+}).transform((data) => ({
+  ...data,
+  ELEVENLABS_API_KEY: data.ELEVENLABS_API_KEY ?? data.ELEVENLABS,
+}));
 
 const parsed = envSchema.safeParse(process.env);
 

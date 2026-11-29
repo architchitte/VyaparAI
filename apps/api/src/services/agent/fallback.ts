@@ -15,7 +15,7 @@ const CREDIT_WORDS = /\b(udh?ar[iy]?|udhaar|khat[ae] (me|mein|madhye)|likh(o|do|
 const PAYMENT_WORDS = /\b(de diy[ae]|diy[ae]|de dil[ae]|dil[ae]|jama|vapas|wapas|chuka(ya|ye|i)?|bhar(e|le|la)|paid|payment)\b/;
 const RECEIVED_WORDS = /\b(aya|aye|ayi|ae|ai|ala|ale|ali|mila|mile|mili|gaya|agaya|aagaya)\b/;
 const QUESTION_WORDS = /\b(kya|ka|ky|ki)\b\s*\??\s*$|\?$/;
-const SALES_WORDS = /\b(kit(a)?n[aie]|kiti)\b.*\b(bik(a|i|ri)|vik(ri|la|li)|sale|sales)\b|\b(bikri|vikri|sales?)\b.*\b(kit(a)?n[aie]|kiti)\b/;
+const SALES_WORDS = /\b(kit(a)?n[aie]|kiti)\b.*\b(bik(a|i|ri)|vik(ri|la|li)|sale|sales)\b|\b(bikri|vikri|sales?)\b.*\b(kit(a)?n[aie]|kiti|kaisi|kesi|kaisa|haal)\b/;
 
 const BALANCE_WORDS = /\b(kit(a)?n[aie]|kiti)\b.*\b(baki|bakaya|udh?ar|dena|dene|yene)\b|\b(baki|bakaya)\b.*\b(kit(a)?n[aie]|kiti|hai kya)\b/;
 const RESTOCK_WORDS = /\b(mang(a)?vana|mang(a)?vane|mangana|mangao|magvay|magvaych|order|restock|khatam|sampal|stock)\b/;
@@ -55,7 +55,7 @@ const STOCK_ADJUST_VERBS = /\b(kar|karde|kardo|karna|set|update|adjust|bana|bana
 const CASH_SALE_WORDS = /\b(cash|nagad|nakad|galla)\b/;
 const SOLD_WORDS = /\b(bik[aei]|bech[aei]|sold)\b/;
 const UNIT_IN_TEXT = /\b(kilo|kg|kilogram|litre|liter|l|packet|pack|pouch|piece|pcs|pc|bottle|roll|tray|bag)\b/;
-const GENERAL_ASK_WORDS = /\b(low stock|dead stock|vendor|supplier|profit|summary|sujhav|suggestion|kaise|kaunse|kya kya)\b/;
+const GENERAL_ASK_WORDS = /\b(low stock|dead stock|vendor|supplier|profit|summary|sujhav|suggestion|kaise|kaunse|kya kya|kab (a?y[aei]|a?t[aei]|ae|ai)|last visit|aya tha|aye the|top item|sabse zyada|kaisi rahi)\b/;
 
 export function parseIntentFallback(text: string): Intent {
   const latin = toLatinKey(text);

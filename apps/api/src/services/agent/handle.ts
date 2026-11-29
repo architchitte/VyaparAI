@@ -4,7 +4,6 @@
  * the app saves it via POST /khata/entries only after the merchant says "Haan, save karo".
  */
 import type { MerchantContext } from "../../lib/merchant";
-import { istParts } from "../../lib/time";
 import { searchCustomers, type CustomerCandidate } from "../customers";
 import { askShopAssistant } from "../assistant";
 import { briefingForVoice } from "../briefing";
@@ -55,7 +54,14 @@ export type AgentResult =
   | ({ kind: "payment_check" } & PaymentCheck)
   | { kind: "khata_balance"; customer: { customerId: string; name: string }; balance: number; daysOverdue: number; candidates: Omit<CustomerCandidate, "score">[] }
   | { kind: "khata_total"; totalDue: number; customersWithDues: number }
-  | { kind: "sales"; todaySales: number; changeVsSameWeekdayLastWeek: number | null; todayPaymentsCount: number }
+  | {
+      kind: "sales";
+      todaySales: number;
+      changeVsSameWeekdayLastWeek: number | null;
+      todayPaymentsCount: number;
+      answer?: string;
+      sources?: Array<{ type: string; title: string }>;
+    }
   | {
       kind: "inventory_cash_sale";
       draft: { items: CashSaleDraftItem[]; amount: number };
@@ -168,23 +174,21 @@ async function handleKhataQuery(merchant: MerchantContext, intent: Intent): Prom
   };
 }
 
-async function handleSales(merchant: MerchantContext, intent: Intent): Promise<AgentOutcome> {
-  const summary = await getSalesSnapshot(merchant.id);
-  // the comparison is with the same weekday last week ("pichle shanivaar se")
-  const p = istParts();
-  const todayWeekday = new Date(Date.UTC(p.year, p.month, p.day)).getUTCDay();
+async function handleSales(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
+  const [summary, rag] = await Promise.all([
+    getSalesSnapshot(merchant.id),
+    askShopAssistant(merchant, transcript || "aaj ki bikri kaisi rahi", { withAudio: false, language: intent.language }),
+  ]);
   return {
     result: {
       kind: "sales",
       todaySales: summary.todaySales,
       changeVsSameWeekdayLastWeek: summary.changeVsSameWeekdayLastWeek,
       todayPaymentsCount: summary.todayPaymentsCount,
+      answer: rag.answer,
+      sources: rag.sources,
     },
-    reply: replies(intent.language).salesToday({
-      amount: summary.todaySales,
-      pct: summary.changeVsSameWeekdayLastWeek,
-      weekday: todayWeekday,
-    }),
+    reply: { text: rag.answer, speech: spokenExcerpt(rag.answer) },
   };
 }
 
@@ -334,11 +338,19 @@ async function handleStockAdjust(merchant: MerchantContext, intent: Intent, tran
   };
 }
 
+function spokenExcerpt(text: string): string {
+  const clean = text.replace(/₹/g, "").replace(/\s+/g, " ").trim();
+  if (clean.length <= 88) return clean;
+  const first = clean.split(/(?<=[।!?.])\s+/)[0] ?? clean;
+  if (first.length <= 88) return first;
+  return clean.slice(0, 88).replace(/\s+\S*$/, "");
+}
+
 async function handleAsk(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
   const res = await askShopAssistant(merchant, transcript, { withAudio: false, language: intent.language });
   return {
     result: { kind: "ask", answer: res.answer, sources: res.sources },
-    reply: { text: res.answer, speech: res.answer.replace(/₹/g, "").slice(0, 88) },
+    reply: { text: res.answer, speech: spokenExcerpt(res.answer) },
   };
 }
 
@@ -353,7 +365,7 @@ export async function handleIntent(merchant: MerchantContext, intent: Intent, tr
     case "khata_entry": return handleKhataEntry(merchant, intent, transcript);
     case "payment_check": return handlePaymentCheck(merchant, intent);
     case "khata_query": return handleKhataQuery(merchant, intent);
-    case "sales_query": return handleSales(merchant, intent);
+    case "sales_query": return handleSales(merchant, intent, transcript);
     case "restock_query": return handleRestock(merchant, intent);
     case "regulars_query": return navigate("regulars", r.regulars());
     case "briefing": return handleBriefing(merchant, intent);

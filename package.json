@@ -14,6 +14,7 @@
     "typecheck:mobile": "npm --prefix apps/mobile run typecheck",
     "migrate": "npm --prefix apps/api run migrate",
     "seed": "npm --prefix apps/api run seed --",
+    "rag:reindex": "npm --prefix apps/api run rag:reindex --",
     "demo:prepare": "npm --prefix apps/api run demo:prepare --",
     "mode": "npm --prefix apps/api run mode --",
     "tunnel": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tunnel.ps1",
@@ -25,6 +26,7 @@
     "smoke:p4": "npm --prefix apps/api run smoke:p4 --",
     "smoke:ba": "npm --prefix apps/api run smoke:ba --",
     "smoke:bb": "npm --prefix apps/api run smoke:bb --",
+    "smoke:bc": "npm --prefix apps/api run smoke:bc --",
     "smoke:all": "npm --prefix apps/api run smoke:all --",
     "test": "npm --prefix apps/api test"
   },

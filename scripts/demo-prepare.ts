@@ -41,6 +41,9 @@ const MIGRATION_PROBES: Array<[string, string]> = [
   ["006 merchants.cash_available", "select 1 from information_schema.columns where table_name = 'merchants' and column_name = 'cash_available'"],
   ["007 briefings.facts", "select 1 from information_schema.columns where table_name = 'briefings' and column_name = 'facts'"],
   ["007 loan_scores", "select 1 from information_schema.tables where table_name = 'loan_scores'"],
+  ["009 payment_followup", "select 1 from pg_constraint where conname = 'proposals_type_check' and pg_get_constraintdef(oid) like '%payment_followup%'"],
+  ["010 rag_documents", "select 1 from information_schema.tables where table_schema = 'public' and table_name = 'rag_documents'"],
+  ["010 match_rag_documents()", "select 1 from pg_proc where proname = 'match_rag_documents'"],
 ];
 
 function checkEnv(): boolean {
@@ -84,7 +87,7 @@ async function checkDb(sql: Sql): Promise<boolean> {
     const r = await runNpm("migrate");
     return record("schema + migrations", r.code === 0, r.code === 0 ? `applied (${missing.length} were missing)` : "npm run migrate failed");
   }
-  return record("schema + migrations", true, `003–007 applied`);
+  return record("schema + migrations", true, `003–010 applied`);
 }
 
 async function cleanup(sql: Sql, merchantId: string): Promise<void> {
@@ -199,11 +202,13 @@ async function main(): Promise<void> {
     for (let i = 0; i < 5 && (await localApi("GET", "/dev/mode")).status !== 200; i++) await new Promise((r) => setTimeout(r, 1000));
 
     if (skipSmoke) {
-      console.log("\n4) Re-seed");
+      console.log("\n4) Re-seed & RAG reindex");
       const r = await runNpm("seed", ["--reset"]);
       record("npm run seed -- --reset", r.code === 0, `${r.seconds}s`);
+      const rx = await runNpm("rag:reindex");
+      record("npm run rag:reindex", rx.code === 0, `${rx.seconds}s`);
     } else {
-      console.log("\n4) Smoke tests (they re-seed; the final seed leaves a fresh demo morning)");
+      console.log("\n4) Smoke tests (they re-seed + reindex; the final seed leaves a fresh demo morning)");
       smokeRows = await runSmokeAll({ liveLlm: args.includes("--live-llm") });
       const failed = smokeRows.filter((r) => !r.ok).map((r) => r.suite);
       record("smoke:all", failed.length === 0, failed.length ? `failed: ${failed.join(", ")}` : `${smokeRows.length} steps passed`);

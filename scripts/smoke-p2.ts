@@ -128,10 +128,16 @@ async function main(): Promise<void> {
 
     console.log("\n4) regularsScan → Mehta ji → won_back");
     const rscan = await api("POST", "/dev/jobs/regularsScan/run");
-    const wins = await api("GET", "/proposals?status=pending&type=winback_offer");
-    const mehta = (wins.data?.proposals ?? []).find((p: any) => p.customer?.name === "Mehta ji");
-    check("regularsScan → ≥ 5 win-backs incl. Mehta ji, offer ≤ ₹30", (wins.data?.proposals?.length ?? 0) >= 5 && mehta && mehta.payload.offer_amount <= 30,
-      `${wins.data?.proposals?.length} created; Mehta ₹${mehta?.payload?.offer_amount}, "${mehta?.reason}"`);
+    const winIds: string[] = rscan.data?.proposalIds ?? [];
+    const winCards = (await Promise.all(winIds.map((id) => api("GET", `/proposals/${id}`)))).map((r) => r.data).filter(Boolean);
+    const hiddenCheck = await api("GET", "/proposals?status=pending");
+    const mehta = winCards.find((p: any) => p.customer?.name === "Mehta ji");
+    check("regularsScan → ≥ 5 win-backs incl. Mehta ji, offer ≤ ₹30 (hidden from list)",
+      winCards.length >= 5 &&
+        mehta &&
+        mehta.payload.offer_amount <= 30 &&
+        (hiddenCheck.data?.proposals ?? []).every((p: any) => p.type !== "winback_offer"),
+      `${winCards.length} created; Mehta ₹${mehta?.payload?.offer_amount}, "${mehta?.reason}"`);
     const rscan2 = await api("POST", "/dev/jobs/regularsScan/run");
     check("regularsScan again → no duplicates", rscan2.data?.created === 0, `first ${rscan.data?.created}, second ${rscan2.data?.created}`);
     const ok2 = await api("POST", `/proposals/${mehta?.id}/approve`);

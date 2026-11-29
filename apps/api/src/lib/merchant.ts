@@ -7,6 +7,7 @@ export type MerchantContext = {
   id: string;
   shopName: string;
   ownerName: string;
+  phone?: string | null;
   maxOfferAmount: number;
   language: string;
 };
@@ -20,13 +21,14 @@ export async function loadMerchant(id: string): Promise<MerchantContext | undefi
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.merchant;
   const [row] = await getDb()<
-    { id: string; shop_name: string; owner_name: string; max_offer_amount: number; language: string }[]
-  >`select id, shop_name, owner_name, max_offer_amount, language from merchants where id = ${id}`;
+    { id: string; shop_name: string; owner_name: string; phone: string | null; max_offer_amount: number; language: string }[]
+  >`select id, shop_name, owner_name, phone, max_offer_amount, language from merchants where id = ${id}`;
   if (!row) return undefined;
   const merchant: MerchantContext = {
     id: row.id,
     shopName: row.shop_name,
     ownerName: row.owner_name,
+    phone: row.phone,
     maxOfferAmount: Number(row.max_offer_amount),
     language: row.language,
   };

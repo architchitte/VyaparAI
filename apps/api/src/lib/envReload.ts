@@ -34,6 +34,12 @@ function reload(): void {
     env.DEV_ADMIN_TOKEN = token;
     console.log(`[env] DEV_ADMIN_TOKEN ${token ? "updated" : "removed"} (hot-reloaded)`);
   }
+
+  const merchantId = parsed.DEMO_MERCHANT_ID?.trim() || undefined;
+  if (merchantId && merchantId !== env.DEMO_MERCHANT_ID && z.uuid().safeParse(merchantId).success) {
+    env.DEMO_MERCHANT_ID = merchantId;
+    console.log(`[env] DEMO_MERCHANT_ID → ${merchantId} (hot-reloaded)`);
+  }
 }
 
 export function watchEnvFile(): void {

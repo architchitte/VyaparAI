@@ -24,6 +24,8 @@ const REASONS: Record<string, string> = {
   "63120": "WhatsApp Business Account locked hai — business support se sampark karein",
   "63018": "Twilio WhatsApp ki speed limit — thodi der baad",
   "21608": "Twilio trial account mein recipient verify karna hoga",
+  "572002": "Twilio trial mein is recipient ke liye assigned WhatsApp From number use karein; Console mein recipient verify/setup karein",
+  "572005": "Twilio trial recipient verification complete nahi hui hai",
   "20003": "Twilio authentication fail — Account SID aur Auth Token check karein",
   "21211": "Customer ka phone number valid nahi hai",
   "63033": "Customer ne WhatsApp messages se opt out kiya hai",

@@ -58,6 +58,11 @@ type AppContextValue = {
   lastVoiceResponse: VoiceCommandResponse | null;
   setLastVoiceResponse: (r: VoiceCommandResponse | null) => void;
 
+  focusedProposalId: string | null;
+  setFocusedProposalId: (id: string | null) => void;
+  visibleProposalIds: string[];
+  setVisibleProposalIds: (ids: string[]) => void;
+
   apiUrl: string;
   updateApiUrl: (url: string) => void;
 };
@@ -71,6 +76,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dataVersion, setDataVersion] = useState(0);
   const [paymentHandoff, setPaymentHandoff] = useState<PaymentCheckHandoff | null>(null);
   const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
+  const [focusedProposalId, setFocusedProposalId] = useState<string | null>(null);
+  const [visibleProposalIds, setVisibleProposalIds] = useState<string[]>([]);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [soundboxEnabled, setSoundboxEnabledState] = useState(true);
   const homeSummaryQuery = useHomeSummary();
@@ -190,6 +197,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setPaymentHandoff,
         lastVoiceResponse,
         setLastVoiceResponse,
+        focusedProposalId,
+        setFocusedProposalId,
+        visibleProposalIds,
+        setVisibleProposalIds,
         apiUrl,
         updateApiUrl,
       }}

@@ -2,6 +2,7 @@ import { api, request } from "./client";
 import type {
   AppLanguage, CreateCustomerBody, CreateKhataEntryBody, DevJobName,
   PaymentLinkBody, PaytmWebhookBody, ProposalEdits, ProposalStatus, ProposalType,
+  VoiceRequestContext,
 } from "./types";
 
 // Named functions follow docs/api.md; the legacy `api` facade remains available.
@@ -51,6 +52,11 @@ export const createItem = api.createItem;
 export const updateItem = api.updateItem;
 export const deleteItem = api.deleteItem;
 export const adjustStock = api.adjustStock;
+export const previewReceiveStock = api.previewReceiveStock;
+export const receiveStock = api.receiveStock;
+export const undoReceiveStock = api.undoReceiveStock;
+export const updateItemSellPrice = api.updateItemSellPrice;
+export const getItemPriceHistory = api.itemPriceHistory;
 export const createVendor = api.createVendor;
 export const updateVendor = api.updateVendor;
 export const deleteVendor = api.deleteVendor;
@@ -61,13 +67,25 @@ export const undoCashSale = api.undoCashSale;
 export const getVendors = api.vendors;
 export const voiceCommand = (
   body:
-    | { text: string; language?: AppLanguage; tts?: boolean }
-    | { audioUri: string; text?: string; language?: AppLanguage; tts?: boolean },
+    | { text: string; language?: AppLanguage; tts?: boolean; sessionId?: string; context?: VoiceRequestContext }
+    | { audioUri: string; text?: string; language?: AppLanguage; tts?: boolean; sessionId?: string; context?: VoiceRequestContext },
 ) =>
   "audioUri" in body
-    ? api.voiceAudioCommand(body.audioUri, { language: body.language, text: body.text, tts: body.tts })
-    : api.voiceTextCommand(body.text, body.language, body.tts);
+    ? api.voiceAudioCommand(body.audioUri, {
+        language: body.language,
+        text: body.text,
+        tts: body.tts,
+        sessionId: body.sessionId,
+        context: body.context,
+      })
+    : api.voiceTextCommand(body.text, body.language, body.tts, {
+        sessionId: body.sessionId,
+        context: body.context,
+      });
 export const voiceAudioCommand = api.voiceAudioCommand;
+export const confirmVoiceDraft = api.confirmVoiceDraft;
+export const cancelVoiceDraft = api.cancelVoiceDraft;
+export const undoLastVoice = api.undoLastVoice;
 export const tts = api.tts;
 
 /** For a diagnostic server URL when callers need a raw contract operation. */

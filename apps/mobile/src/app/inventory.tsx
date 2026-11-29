@@ -1,11 +1,10 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import {
   FlatList,
-  Linking,
   Modal,
   Pressable,
   RefreshControl,
-  Share,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,911 +12,840 @@ import {
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api } from "@/api/client";
-import type { PaymentLinkResponse, ProposalView, StockItem, StockResponse } from "@/api/types";
 import {
-  EditorialBadge,
+  useAdjustStock,
+  useCreateItem,
+  useDeleteItem,
+  useInventory,
+  useUndoReceiveStock,
+  useUpdateItem,
+  useVendors,
+} from "@/api/hooks";
+import type { InventoryFilter, InventoryItem } from "@/api/types";
+import {
   EditorialButton,
   EditorialCard,
   ErrorBanner,
   SubScreenHeader,
 } from "@/components/EditorialUI";
 import {
+  Chip,
   EmptyState,
   ErrorState,
+  PrimaryButton,
+  SecondaryButton,
   Skeleton,
   Snackbar,
 } from "@/components/FoundationUI";
-import { CheckCircleIcon, KiteIllustrationSvg, SearchIcon, StoreIcon } from "@/components/Icons";
-import { PaymentLinkModal } from "@/components/PaymentLinkModal";
-import { useApp } from "@/context/AppContext";
+import { SearchIcon } from "@/components/Icons";
+import { ReceiveStockModal } from "@/components/ReceiveStockModal";
 import { useTranslation } from "@/i18n";
-import { CARD_SHADOW, COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
+import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
 
-const StockSupplierSection = memo(function StockSupplierSection({
-  supplier,
-  items,
-  qtys,
-  itemsCountLabel,
-  dailyRateFn,
-  stockQtyFn,
-  decreaseLabelFn,
-  increaseLabelFn,
-  onAdjustQty,
-}: {
-  supplier: string;
-  items: StockItem[];
-  qtys: Record<string, number>;
-  itemsCountLabel: string;
-  dailyRateFn: (avg: number, unit: string, mult: number | undefined, cover: number | null) => string;
-  stockQtyFn: (qty: number, unit: string) => string;
-  decreaseLabelFn: (name: string) => string;
-  increaseLabelFn: (name: string) => string;
-  onAdjustQty: (itemId: string, delta: number) => void;
-}) {
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={styles.supplierHeader}>
-        <View style={styles.supplierTitleRow}>
-          <StoreIcon size={18} color={COLORS.inkSecondary} />
-          <Text style={styles.supplierName}>{supplier}</Text>
-        </View>
-        <Text style={styles.uppercaseLabel}>{itemsCountLabel}</Text>
-      </View>
+const UNIT_OPTIONS = ["kg", "pouch", "pack", "pcs", "bottle", "bag", "tray", "box", "roll"];
 
-      <View style={{ gap: 10 }}>
-        {items.map((item) => {
-          const qty = qtys[item.itemId] ?? 0;
-          const price = item.costPrice ?? 0;
-          const lineTotal = qty * price;
-          const mult = FESTIVAL_BOOSTS[item.category];
-          return (
-            <EditorialCard key={item.itemId} style={{ gap: 12 }}>
-              <View style={styles.itemTopRow}>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={styles.itemName}>{item.name}</Text>
-                  <Text style={styles.itemFormula}>
-                    {dailyRateFn(item.avgDailySales, item.unit, mult, item.daysOfCover)}
-                  </Text>
-                </View>
-                <Text style={styles.stockMono}>{stockQtyFn(item.currentQty, item.unit)}</Text>
-              </View>
-
-              <View style={styles.itemBottomRow}>
-                <View>
-                  <Text style={styles.qtyBold}>
-                    {qty} {item.unit}
-                  </Text>
-                  <Text style={styles.costSub}>
-                    {formatINR(price)}/{item.unit} · {formatINR(lineTotal)}
-                  </Text>
-                </View>
-
-                <View style={styles.stepperBtns}>
-                  <Pressable
-                    onPress={() => onAdjustQty(item.itemId, -1)}
-                    accessibilityLabel={decreaseLabelFn(item.name)}
-                    style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
-                  >
-                    <Text style={styles.stepSymbol}>−</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => onAdjustQty(item.itemId, 1)}
-                    accessibilityLabel={increaseLabelFn(item.name)}
-                    style={({ pressed }) => [styles.stepSquare, pressed && styles.pressedSurface]}
-                  >
-                    <Text style={styles.stepSymbol}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </EditorialCard>
-          );
-        })}
-      </View>
-    </View>
-  );
-});
-
-const AllStockRow = memo(function AllStockRow({
+const InventoryRowCard = memo(function InventoryRowCard({
   item,
-  isFirst,
-  isLast,
-  deadStockLabel,
-  subText,
+  isHindi,
+  busyAdjust,
+  onQuickDelta,
+  onOpenReceive,
+  onOpenAdjust,
+  onOpenEdit,
+  onOpenDelete,
+  onOpenDetail,
 }: {
-  item: StockItem;
-  isFirst: boolean;
-  isLast: boolean;
-  deadStockLabel: string;
-  subText: string;
+  item: InventoryItem;
+  isHindi: boolean;
+  busyAdjust: boolean;
+  onQuickDelta: (item: InventoryItem, delta: number) => void;
+  onOpenReceive: (item: InventoryItem) => void;
+  onOpenAdjust: (item: InventoryItem) => void;
+  onOpenEdit: (item: InventoryItem) => void;
+  onOpenDelete: (item: InventoryItem) => void;
+  onOpenDetail: (item: InventoryItem) => void;
 }) {
+  const statusTone = item.status === "low" ? "red" : item.status === "dead" ? "saffron" : "green";
+  const statusLabel =
+    item.status === "low"
+      ? isHindi ? "कम स्टॉक" : "Low"
+      : item.status === "dead"
+        ? isHindi ? "धीमा स्टॉक" : "Dead"
+        : "OK";
+  const effCost = item.avgCost ?? item.costPrice;
+
   return (
-    <View
-      style={[
-        styles.allRow,
-        CARD_SHADOW,
-        {
-          borderLeftWidth: 1,
-          borderRightWidth: 1,
-          borderColor: COLORS.borderDefault,
-          backgroundColor: COLORS.white,
-        },
-        isFirst && {
-          borderTopWidth: 1,
-          borderTopLeftRadius: RADII.lg,
-          borderTopRightRadius: RADII.lg,
-        },
-        isLast && {
-          borderBottomWidth: 1,
-          borderBottomLeftRadius: RADII.lg,
-          borderBottomRightRadius: RADII.lg,
-        },
-        !isFirst && styles.subtleDivider,
-      ]}
+    <EditorialCard
+      borderColor={item.status === "low" ? COLORS.errorBorder : item.status === "dead" ? COLORS.warningBorder : COLORS.borderDefault}
+      style={{ gap: 10 }}
     >
-      <View style={{ flex: 1, gap: 2 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <Text style={styles.itemName}>{item.name}</Text>
-          {item.deadStock && <EditorialBadge label={deadStockLabel} tone="warning" />}
+      <Pressable onPress={() => onOpenDetail(item)} style={styles.itemTopRow}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={styles.titleLine}>
+            <Text style={styles.itemName}>{item.name}</Text>
+            <Chip tone={statusTone} label={statusLabel} />
+            {item.costChangePct !== null && item.costChangePct !== 0 && (
+              <Chip
+                tone={item.costTrend === "up" ? "red" : "green"}
+                label={`${item.costTrend === "up" ? "↑ +" : "↓ "}${item.costChangePct}%`}
+              />
+            )}
+          </View>
+          <Text style={styles.itemMeta}>
+            {item.category} · {item.vendorName ?? (isHindi ? "दैनिक / बिना सप्लायर" : "Daily / No vendor")} ·{" "}
+            {isHindi ? `औसत ${item.dailyAvg}/दिन` : `Avg ${item.dailyAvg}/day`}
+          </Text>
         </View>
-        <Text style={styles.itemFormula}>{subText}</Text>
+        <View style={{ alignItems: "flex-end" }}>
+          <Text style={styles.stockQty}>
+            {item.stock} {item.unit}
+          </Text>
+          <Text style={styles.priceMeta}>
+            {isHindi ? "बिक्री" : "Sell"} {item.sellPrice !== null ? formatINR(item.sellPrice) : "—"} ·{" "}
+            {isHindi ? "लागत" : "Avg"} {effCost !== null ? formatINR(effCost) : "—"}
+          </Text>
+          <Text style={styles.marginMeta}>
+            {item.marginPct !== null ? `${isHindi ? "मार्जिन" : "Margin"} ${item.marginPct}%` : ""}
+            {item.mrp !== null ? `${item.marginPct !== null ? " · " : ""}MRP ${formatINR(item.mrp)}` : ""}
+          </Text>
+        </View>
+      </Pressable>
+
+      <View style={styles.actionsRow}>
+        <View style={styles.stepperRow}>
+          <Pressable
+            onPress={() => onQuickDelta(item, -1)}
+            disabled={busyAdjust || item.stock <= 0}
+            style={[styles.stepBtn, (busyAdjust || item.stock <= 0) && styles.disabledBtn]}
+            accessibilityLabel={`Decrease ${item.name}`}
+          >
+            <Text style={styles.stepText}>−</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onQuickDelta(item, 1)}
+            disabled={busyAdjust}
+            style={[styles.stepBtn, busyAdjust && styles.disabledBtn]}
+            accessibilityLabel={`Increase ${item.name}`}
+          >
+            <Text style={styles.stepText}>+</Text>
+          </Pressable>
+          <Pressable onPress={() => onOpenReceive(item)} style={styles.receiveBtn}>
+            <Text style={styles.receiveBtnText}>{isHindi ? "+ माल" : "+ Receive"}</Text>
+          </Pressable>
+          <Pressable onPress={() => onOpenAdjust(item)} style={styles.chipBtn}>
+            <Text style={styles.chipBtnText}>{isHindi ? "बदलें" : "Adjust"}</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.editDeleteRow}>
+          <Pressable onPress={() => onOpenEdit(item)} style={styles.chipBtn}>
+            <Text style={styles.chipBtnText}>{isHindi ? "एडिट" : "Edit"}</Text>
+          </Pressable>
+          <Pressable onPress={() => onOpenDelete(item)} style={[styles.chipBtn, styles.deleteBtn]}>
+            <Text style={styles.deleteBtnText}>{isHindi ? "हटाएँ" : "Del"}</Text>
+          </Pressable>
+        </View>
       </View>
-      <View style={{ alignItems: "flex-end" }}>
-        <Text style={styles.qtyBold}>
-          {item.currentQty} {item.unit}
-        </Text>
-        <Text style={styles.stockMono}>{formatINR(item.stockValue)}</Text>
-      </View>
-    </View>
+    </EditorialCard>
   );
 });
 
-const FESTIVAL_BOOSTS: Record<string, number> = {
-  til: 3,
-  gud: 2.5,
-  moongfali: 2.5,
-  kite_thread: 4,
-};
-
-function recommendedOrderQty(item: StockItem): number {
-  const mult = FESTIVAL_BOOSTS[item.category] ?? 1;
-  const horizonDays = 7;
-  const needed = Math.ceil(item.avgDailySales * mult * horizonDays - item.currentQty);
-  return Math.max(5, needed);
-}
-
-export default function StockScreen() {
+export default function InventoryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { dataVersion, bumpDataVersion } = useApp();
-  const { t, isHindi } = useTranslation();
+  const { isHindi } = useTranslation();
 
-  const [tabMode, setTabMode] = useState<"restock" | "all">("restock");
-  const [stockData, setStockData] = useState<StockResponse | null>(null);
-  const [pendingRestock, setPendingRestock] = useState<ProposalView | null>(null);
-  const [qtys, setQtys] = useState<Record<string, number>>({});
+  const inventoryQuery = useInventory();
+  const vendorsQuery = useVendors();
+  const adjustMutation = useAdjustStock();
+  const createMutation = useCreateItem();
+  const updateMutation = useUpdateItem();
+  const deleteMutation = useDeleteItem();
+  const undoReceiveMutation = useUndoReceiveStock();
+
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [submitting, setSubmitting] = useState(false);
-  const [orderPreviewOpen, setOrderPreviewOpen] = useState(false);
+  const [filter, setFilter] = useState<InventoryFilter>("all");
+  const [category, setCategory] = useState<string>("all");
   const [snackbar, setSnackbar] = useState<string | null>(null);
+  const [lastPurchaseId, setLastPurchaseId] = useState<string | null>(null);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [receivingItem, setReceivingItem] = useState<InventoryItem | null>(null);
 
-  // Dead stock clearance offer link
-  const [offerLink, setOfferLink] = useState<{ link: PaymentLinkResponse; title: string } | null>(null);
-  const [creatingOfferFor, setCreatingOfferFor] = useState<string | null>(null);
+  // Stock Adjust Modal
+  const [adjusting, setAdjusting] = useState<InventoryItem | null>(null);
+  const [adjustDelta, setAdjustDelta] = useState("");
+  const [adjustReason, setAdjustReason] = useState<"restock" | "correction">("restock");
+  const [adjustError, setAdjustError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [s, p] = await Promise.all([
-        api.stock(),
-        api.listProposals({ type: "restock_order", status: "pending", limit: 5 }),
-      ]);
-      setStockData(s);
-      const pending = p.proposals[0] ?? null;
-      setPendingRestock(pending);
+  // Add / Edit Item Modal
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [fName, setFName] = useState("");
+  const [fCategory, setFCategory] = useState("general");
+  const [fUnit, setFUnit] = useState("kg");
+  const [fPackSize, setFPackSize] = useState("1");
+  const [fCost, setFCost] = useState("");
+  const [fSell, setFSell] = useState("");
+  const [fMrp, setFMrp] = useState("");
+  const [fRoundTo, setFRoundTo] = useState("1");
+  const [fStock, setFStock] = useState("0");
+  const [fVendorId, setFVendorId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-      const nextQtys: Record<string, number> = {};
-      if (pending?.preview.items) {
-        for (const line of pending.preview.items) {
-          nextQtys[line.item_id] = line.qty;
-        }
-      } else {
-        for (const item of s.items) {
-          if (!item.deadStock && (item.category in FESTIVAL_BOOSTS || (item.daysOfCover !== null && item.daysOfCover <= 8))) {
-            nextQtys[item.itemId] = recommendedOrderQty(item);
-          }
-        }
-      }
-      setQtys(nextQtys);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.stock.loadError);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [t.stock.loadError]);
+  // Delete confirm modal
+  const [deleting, setDeleting] = useState<InventoryItem | null>(null);
+
+  const refetchAll = useCallback(async () => {
+    await Promise.all([inventoryQuery.refetch(), vendorsQuery.refetch()]);
+  }, [inventoryQuery, vendorsQuery]);
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void inventoryQuery.refetch();
+    }, [inventoryQuery]),
   );
 
-  useEffect(() => {
-    if (dataVersion === 0) return;
-    let active = true;
-    Promise.all([
-      api.stock(),
-      api.listProposals({ type: "restock_order", status: "pending", limit: 5 }),
-    ])
-      .then(([s, p]) => {
-        if (!active) return;
-        setStockData(s);
-        setPendingRestock(p.proposals[0] ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [dataVersion]);
+  const showToast = (msg: string, purchaseId?: string) => {
+    setSnackbar(msg);
+    setLastPurchaseId(purchaseId ?? null);
+    setTimeout(() => setSnackbar(null), 5000);
+  };
 
-  const restockItems = useMemo(() => {
-    if (!stockData) return [];
-    if (pendingRestock?.preview.items) {
-      const ids = new Set(pendingRestock.preview.items.map((i) => i.item_id));
-      return stockData.items.filter((i) => ids.has(i.itemId));
-    }
-    return stockData.items.filter(
-      (i) => !i.deadStock && (i.category in FESTIVAL_BOOSTS || (i.daysOfCover !== null && i.daysOfCover <= 8)),
-    );
-  }, [stockData, pendingRestock]);
-
-  const deadItems = useMemo(
-    () => (stockData?.items ?? []).filter((i) => i.deadStock),
-    [stockData],
-  );
-
-  const groupedBySupplier = useMemo(() => {
-    const groups = new Map<string, StockItem[]>();
-    for (const item of restockItems) {
-      const sup = item.supplier?.name ?? t.stock.fallbackSupplier;
-      const arr = groups.get(sup) ?? [];
-      arr.push(item);
-      groups.set(sup, arr);
-    }
-    return Array.from(groups.entries());
-  }, [restockItems, t.stock.fallbackSupplier]);
-
-  const totalOrderCost = useMemo(() => {
-    return restockItems.reduce((sum, item) => {
-      const q = qtys[item.itemId] ?? 0;
-      return sum + q * (item.costPrice ?? 0);
-    }, 0);
-  }, [restockItems, qtys]);
-
-  const totalInventoryValue = useMemo(
-    () => (stockData?.items ?? []).reduce((s, i) => s + i.stockValue, 0),
-    [stockData],
-  );
-
-  const adjustQty = useCallback((itemId: string, delta: number) => {
-    hapticLight();
-    setQtys((prev) => ({
-      ...prev,
-      [itemId]: Math.max(0, (prev[itemId] ?? 0) + delta),
-    }));
-  }, []);
-
-  const handleOfferDeadStock = async (item: StockItem) => {
-    setCreatingOfferFor(item.itemId);
+  const handleUndoReceive = async () => {
+    if (!lastPurchaseId) return;
     try {
-      const discounted = Math.max(10, Math.round((item.sellPrice ?? item.costPrice ?? 100) * 0.85));
-      const link = await api.createPaymentLink({
-        amount: discounted,
-        purpose: "offer",
-        description: `Offer ${item.name}`.slice(0, 30),
-      });
-      setOfferLink({ link, title: t.stock.clearanceOfferTitle(item.name) });
+      const res = await undoReceiveMutation.mutateAsync(lastPurchaseId);
+      hapticSuccess();
+      setLastPurchaseId(null);
+      showToast(isHindi ? `${res.item.name} का रिसीव वापस ले लिया` : `Undid stock receive for ${res.item.name}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.stock.offerLinkError);
-    } finally {
-      setCreatingOfferFor(null);
+      showToast(err instanceof Error ? err.message : "Could not undo");
     }
   };
 
-  const handleApproveOrPreview = async () => {
-    const activeLines = restockItems
-      .map((item) => ({ item, qty: qtys[item.itemId] ?? 0 }))
-      .filter((x) => x.qty > 0);
-    if (activeLines.length === 0) {
-      setError(t.stock.selectOneItemError);
-      return;
+  const allItems = inventoryQuery.data?.items ?? [];
+  const categories = inventoryQuery.data?.categories ?? [];
+  const vendors = vendorsQuery.data?.vendors ?? [];
+
+  const counts = useMemo(() => {
+    let low = 0;
+    let dead = 0;
+    for (const i of allItems) {
+      if (i.status === "low") low++;
+      if (i.status === "dead") dead++;
     }
+    return { total: allItems.length, low, dead };
+  }, [allItems]);
 
-    if (pendingRestock) {
-      setSubmitting(true);
-      try {
-        await api.approveProposal(pendingRestock.id, {
-          items: activeLines.map((x) => ({ itemId: x.item.itemId, qty: x.qty })),
-        });
-        hapticSuccess();
-        setSnackbar(t.stock.approvedSnackbar);
-        bumpDataVersion();
-        await load();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : t.stock.approveError);
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    setOrderPreviewOpen(true);
-  };
-
-  const buildOrderMessage = () => {
-    const sections = groupedBySupplier
-      .map(([supplier, items]) => {
-        const lines = items
-          .filter((i) => (qtys[i.itemId] ?? 0) > 0)
-          .map((i) => `• ${i.name}: ${qtys[i.itemId]} ${i.unit}`);
-        if (lines.length === 0) return "";
-        return `*${supplier}*\n${lines.join("\n")}`;
-      })
-      .filter(Boolean);
-    return `${t.stock.whatsappOrderHeader}\n\n${sections.join("\n\n")}\n\n${t.stock.whatsappOrderTotal(
-      formatINR(totalOrderCost),
-    )}`;
-  };
-
-  const filteredAllStock = useMemo(() => {
+  const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = stockData?.items ?? [];
-    return q ? list.filter((i) => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q)) : list;
-  }, [stockData, search]);
+    return allItems.filter((item) => {
+      if (filter !== "all" && item.status !== filter) return false;
+      if (category !== "all" && item.category !== category) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q) && !(item.vendorName ?? "").toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allItems, filter, category, search]);
+
+  const handleQuickDelta = async (item: InventoryItem, delta: number) => {
+    hapticLight();
+    setBusyItemId(item.id);
+    try {
+      await adjustMutation.mutateAsync({
+        itemId: item.id,
+        delta,
+        reason: delta > 0 ? "restock" : "correction",
+      });
+      hapticSuccess();
+      showToast(isHindi ? `${item.name} का स्टॉक अपडेट हुआ` : `Updated ${item.name}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to update stock");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const openAdjustModal = (item: InventoryItem) => {
+    setAdjustError(null);
+    setAdjustDelta("10");
+    setAdjustReason("restock");
+    setAdjusting(item);
+  };
+
+  const submitAdjust = async () => {
+    if (!adjusting) return;
+    const delta = Number(adjustDelta);
+    if (!Number.isFinite(delta) || delta === 0) {
+      setAdjustError(isHindi ? "सही संख्या लिखें (+ या -)" : "Enter a non-zero quantity (+ or -)");
+      return;
+    }
+    setAdjustError(null);
+    try {
+      await adjustMutation.mutateAsync({ itemId: adjusting.id, delta, reason: adjustReason });
+      hapticSuccess();
+      setAdjusting(null);
+      showToast(isHindi ? `${adjusting.name} अपडेट हो गया ✓` : `${adjusting.name} adjusted ✓`);
+    } catch (err) {
+      setAdjustError(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  const openCreateModal = () => {
+    setEditingItem(null);
+    setFName("");
+    setFCategory("general");
+    setFUnit("kg");
+    setFPackSize("1");
+    setFCost("");
+    setFSell("");
+    setFMrp("");
+    setFRoundTo("1");
+    setFStock("0");
+    setFVendorId(vendors[0]?.id ?? null);
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEditModal = (item: InventoryItem) => {
+    setEditingItem(item);
+    setFName(item.name);
+    setFCategory(item.category);
+    setFUnit(item.unit);
+    setFPackSize(String(item.packSize || 1));
+    setFCost(item.costPrice ? String(item.costPrice) : "");
+    setFSell(item.sellPrice ? String(item.sellPrice) : "");
+    setFMrp(item.mrp ? String(item.mrp) : "");
+    setFRoundTo(String(item.priceRoundTo || 1));
+    setFStock(String(item.stock));
+    setFVendorId(item.vendorId);
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const submitItemForm = async () => {
+    if (!fName.trim()) {
+      setFormError(isHindi ? "आइटम का नाम ज़रूरी है" : "Item name is required");
+      return;
+    }
+    const costPrice = Number(fCost || 0);
+    const sellPrice = Number(fSell || 0);
+    const mrp = fMrp.trim() ? Number(fMrp) : null;
+    const priceRoundTo = fRoundTo === "5" ? 5 : 1;
+    const packSize = Math.max(1, Number(fPackSize || 1));
+    const stock = Math.max(0, Number(fStock || 0));
+    setFormError(null);
+
+    try {
+      if (editingItem) {
+        await updateMutation.mutateAsync({
+          id: editingItem.id,
+          body: {
+            name: fName.trim(),
+            category: fCategory.trim() || "general",
+            unit: fUnit.trim() || "kg",
+            packSize,
+            costPrice,
+            sellPrice,
+            mrp,
+            priceRoundTo,
+            vendorId: fVendorId,
+          },
+        });
+        showToast(isHindi ? `${fName.trim()} अपडेट हो गया ✓` : `${fName.trim()} updated ✓`);
+      } else {
+        await createMutation.mutateAsync({
+          name: fName.trim(),
+          category: fCategory.trim() || "general",
+          unit: fUnit.trim() || "kg",
+          packSize,
+          costPrice,
+          sellPrice,
+          mrp,
+          priceRoundTo,
+          vendorId: fVendorId,
+          stock,
+        });
+        showToast(isHindi ? `${fName.trim()} जुड़ गया ✓` : `${fName.trim()} added ✓`);
+      }
+      hapticSuccess();
+      setFormOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Save failed");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    try {
+      await deleteMutation.mutateAsync(deleting.id);
+      hapticSuccess();
+      setDeleting(null);
+      showToast(isHindi ? `${deleting.name} हटाया गया` : `${deleting.name} removed`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Delete failed");
+      setDeleting(null);
+    }
+  };
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <SubScreenHeader onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        title={t.stock.title}
+      <SubScreenHeader
+        title={isHindi ? "मौजूदा इन्वेंटरी" : "Store Inventory"}
+        subtitle={isHindi ? "दुकान में अभी कितना सामान है" : "Existing items & live stock levels"}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/dashboard"))}
         right={
-          <View style={styles.modeSwitch}>
-            <Pressable
-              onPress={() => setTabMode("restock")}
-              style={[styles.modeBtn, tabMode === "restock" && styles.modeBtnActive]}
-            >
-              <Text style={[styles.modeText, tabMode === "restock" && styles.modeTextActive]}>
-                {t.stock.modeRestock}
-              </Text>
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            <Pressable onPress={() => router.push("/restock")} style={styles.restockLinkBtn}>
+              <Text style={styles.restockLinkText}>{isHindi ? "रीस्टॉक →" : "Restock →"}</Text>
             </Pressable>
-            <Pressable
-              onPress={() => setTabMode("all")}
-              style={[styles.modeBtn, tabMode === "all" && styles.modeBtnActive]}
-            >
-              <Text style={[styles.modeText, tabMode === "all" && styles.modeTextActive]}>
-                {t.stock.modeAll(stockData?.items.length ?? 0)}
-              </Text>
+            <Pressable onPress={openCreateModal} style={styles.addBtn}>
+              <Text style={styles.addBtnText}>{isHindi ? "+ आइटम" : "+ Add"}</Text>
             </Pressable>
           </View>
         }
       />
 
-      {loading && !stockData ? (
+      {inventoryQuery.isLoading && !inventoryQuery.data ? (
         <View style={styles.content}>
+          <Skeleton height={80} />
           <Skeleton height={110} />
-          <Skeleton height={160} />
-          <Skeleton height={160} />
+          <Skeleton height={110} />
         </View>
-      ) : error && !stockData ? (
+      ) : inventoryQuery.isError && !inventoryQuery.data ? (
         <View style={styles.content}>
           <ErrorState
-            title={t.stock.loadError}
-            detail={error}
-            onRetry={() => {
-              setLoading(true);
-              void load();
-            }}
+            title={isHindi ? "स्टॉक लोड नहीं हो सका" : "Could not load inventory"}
+            detail={inventoryQuery.error instanceof Error ? inventoryQuery.error.message : undefined}
+            onRetry={() => void refetchAll()}
           />
         </View>
-      ) : tabMode === "restock" ? (
-        <FlatList
-          data={groupedBySupplier}
-          keyExtractor={([supplier]) => supplier}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                void load();
-              }}
-              tintColor={COLORS.inkPrimary}
-            />
-          }
-          ListHeaderComponent={
-            <View style={{ gap: SPACING.md }}>
-              {error && (
-                <ErrorBanner
-                  message={error}
-                  onRetry={() => {
-                    setRefreshing(true);
-                    void load();
-                  }}
-                />
-              )}
-
-              <EditorialCard borderColor={COLORS.warningBorder} style={styles.festivalBanner}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text
-                    style={[
-                      styles.festivalTitle,
-                      { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                    ]}
-                  >
-                    {t.stock.festivalTitle}
-                  </Text>
-                  <Text style={styles.festivalSerif}>{t.stock.festivalSubtitle}</Text>
-                  <Text style={styles.festivalSub}>
-                    {t.stock.festivalReadyCount(restockItems.length)}
-                  </Text>
-                </View>
-                <KiteIllustrationSvg size={64} />
-              </EditorialCard>
-            </View>
-          }
-          ListEmptyComponent={<EmptyState title={t.stock.noItemsFound} />}
-          renderItem={({ item: [supplier, items] }) => (
-            <StockSupplierSection
-              supplier={supplier}
-              items={items}
-              qtys={qtys}
-              itemsCountLabel={t.stock.itemsCount(items.length)}
-              dailyRateFn={t.stock.dailyRate}
-              stockQtyFn={t.stock.stockQty}
-              decreaseLabelFn={t.stock.decreaseQty}
-              increaseLabelFn={t.stock.increaseQty}
-              onAdjustQty={adjustQty}
-            />
-          )}
-          ListFooterComponent={
-            <View style={{ gap: SPACING.md }}>
-              {deadItems.length > 0 && (
-                <View style={{ gap: 8 }}>
-                  <View>
-                    <Text
-                      style={[
-                        styles.deadTitle,
-                        { fontFamily: isHindi ? FONTS.hindiSemibold : FONTS.semibold },
-                      ]}
-                    >
-                      {t.stock.deadStockTitle}
-                    </Text>
-                    <Text style={styles.uppercaseLabel}>
-                      {t.stock.deadStockStuck(formatINR(stockData?.deadStockValue ?? 0))}
-                    </Text>
-                  </View>
-
-                  <View style={[styles.deadList, CARD_SHADOW]}>
-                    {deadItems.map((item, idx) => (
-                      <View key={item.itemId} style={[styles.deadRow, idx > 0 && styles.deadDivider]}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.deadName}>{item.name}</Text>
-                          <Text style={styles.deadSub}>
-                            {t.stock.noSale30d(item.currentQty, item.unit, formatINR(item.stockValue))}
-                          </Text>
-                        </View>
-                        <EditorialButton
-                          title={t.stock.makeOffer}
-                          variant="secondary"
-                          loading={creatingOfferFor === item.itemId}
-                          onPress={() => void handleOfferDeadStock(item)}
-                          style={{ paddingHorizontal: 12 }}
-                        />
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              <EditorialCard style={{ gap: 10 }}>
-                <View style={styles.cashCheckBar}>
-                  <Text style={styles.cashCheckText}>
-                    {t.stock.orderSummaryBar(formatINR(totalOrderCost), formatINR(totalInventoryValue))}
-                  </Text>
-                  <CheckCircleIcon size={18} color={COLORS.successInk} />
-                </View>
-
-                <EditorialButton
-                  title={pendingRestock ? t.stock.approveAndSend : t.stock.reviewAndSend}
-                  loading={submitting}
-                  onPress={() => void handleApproveOrPreview()}
-                  style={{ width: "100%" }}
-                />
-              </EditorialCard>
-            </View>
-          }
-        />
       ) : (
         <FlatList
-          data={filteredAllStock}
-          keyExtractor={(item) => item.itemId}
+          data={filteredItems}
+          keyExtractor={(item) => item.id}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                void load();
-              }}
-              tintColor={COLORS.inkPrimary}
+              refreshing={inventoryQuery.isRefetching}
+              onRefresh={() => void refetchAll()}
+              tintColor={COLORS.primary}
             />
           }
           ListHeaderComponent={
             <View style={{ gap: 12 }}>
-              {error && (
+              {inventoryQuery.isError && (
                 <ErrorBanner
-                  message={error}
-                  onRetry={() => {
-                    setRefreshing(true);
-                    void load();
-                  }}
+                  message={inventoryQuery.error instanceof Error ? inventoryQuery.error.message : "Refresh failed"}
+                  onRetry={() => void refetchAll()}
                 />
               )}
+
+              {/* Status summary & filter pills */}
+              <View style={styles.filterRow}>
+                {([
+                  ["all", isHindi ? `सभी (${counts.total})` : `All (${counts.total})`],
+                  ["low", isHindi ? `कम (${counts.low})` : `Low (${counts.low})`],
+                  ["dead", isHindi ? `धीमा (${counts.dead})` : `Dead (${counts.dead})`],
+                ] as const).map(([key, label]) => (
+                  <Pressable
+                    key={key}
+                    onPress={() => setFilter(key)}
+                    style={[styles.filterPill, filter === key && styles.filterPillActive]}
+                  >
+                    <Text style={[styles.filterText, filter === key && styles.filterTextActive]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {/* Search */}
               <View style={styles.searchWrap}>
-                <View style={styles.searchIcon}>
-                  <SearchIcon size={18} color={COLORS.inkMuted} />
-                </View>
+                <SearchIcon size={18} color={COLORS.inkMuted} />
                 <TextInput
                   value={search}
                   onChangeText={setSearch}
-                  placeholder={t.stock.searchPlaceholder}
+                  placeholder={isHindi ? "आइटम या सप्लायर खोजें…" : "Search item, category, or vendor…"}
                   placeholderTextColor={COLORS.inkMuted}
                   style={styles.searchInput}
                 />
               </View>
+
+              {/* Category pills */}
+              {categories.length > 0 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
+                  <Pressable
+                    onPress={() => setCategory("all")}
+                    style={[styles.catChip, category === "all" && styles.catChipActive]}
+                  >
+                    <Text style={[styles.catText, category === "all" && styles.catTextActive]}>
+                      {isHindi ? "सभी श्रेणियाँ" : "All categories"}
+                    </Text>
+                  </Pressable>
+                  {categories.map((cat) => (
+                    <Pressable
+                      key={cat}
+                      onPress={() => setCategory(cat)}
+                      style={[styles.catChip, category === cat && styles.catChipActive]}
+                    >
+                      <Text style={[styles.catText, category === cat && styles.catTextActive]}>{cat}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
             </View>
           }
-          ListEmptyComponent={<EmptyState title={t.stock.noItemsFound} />}
-          renderItem={({ item, index }) => (
-            <AllStockRow
+          ListEmptyComponent={
+            <EmptyState
+              title={isHindi ? "कोई आइटम नहीं मिला" : "No inventory items found"}
+              detail={isHindi ? "सर्च साफ़ करें या नया आइटम जोड़ें" : "Clear search or tap + Add to create an item"}
+            />
+          }
+          renderItem={({ item }) => (
+            <InventoryRowCard
               item={item}
-              isFirst={index === 0}
-              isLast={index === filteredAllStock.length - 1}
-              deadStockLabel={t.stock.deadStockBadge}
-              subText={t.stock.allStockSub(
-                item.supplier?.name ?? t.stock.defaultSupplier,
-                item.avgDailySales,
-                item.daysOfCover,
-              )}
+              isHindi={isHindi}
+              busyAdjust={busyItemId === item.id}
+              onQuickDelta={(it, d) => void handleQuickDelta(it, d)}
+              onOpenReceive={setReceivingItem}
+              onOpenAdjust={openAdjustModal}
+              onOpenEdit={openEditModal}
+              onOpenDelete={setDeleting}
+              onOpenDetail={(it) => router.push({ pathname: "/item/[id]", params: { id: it.id } })}
             />
           )}
         />
       )}
 
-      {snackbar && <Snackbar message={snackbar} />}
+      {snackbar && (
+        <Snackbar
+          message={snackbar}
+          onUndo={lastPurchaseId ? () => void handleUndoReceive() : undefined}
+        />
+      )}
 
-      {/* Supplier Order Preview Sheet */}
-      <Modal
-        visible={orderPreviewOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOrderPreviewOpen(false)}
-      >
+      <ReceiveStockModal
+        item={receivingItem}
+        vendors={vendors}
+        isHindi={isHindi}
+        onClose={() => setReceivingItem(null)}
+        onReceived={(res) => {
+          showToast(
+            isHindi
+              ? `${res.item.name} +${res.purchase.qty} ${res.item.unit} जुड़ा · औसत ${formatINR(res.pricing.newAvgCost)}`
+              : `${res.item.name} +${res.purchase.qty} ${res.item.unit} · Avg cost ${formatINR(res.pricing.newAvgCost)}`,
+            res.purchase.id,
+          );
+        }}
+      />
+
+      {/* Stock Adjust Modal */}
+      <Modal visible={Boolean(adjusting)} transparent animationType="fade" onRequestClose={() => setAdjusting(null)}>
         <View style={styles.modalBackdrop}>
-          <EditorialCard style={{ gap: 12 }} borderColor={COLORS.inkPrimary}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text
-                  style={[
-                    styles.festivalTitle,
-                    { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold },
-                  ]}
-                >
-                  {t.stock.orderPreviewTitle}
+          <EditorialCard style={styles.modalCard} borderColor={COLORS.inkPrimary}>
+            <Text style={styles.modalTitle}>
+              {isHindi ? "स्टॉक अपडेट करें" : "Adjust stock"} — {adjusting?.name}
+            </Text>
+            <Text style={styles.itemMeta}>
+              {isHindi ? "मौजूदा स्टॉक" : "Current stock"}: {adjusting?.stock} {adjusting?.unit}
+            </Text>
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>
+                {isHindi ? "कितना जोड़ें / घटाएँ (जैसे 10 या -2)" : "Delta quantity (e.g. 10 or -2)"}
+              </Text>
+              <TextInput
+                value={adjustDelta}
+                onChangeText={setAdjustDelta}
+                keyboardType="numeric"
+                style={styles.input}
+                autoFocus
+              />
+            </View>
+            <View style={styles.filterRow}>
+              <Pressable
+                onPress={() => setAdjustReason("restock")}
+                style={[styles.filterPill, adjustReason === "restock" && styles.filterPillActive]}
+              >
+                <Text style={[styles.filterText, adjustReason === "restock" && styles.filterTextActive]}>
+                  {isHindi ? "नया माल आया" : "Restock"}
                 </Text>
-                <Text style={styles.uppercaseLabel}>{t.stock.orderPreviewSub}</Text>
-              </View>
-              <Pressable onPress={() => setOrderPreviewOpen(false)} accessibilityLabel={t.common.close}>
-                <Text style={styles.closeText}>✕</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setAdjustReason("correction")}
+                style={[styles.filterPill, adjustReason === "correction" && styles.filterPillActive]}
+              >
+                <Text style={[styles.filterText, adjustReason === "correction" && styles.filterTextActive]}>
+                  {isHindi ? "गिनती सुधार" : "Correction"}
+                </Text>
               </Pressable>
             </View>
-
-            <View style={styles.previewBox}>
-              <Text style={styles.orderDraftText}>{buildOrderMessage()}</Text>
+            {adjustError && <Text style={styles.errorText}>{adjustError}</Text>}
+            <View style={styles.modalBtnRow}>
+              <SecondaryButton title={isHindi ? "रद्द करें" : "Cancel"} onPress={() => setAdjusting(null)} style={{ flex: 1, width: "auto" }} />
+              <PrimaryButton
+                title={isHindi ? "सेव करें" : "Save"}
+                loading={adjustMutation.isPending}
+                onPress={() => void submitAdjust()}
+                style={{ flex: 1.3, width: "auto" }}
+              />
             </View>
-
-            <EditorialButton
-              title={t.stock.sendWhatsApp}
-              onPress={async () => {
-                const msg = buildOrderMessage();
-                const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
-                const canOpen = await Linking.canOpenURL(waUrl).catch(() => false);
-                if (canOpen) await Linking.openURL(waUrl);
-                else await Share.share({ message: msg });
-                hapticSuccess();
-                setOrderPreviewOpen(false);
-                setSnackbar(t.stock.orderPreparedSnackbar);
-              }}
-            />
           </EditorialCard>
         </View>
       </Modal>
 
-      <PaymentLinkModal
-        link={offerLink?.link ?? null}
-        customerName={offerLink?.title}
-        onClose={() => setOfferLink(null)}
-      />
+      {/* Add / Edit Item Modal */}
+      <Modal visible={formOpen} transparent animationType="slide" onRequestClose={() => setFormOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <EditorialCard style={styles.modalCard} borderColor={COLORS.inkPrimary}>
+            <Text style={styles.modalTitle}>
+              {editingItem
+                ? isHindi ? "आइटम बदलें" : "Edit Item"
+                : isHindi ? "नया आइटम जोड़ें" : "Add Store Item"}
+            </Text>
+            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 10 }}>
+              <View style={{ gap: 4 }}>
+                <Text style={styles.fieldLabel}>{isHindi ? "नाम" : "Name"}</Text>
+                <TextInput value={fName} onChangeText={setFName} placeholder="e.g. Basmati Rice (1kg)" style={styles.input} />
+              </View>
+              <View style={styles.twoCol}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "श्रेणी" : "Category"}</Text>
+                  <TextInput value={fCategory} onChangeText={setFCategory} placeholder="rice" style={styles.input} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "पैक साइज" : "Pack size"}</Text>
+                  <TextInput value={fPackSize} onChangeText={setFPackSize} keyboardType="numeric" style={styles.input} />
+                </View>
+              </View>
+              <View style={{ gap: 4 }}>
+                <Text style={styles.fieldLabel}>{isHindi ? "इकाई" : "Unit"}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
+                  {UNIT_OPTIONS.map((u) => (
+                    <Pressable key={u} onPress={() => setFUnit(u)} style={[styles.catChip, fUnit === u && styles.catChipActive]}>
+                      <Text style={[styles.catText, fUnit === u && styles.catTextActive]}>{u}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+              <View style={styles.twoCol}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "खरीद भाव (₹)" : "Cost price (₹)"}</Text>
+                  <TextInput value={fCost} onChangeText={setFCost} keyboardType="numeric" placeholder="0" style={styles.input} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "बिक्री भाव (₹)" : "Sell price (₹)"}</Text>
+                  <TextInput value={fSell} onChangeText={setFSell} keyboardType="numeric" placeholder="0" style={styles.input} />
+                </View>
+              </View>
+              <View style={styles.twoCol}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "MRP (वैकल्पिक)" : "MRP (optional)"}</Text>
+                  <TextInput value={fMrp} onChangeText={setFMrp} keyboardType="numeric" placeholder="—" style={styles.input} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "राउंड ऑफ (₹)" : "Price rounding"}</Text>
+                  <View style={styles.filterRow}>
+                    {["1", "5"].map((r) => (
+                      <Pressable
+                        key={r}
+                        onPress={() => setFRoundTo(r)}
+                        style={[styles.filterPill, fRoundTo === r && styles.filterPillActive]}
+                      >
+                        <Text style={[styles.filterText, fRoundTo === r && styles.filterTextActive]}>₹{r}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              </View>
+              {!editingItem && (
+                <View style={{ gap: 4 }}>
+                  <Text style={styles.fieldLabel}>{isHindi ? "शुरुआती स्टॉक" : "Initial stock"}</Text>
+                  <TextInput value={fStock} onChangeText={setFStock} keyboardType="numeric" style={styles.input} />
+                </View>
+              )}
+              <View style={{ gap: 4 }}>
+                <Text style={styles.fieldLabel}>{isHindi ? "डिफ़ॉल्ट सप्लायर" : "Default supplier"}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
+                  <Pressable onPress={() => setFVendorId(null)} style={[styles.catChip, fVendorId === null && styles.catChipActive]}>
+                    <Text style={[styles.catText, fVendorId === null && styles.catTextActive]}>
+                      {isHindi ? "कोई नहीं" : "None"}
+                    </Text>
+                  </Pressable>
+                  {vendors.map((v) => (
+                    <Pressable key={v.id} onPress={() => setFVendorId(v.id)} style={[styles.catChip, fVendorId === v.id && styles.catChipActive]}>
+                      <Text style={[styles.catText, fVendorId === v.id && styles.catTextActive]}>{v.name}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            </ScrollView>
+            {formError && <Text style={styles.errorText}>{formError}</Text>}
+            <View style={styles.modalBtnRow}>
+              <SecondaryButton title={isHindi ? "रद्द करें" : "Cancel"} onPress={() => setFormOpen(false)} style={{ flex: 1, width: "auto" }} />
+              <PrimaryButton
+                title={isHindi ? "सेव करें" : "Save"}
+                loading={createMutation.isPending || updateMutation.isPending}
+                onPress={() => void submitItemForm()}
+                style={{ flex: 1.3, width: "auto" }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
+
+      {/* Delete Confirm Modal */}
+      <Modal visible={Boolean(deleting)} transparent animationType="fade" onRequestClose={() => setDeleting(null)}>
+        <View style={styles.modalBackdrop}>
+          <EditorialCard style={styles.modalCard} borderColor={COLORS.errorBorder}>
+            <Text style={styles.modalTitle}>
+              {isHindi ? `"${deleting?.name}" हटाएँ?` : `Remove "${deleting?.name}"?`}
+            </Text>
+            <Text style={styles.itemMeta}>
+              {isHindi ? "यह आइटम सक्रिय इन्वेंटरी सूची से हट जाएगा।" : "This item will be archived from active inventory."}
+            </Text>
+            <View style={styles.modalBtnRow}>
+              <SecondaryButton title={isHindi ? "नहीं" : "Cancel"} onPress={() => setDeleting(null)} style={{ flex: 1, width: "auto" }} />
+              <EditorialButton
+                title={isHindi ? "हाँ, हटाएँ" : "Delete"}
+                loading={deleteMutation.isPending}
+                onPress={() => void confirmDelete()}
+                style={{ flex: 1, backgroundColor: COLORS.warning }}
+              />
+            </View>
+          </EditorialCard>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.canvasPrimary,
+  screen: { flex: 1, backgroundColor: COLORS.canvasPrimary },
+  content: { padding: SPACING.md, paddingBottom: 110, gap: SPACING.sm },
+  addBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
   },
-  modeSwitch: {
-    flexDirection: "row",
-    padding: 3,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.canvasAlt,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    gap: 2,
-  },
-  modeBtn: {
+  addBtnText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.white },
+  restockLinkBtn: {
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: RADII.sm,
-  },
-  modeBtnActive: {
-    backgroundColor: COLORS.inkPrimary,
-  },
-  modeText: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
-  },
-  modeTextActive: {
-    color: COLORS.white,
-  },
-  content: {
-    padding: SPACING.md,
-    paddingBottom: 36,
-    gap: SPACING.md,
-  },
-  festivalBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  festivalTitle: {
-    fontFamily: FONTS.hindiBold,
-    fontSize: 19,
-    color: COLORS.inkPrimary,
-  },
-  festivalSerif: {
-    fontFamily: FONTS.serifItalic,
-    fontSize: 18,
-    color: COLORS.warningInk,
-  },
-  festivalSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
-  },
-  supplierHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  supplierTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  supplierName: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    color: COLORS.inkPrimary,
-  },
-  uppercaseLabel: {
-    fontFamily: FONTS.medium,
-    fontSize: 11,
-    letterSpacing: 0.9,
-    textTransform: "uppercase",
-    color: COLORS.inkSecondary,
-  },
-  itemTopRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  itemName: {
-    fontFamily: FONTS.semibold,
-    fontSize: 17,
-    color: COLORS.inkPrimary,
-  },
-  itemFormula: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
-  },
-  stockMono: {
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    color: COLORS.inkSecondary,
-  },
-  itemBottomRow: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  qtyBold: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    color: COLORS.inkPrimary,
-  },
-  costSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
-  },
-  stepperBtns: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  stepSquare: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.white,
+    paddingVertical: 8,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.accentSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    alignItems: "center",
-    justifyContent: "center",
+    borderColor: COLORS.saffron,
   },
-  stepSymbol: {
-    fontFamily: FONTS.semibold,
-    fontSize: 20,
-    color: COLORS.inkPrimary,
-  },
-  pressedSurface: {
-    backgroundColor: COLORS.canvasAlt,
-  },
-  deadTitle: {
-    fontFamily: FONTS.hindiSemibold,
-    fontSize: 18,
-    color: COLORS.inkSecondary,
-  },
-  deadList: {
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.canvasAlt,
-    borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    overflow: "hidden",
-  },
-  deadRow: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  deadDivider: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderDefault,
-  },
-  deadName: {
-    fontFamily: FONTS.medium,
-    fontSize: 16,
-    color: COLORS.inkPrimary,
-  },
-  deadSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    color: COLORS.inkSecondary,
-  },
-  cashCheckBar: {
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.successBg,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  cashCheckText: {
+  restockLinkText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.accentInk },
+  filterRow: { flexDirection: "row", gap: 8 },
+  filterPill: {
     flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    color: COLORS.successInk,
-  },
-  searchWrap: {
-    position: "relative",
-    justifyContent: "center",
-  },
-  searchIcon: {
-    position: "absolute",
-    left: 14,
-    zIndex: 1,
-  },
-  searchInput: {
-    minHeight: 46,
-    paddingLeft: 42,
-    paddingRight: 14,
+    minHeight: 38,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    fontFamily: FONTS.regular,
-    fontSize: 14,
-    color: COLORS.inkPrimary,
-  },
-  allStockCard: {
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.borderDefault,
-    overflow: "hidden",
+    backgroundColor: COLORS.canvasAlt,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
   },
-  allRow: {
-    padding: SPACING.md,
+  filterPillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  filterText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.inkSecondary },
+  filterTextActive: { color: COLORS.white },
+  searchWrap: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
+    gap: 8,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    height: 44,
   },
-  subtleDivider: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderSubtle,
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15, color: COLORS.inkPrimary },
+  catRow: { flexDirection: "row", gap: 8 },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.full,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+    backgroundColor: COLORS.white,
   },
+  catChipActive: { backgroundColor: COLORS.inkPrimary, borderColor: COLORS.inkPrimary },
+  catText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.inkPrimary },
+  catTextActive: { color: COLORS.white },
+  itemTopRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 },
+  titleLine: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  itemName: { fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.inkPrimary },
+  itemMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.inkSecondary },
+  stockQty: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.inkPrimary },
+  priceMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.inkMuted },
+  marginMeta: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.inkSecondary },
+  actionsRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 },
+  stepperRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  receiveBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.saffron,
+  },
+  receiveBtnText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.accentInk },
+  stepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.full,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.white,
+  },
+  stepText: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.primary },
+  disabledBtn: { opacity: 0.4 },
+  editDeleteRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  chipBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.canvasAlt,
+  },
+  chipBtnText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkPrimary },
+  deleteBtn: { backgroundColor: COLORS.errorBg, borderColor: COLORS.errorBorder },
+  deleteBtnText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.errorInk },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(28, 25, 23, 0.45)",
+    backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "center",
     padding: SPACING.md,
   },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  closeText: {
-    fontSize: 18,
-    color: COLORS.inkSecondary,
-    paddingHorizontal: 6,
-  },
-  previewBox: {
+  modalCard: { gap: 12, backgroundColor: COLORS.white },
+  modalTitle: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.inkPrimary },
+  fieldLabel: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.inkSecondary },
+  input: {
+    minHeight: 42,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.canvasAlt,
     borderWidth: 1,
-    borderColor: COLORS.borderDefault,
-    padding: 12,
-  },
-  orderDraftText: {
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 10,
     fontFamily: FONTS.regular,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 15,
     color: COLORS.inkPrimary,
   },
+  twoCol: { flexDirection: "row", gap: 10 },
+  modalBtnRow: { flexDirection: "row", gap: 10, marginTop: 4 },
+  errorText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.errorInk },
 });

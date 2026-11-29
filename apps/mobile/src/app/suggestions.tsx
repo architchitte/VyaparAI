@@ -39,13 +39,14 @@ import {
   Snackbar,
   TextLink,
 } from "@/components/FoundationUI";
-import { BoxIcon, CheckCircleIcon, HeartIcon, SparkleIcon } from "@/components/Icons";
+import { BoxIcon, CheckCircleIcon, HeartIcon, MicIcon, SparkleIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR, minutesRemaining } from "@/utils/format";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
 import { friendlyError } from "@/utils/errors";
+import { useVoiceAgent } from "@/voice/VoiceAgentProvider";
 
 type FilterKey = "all" | ProposalCategory;
 
@@ -75,6 +76,7 @@ type SegmentMode = "pending" | "history";
 
 const ProposalCard = memo(function ProposalCard({
   p,
+  focused,
   justApproved,
   busy,
   undoing,
@@ -91,6 +93,7 @@ const ProposalCard = memo(function ProposalCard({
   undoAvailableText,
   badgeNode,
   iconNode,
+  onFocus,
   onApprove,
   onEdit,
   onReject,
@@ -98,6 +101,7 @@ const ProposalCard = memo(function ProposalCard({
   onReviewOrder,
 }: {
   p: ProposalView;
+  focused: boolean;
   justApproved: boolean;
   busy: boolean;
   undoing: boolean;
@@ -114,6 +118,7 @@ const ProposalCard = memo(function ProposalCard({
   undoAvailableText: string | null;
   badgeNode: React.ReactNode;
   iconNode: React.ReactNode;
+  onFocus: (id: string) => void;
   onApprove: (p: ProposalView) => void;
   onEdit: (p: ProposalView) => void;
   onReject: (p: ProposalView) => void;
@@ -126,21 +131,36 @@ const ProposalCard = memo(function ProposalCard({
     p.preview.message ?? (typeof p.payload?.message === "string" ? p.payload.message : null);
   const items = p.preview.items ?? [];
   const borderColor =
-    p.type === "restock_order" && isPending
-      ? COLORS.saffron
-      : isPending
-        ? COLORS.primary
-        : p.status === "sent" || p.status === "won_back" || justApproved
-          ? COLORS.successBorder
-          : COLORS.borderDefault;
+    focused && isPending
+      ? COLORS.primary
+      : p.type === "restock_order" && isPending
+        ? COLORS.saffron
+        : isPending
+          ? COLORS.primary
+          : p.status === "sent" || p.status === "won_back" || justApproved
+            ? COLORS.successBorder
+            : COLORS.borderDefault;
 
   return (
-    <EditorialCard borderColor={borderColor} style={{ gap: 12 }}>
+    <Pressable onPress={() => isPending && onFocus(p.id)}>
+    <EditorialCard
+      borderColor={borderColor}
+      style={[
+        { gap: 12 },
+        focused && isPending ? { borderWidth: 2.5, backgroundColor: COLORS.canvasAlt } : undefined,
+      ]}
+    >
       <View style={styles.cardTop}>
         <View style={styles.cardTopLeft}>
           {iconNode}
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.cardTitle}>{p.title}</Text>
+            {focused && isPending && (
+              <Text style={styles.focusedTag}>● चयनित / Focused — बोलें “हाँ भेज दे”</Text>
+            )}
+            {justApproved && (
+              <Text style={styles.bhejaTag}>Bheja ✓</Text>
+            )}
             {festivalText && <Text style={styles.festivalTag}>{festivalText}</Text>}
             {customerLine && <Text style={styles.customerLine}>{customerLine}</Text>}
             <Text style={styles.whyText}>
@@ -219,6 +239,7 @@ const ProposalCard = memo(function ProposalCard({
         </View>
       )}
     </EditorialCard>
+    </Pressable>
   );
 });
 
@@ -230,7 +251,15 @@ export default function SuggestionsScreen() {
     proposedTs?: string;
   }>();
   const insets = useSafeAreaInsets();
-  const { setPendingSuggestions, dataVersion, bumpDataVersion } = useApp();
+  const {
+    setPendingSuggestions,
+    dataVersion,
+    bumpDataVersion,
+    focusedProposalId,
+    setFocusedProposalId,
+    setVisibleProposalIds,
+  } = useApp();
+  const agent = useVoiceAgent();
   const { t, isHindi } = useTranslation();
 
   const approveMutation = useApproveProposal();
@@ -485,6 +514,35 @@ export default function SuggestionsScreen() {
       ? categoryFiltered.filter((p) => p.status === "pending" || justApprovedIds.has(p.id))
       : categoryFiltered.filter((p) => p.status !== "pending");
 
+  const visiblePendingIdsKey = visible.filter((p) => p.status === "pending").map((p) => p.id).join(",");
+  useEffect(() => {
+    setVisibleProposalIds(visiblePendingIdsKey ? visiblePendingIdsKey.split(",") : []);
+    return () => {
+      setVisibleProposalIds([]);
+      setFocusedProposalId(null);
+    };
+  }, [visiblePendingIdsKey, setVisibleProposalIds, setFocusedProposalId]);
+
+  const lastVoiceEvtRef = React.useRef<number>(0);
+  useEffect(() => {
+    const evt = agent.lastVoiceProposalEvent;
+    if (!evt || evt.at === lastVoiceEvtRef.current) return;
+    lastVoiceEvtRef.current = evt.at;
+    const timer = setTimeout(() => {
+      if (evt.action === "approved") {
+        setJustApprovedIds((prev) => new Set(prev).add(evt.id));
+        hapticSuccess();
+        setSnackbar({
+          proposalId: evt.id,
+          message: "Bheja ✓",
+          canUndo: true,
+        });
+      }
+      void load();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [agent.lastVoiceProposalEvent, load]);
+
   const statusBadge = (p: ProposalView) => {
     switch (p.status) {
       case "pending":
@@ -652,6 +710,7 @@ export default function SuggestionsScreen() {
           return (
             <ProposalCard
               p={p}
+              focused={focusedProposalId === p.id}
               justApproved={justApprovedIds.has(p.id)}
               busy={busyId === p.id}
               undoing={undoMutation.isPending}
@@ -676,6 +735,10 @@ export default function SuggestionsScreen() {
               undoAvailableText={undoMins > 0 ? t.suggestions.undoAvailable(undoMins) : null}
               badgeNode={statusBadge(p)}
               iconNode={iconFor(p)}
+              onFocus={(id) => {
+                hapticLight();
+                setFocusedProposalId(focusedProposalId === id ? null : id);
+              }}
               onApprove={(prop) => void handleApprove(prop)}
               onEdit={openEdit}
               onReject={(prop) => {
@@ -696,6 +759,27 @@ export default function SuggestionsScreen() {
           undoLabel={undoMutation.isPending ? "..." : t.common.undo}
         />
       )}
+
+      {/* Floating voice mic button for hands-free proposal actions */}
+      <Pressable
+        onPress={() => void agent.toggleListening()}
+        style={[
+          styles.voiceFab,
+          { bottom: Math.max(18, insets.bottom + 12) },
+          agent.status === "listening" && styles.voiceFabListening,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={isHindi ? "सुझाव के लिए बोलें" : "Speak suggestion command"}
+      >
+        <MicIcon size={22} color={COLORS.white} />
+        <Text style={styles.voiceFabText}>
+          {agent.status === "listening"
+            ? isHindi ? "सुन रहा हूँ…" : "Listening…"
+            : agent.status === "thinking"
+              ? "…"
+              : isHindi ? "बोलें" : "Voice"}
+        </Text>
+      </Pressable>
 
       {/* Edit Proposal Bottom Sheet */}
       <Modal
@@ -1187,5 +1271,53 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 16,
     color: COLORS.inkPrimary,
+  },
+  focusedTag: {
+    alignSelf: "flex-start",
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+    color: COLORS.primary,
+    backgroundColor: COLORS.successBg,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  bhejaTag: {
+    alignSelf: "flex-start",
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.successInk,
+    backgroundColor: COLORS.successBg,
+    borderWidth: 1,
+    borderColor: COLORS.successBorder,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  voiceFab: {
+    position: "absolute",
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 16,
+    height: 48,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.primary,
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 5,
+  },
+  voiceFabListening: {
+    backgroundColor: COLORS.saffron,
+  },
+  voiceFabText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.white,
   },
 });

@@ -7,6 +7,7 @@ import type { MerchantContext } from "../../lib/merchant";
 import { istDate, startOfDay, startOfToday } from "../../lib/time";
 import { getHomeSummary } from "../home";
 import { getKhataOverview } from "../khata";
+import { costChangePct, marginPct } from "../pricing";
 import { listProposals } from "../proposals";
 import { loadRestock, shortItemName } from "../restock";
 import { diffDays } from "../restock/engine";
@@ -66,14 +67,50 @@ function pickAction(input: {
 }
 
 export async function computeFacts(merchant: MerchantContext, now: Date = new Date()): Promise<BriefingFacts> {
-  const [summary, khata, pending, restock, topToday] = await Promise.all([
+  const [summary, khata, pending, restock, topToday, recentCostRows] = await Promise.all([
     getHomeSummary(merchant),
     getKhataOverview(merchant.id, { sort: "oldest" }),
     listProposals(merchant.id, { status: "pending", limit: 1 }),
     loadRestock(merchant.id, now),
     topItemSince(merchant.id, startOfToday(now)),
+    getDb()<{
+      item_id: string;
+      name: string;
+      old_value: number;
+      new_value: number;
+      sell_price: number | null;
+      avg_cost: number | null;
+    }[]>`
+      select distinct on (ph.item_id) ph.item_id, i.name, ph.old_value, ph.new_value, i.sell_price,
+             coalesce(i.avg_cost, i.last_cost, i.cost_price) as avg_cost
+      from price_history ph
+      join items i on i.id = ph.item_id and i.merchant_id = ph.merchant_id
+      where ph.merchant_id = ${merchant.id}
+        and ph.field = 'cost'
+        and ph.old_value is not null
+        and ph.old_value > 0
+        and ph.old_value <> ph.new_value
+        and ph.created_at >= now() - interval '7 days'
+        and not i.archived
+      order by ph.item_id, ph.created_at desc`,
   ]);
   const top = topToday ?? (await topItemSince(merchant.id, startOfDay(6, now)));
+  const priceChanges = recentCostRows
+    .map((r) => {
+      const oldC = Number(r.old_value);
+      const newC = Number(r.new_value);
+      const sell = r.sell_price !== null ? Number(r.sell_price) : null;
+      const eff = r.avg_cost !== null ? Number(r.avg_cost) : newC;
+      return {
+        itemName: r.name,
+        oldCost: oldC,
+        newCost: newC,
+        changePct: costChangePct(oldC, newC),
+        marginAfterPct: sell && sell > 0 ? marginPct(sell, eff) : null,
+      };
+    })
+    .sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))
+    .slice(0, 3);
 
   // Purana udhaar = the same isOld rule as the khata screen (daysOverdue > 15); never the total due.
   const old = khata.customers.filter((c) => c.isOld);
@@ -102,6 +139,7 @@ export async function computeFacts(merchant: MerchantContext, now: Date = new Da
     udhaarCustomers: old.length,
     udhaarNames: old.map((c) => c.name),
     restockItems: restock.result.lines.map((l) => l.name),
+    ...(priceChanges.length ? { priceChanges } : {}),
     tomorrowAction,
   };
 }

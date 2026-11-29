@@ -239,6 +239,92 @@ export type AuditEntry = {
   ago: string;
 };
 
+export type ActionType =
+  | "stock_query"
+  | "stock_adjust"
+  | "stock_receive"
+  | "inventory_cash_sale"
+  | "price_query"
+  | "add_vendor"
+  | "vendor_order"
+  | "vendor_query"
+  | "add_customer"
+  | "update_contact"
+  | "khata_entry"
+  | "khata_query"
+  | "udhaar_reminder"
+  | "payment_check"
+  | "payment_followup"
+  | "sales_query"
+  | "summary"
+  | "customer_query"
+  | "ask"
+  | "proposal_list"
+  | "proposal_approve"
+  | "proposal_reject"
+  | "proposal_edit"
+  | "confirm"
+  | "cancel"
+  | "correct"
+  | "undo_last"
+  | "navigate"
+  | "help"
+  | "unknown";
+
+export type ActionStatus = "done" | "needs_confirmation" | "needs_info" | "blocked" | "error";
+
+export type NavigateTo =
+  | "home"
+  | "restock"
+  | "regulars"
+  | "briefing"
+  | "khata"
+  | "suggestions"
+  | "inventory"
+  | "vendors"
+  | "loan"
+  | "dashboard"
+  | "profile"
+  | "audit"
+  | "payment-check";
+
+export type EditableField = {
+  key: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "items";
+  value: unknown;
+};
+
+export type DraftView = {
+  id: string;
+  type: string;
+  title?: string;
+  preview: Record<string, unknown>;
+  editableFields: EditableField[];
+  warnings: string[];
+  lint?: { ok: boolean; allowlisted?: boolean; note?: string; errors?: string[] };
+};
+
+export type ActionChip = { label: string; value: string };
+
+export type AgentActionResult = {
+  type: ActionType;
+  status: ActionStatus;
+  replyText: string;
+  replySpeech?: string;
+  data?: unknown;
+  draft?: DraftView;
+  question?: string;
+  chips?: ActionChip[];
+  navigateTo?: string;
+};
+
+export type VoiceRequestContext = {
+  screen?: string;
+  focusedProposalId?: string | null;
+  visibleProposalIds?: string[];
+};
+
 export type VoiceIntent = {
   intent:
     | "khata_entry"
@@ -250,12 +336,15 @@ export type VoiceIntent = {
     | "briefing"
     | "inventory_cash_sale"
     | "stock_query"
+    | "stock_adjust"
+    | "udhaar_reminder"
     | "ask"
-    | "unknown";
+    | ActionType;
   customerName?: string;
   amount?: number;
   entryType?: "credit" | "payment";
   itemName?: string;
+  items?: Array<{ itemName: string; qty: number; unit?: string }>;
   language: AppLanguage;
   confidence: number;
 };
@@ -286,7 +375,7 @@ export type AgentResult =
   | KhataDraftResult
   | {
       kind: "needs_input";
-      missing: "amount" | "customer";
+      missing: "amount" | "customer" | "item" | "phone" | "consent";
       entryType?: "credit" | "payment";
       customerName?: string;
       candidates?: CustomerCandidate[];
@@ -309,11 +398,35 @@ export type AgentResult =
       daysOverdue: number;
       candidates: CustomerCandidate[];
     }
-  | { kind: "sales"; todaySales: number; changeVsSameWeekdayLastWeek: number | null; todayPaymentsCount: number }
-  | { kind: "navigate"; screen: "restock" | "regulars" | "briefing" | "khata" }
-  | { kind: "inventory_cash_sale"; draft: CashSaleDraft }
-  | { kind: "stock_query" }
-  | { kind: "ask" }
+  | {
+      kind: "sales";
+      todaySales: number;
+      changeVsSameWeekdayLastWeek: number | null;
+      todayPaymentsCount: number;
+      upi?: number;
+      cash?: number;
+      answer?: string;
+      sources?: Array<{ type: string; title: string }>;
+    }
+  | { kind: "navigate"; screen: NavigateTo }
+  | {
+      kind: "inventory_cash_sale";
+      draft: CashSaleDraft;
+      save?: { method: "POST"; path: "/inventory/cash-sale"; body: CashSaleBody };
+    }
+  | {
+      kind: "stock_query";
+      items?: Array<{ itemId: string; name: string; stock: number; unit: string; status: "ok" | "low" | "dead" }>;
+    }
+  | {
+      kind: "stock_adjust_draft";
+      item: { itemId: string; name: string; currentStock: number; targetStock: number; delta: number; unit: string };
+      save: { method: "POST"; path: "/inventory/adjust"; body: InventoryAdjustBody };
+    }
+  | { kind: "ask"; answer?: string; sources?: Array<{ type: string; title: string }> }
+  | { kind: "draft"; draft: DraftView }
+  | { kind: "done"; data?: unknown }
+  | { kind: "blocked"; reason: string }
   | { kind: "unknown" };
 
 export type CashSaleLine = { itemId: string; name: string; qty: number; unit: string; lineTotal: number };
@@ -334,18 +447,94 @@ export type DashboardToday = {
 export type SummaryToday = { date: string; text: string; points: { labelHi: string; labelEn: string; value: string }[]; generatedAt: string };
 export type SummaryAudio = { audioBase64: string | null; mimeType: string | null };
 export type InventoryStatus = "ok" | "low" | "dead";
+export type CostTrend = "up" | "down" | "flat";
+export type PricingFlags = { bigJump: boolean; marginDrop: boolean; priceDown: boolean };
+export type ReceivePricingPreview = {
+  oldCost: number;
+  newCost: number;
+  changePct: number;
+  oldAvgCost: number;
+  newAvgCost: number;
+  oldSellPrice: number | null;
+  oldMarginPct: number;
+  newMarginPct: number;
+  suggestedSellPrice: number | null;
+  suggestedMarginPct: number | null;
+  capped: boolean;
+  mrp: number | null;
+  roundTo: number;
+  flags: PricingFlags;
+};
+export type StockPurchase = {
+  id: string;
+  itemId: string;
+  vendorId: string | null;
+  vendorName: string | null;
+  qty: number;
+  unitCost: number;
+  totalCost: number;
+  source: "voice" | "manual" | "restock_received";
+  proposalId: string | null;
+  newSellPrice: number | null;
+  receivedAt: string;
+  undone: boolean;
+};
+export type PriceHistoryEntry = {
+  id: string;
+  itemId: string;
+  field: "cost" | "sell";
+  oldValue: number | null;
+  newValue: number;
+  reason: string;
+  actor: "merchant" | "system";
+  purchaseId: string | null;
+  createdAt: string;
+};
 export type InventoryItem = {
   id: string; name: string; category: string; unit: string; packSize: number;
-  costPrice: number; sellPrice: number; vendorId: string | null; vendorName: string | null;
+  costPrice: number | null; avgCost: number | null; lastCost: number | null;
+  sellPrice: number | null; mrp: number | null; priceRoundTo: number;
+  marginPct: number | null; costTrend: CostTrend; costChangePct: number | null;
+  vendorId: string | null; vendorName: string | null;
   stock: number; status: InventoryStatus; dailyAvg: number;
 };
 export type InventoryFilter = "all" | "low" | "dead";
 export type InventoryResponse = { items: InventoryItem[]; categories: string[] };
 export type InventoryItemBody = {
   name: string; category: string; unit: string; packSize: number;
-  costPrice: number; sellPrice: number; vendorId: string | null; stock: number;
+  costPrice: number; sellPrice: number; mrp?: number | null; priceRoundTo?: number; vendorId: string | null; stock: number;
 };
 export type InventoryAdjustBody = { itemId: string; delta: number; reason: "restock" | "correction" };
+export type ReceiveStockBody = {
+  itemId: string;
+  qty: number;
+  unitCost?: number;
+  vendorId?: string | null;
+  newSellPrice?: number;
+};
+export type ReceivePreviewResponse = {
+  item: InventoryItem;
+  qty: number;
+  unitCost: number;
+  totalCost: number;
+  pricing: ReceivePricingPreview;
+};
+export type ReceiveStockResponse = {
+  item: InventoryItem;
+  purchase: StockPurchase;
+  pricing: ReceivePricingPreview;
+};
+export type ItemPriceHistoryResponse = {
+  item: InventoryItem;
+  history: PriceHistoryEntry[];
+  purchases: StockPurchase[];
+};
+export type ReceivedLineBody = {
+  itemId: string;
+  qty?: number;
+  unitCost?: number;
+  newSellPrice?: number;
+};
 export type Vendor = { id: string; name: string; phone: string | null; language: AppLanguage; leadDays: number; itemCount: number };
 export type VendorsResponse = { vendors: Vendor[] };
 export type VendorBody = { name: string; phone: string; language?: AppLanguage; leadDays?: number };
@@ -357,6 +546,8 @@ export type VoiceCommandResponse = {
   transcript: string;
   sttConverted: boolean;
   language: AppLanguage;
+  sessionId: string;
+  actions: AgentActionResult[];
   intent: VoiceIntent;
   intentSource: "llm" | "fallback";
   llmError?: { kind: string; message: string; retryAfterSec?: number };
@@ -367,8 +558,35 @@ export type VoiceCommandResponse = {
   replyAudioMimeType: string | null;
   ttsError?: string;
   ttsSkipped?: "too_long" | "disabled";
-  navigateTo?: "restock" | "regulars" | "briefing" | "khata";
+  navigateTo?: NavigateTo;
   timings: { sttMs: number; llmMs: number; actionMs: number; ttsMs: number; totalMs: number };
+};
+
+export type ConfirmDraftResponse = {
+  draftId: string;
+  type: string;
+  status: "confirmed";
+  executed: unknown;
+  replyText: string;
+  replySpeech: string;
+  nextActions?: AgentActionResult[];
+};
+
+export type CancelDraftResponse = {
+  draftId: string;
+  type: string;
+  status: "cancelled";
+  replyText: string;
+  replySpeech: string;
+};
+
+export type UndoLastResponse = {
+  undone: boolean;
+  kind?: string;
+  label?: string;
+  replyText: string;
+  replySpeech: string;
+  result?: unknown;
 };
 
 export type TtsResponse = {
@@ -426,6 +644,7 @@ export type RestockResponse = {
 export type RestockReceivedResult = {
   proposal: ProposalView;
   stock: { itemId: string; name: string; currentQty: number; onOrderQty: number }[];
+  purchases?: { purchase: StockPurchase; pricing: ReceivePricingPreview }[];
 };
 export type BriefingPoint = {
   icon: "sales" | "udhaar" | "recovered" | "regulars" | "stock" | "festival";

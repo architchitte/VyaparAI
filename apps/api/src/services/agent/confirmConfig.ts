@@ -19,11 +19,19 @@ export const YES_PHRASES = [
   "kar dijiye", "kar dijie", "kijiye",
   "bhej do", "bhejdo", "bhej de", "bhejde", "bhejo", "haan bhej de", "haan bhej do", "haan bhejo",
   "bhej dijiye", "bhej dijie", "chalo bhejo", "chalega", "chalo theek hai", "chalo thik hai",
-  "save karo", "save kar do", "save kardo", "save kar", "sev karo",
-  "barobar", "chalel", "kara", "pathva", "pathav", "pathvun dya",
+  "save karo", "save kar do", "save kardo", "save kar", "sev karo", "save kar de", "save kar du", "save kar dun",
+  "likh do", "likhdo", "likh de", "likhde", "likh du", "likh dun", "likh doon", "likh dijiye",
+  "haan likh do", "haan likh de", "haan likh du", "haan likh dun", "haan likh doon", "haan likh dijiye",
+  "daal do", "dal do", "daal de", "dal de", "daal du", "daal dun", "haan daal do", "haan dal do",
+  "jod do", "jod de", "haan jod do", "bilkul", "haan bilkul", "record karo", "add kar do", "confirm karo",
+  "barobar", "chalel", "kara", "pathva", "pathav", "pathvun dya", "hoy liha", "kara ho",
   "हाँ ये कर दे", "हाँ करदो", "हाँ कर दो", "हाँ भेज दे", "हाँ भेज दो", "ठीक है", "सही है",
   "पक्का", "जरूर", "कर दो", "कर दे", "ये कर दे", "कर दीजिए", "भेज दो", "भेज दे", "भेज दीजिए",
-  "चलो भेजो", "चलेगा", "चलो ठीक है", "सेव करो", "बरोबर", "चालेल", "पाठवा",
+  "चलो भेजो", "चलेगा", "चलो ठीक है", "सेव करो", "सेव कर दो", "सेव कर दे",
+  "लिख दो", "लिख दे", "लिख दूँ", "लिख दूं", "लिख दीजिए",
+  "हाँ लिख दो", "हाँ लिख दे", "हाँ लिख दूँ", "हाँ लिख दूं", "हाँ लिख दीजिए",
+  "डाल दो", "हाँ डाल दो", "जोड़ दो", "हाँ जोड़ दो", "बिल्कुल", "बिलकुल", "हाँ बिल्कुल",
+  "बरोबर", "चालेल", "पाठवा", "होय लिहा", "करा हो",
 ] as const;
 
 export const NO_PHRASES = [
@@ -36,7 +44,7 @@ export const NO_PHRASES = [
 ] as const;
 
 const FILLERS = new Set([
-  "bhai", "bhaiya", "ji", "arey", "arre", "are", "acha", "accha", "achha",
+  "bhai", "bhaiya", "ji", "arey", "arre", "are", "acha", "accha", "achha", "sun", "suno",
   "please", "plz", "pls", "zara", "jara", "to", "toh", "ab", "abhi", "bas", "yaar", "re", "chalo",
 ]);
 

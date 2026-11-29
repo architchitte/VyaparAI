@@ -6,6 +6,7 @@ import type { PaymentCheck } from "../payments";
 export const ACTION_TYPES = [
   "stock_query",
   "stock_adjust",
+  "stock_receive",
   "inventory_cash_sale",
   "price_query",
   "add_vendor",
@@ -54,6 +55,10 @@ export const parsedActionSchema = z.object({
   amount: z.number().positive().nullable().optional(),
   qty: z.number().nonnegative().nullable().optional(),
   unit: z.string().nullable().optional(),
+  unitCost: z.number().nonnegative().nullable().optional(),
+  totalCost: z.number().nonnegative().nullable().optional(),
+  newSellPrice: z.number().positive().nullable().optional(),
+  keepSellPrice: z.boolean().nullable().optional(),
   mode: z.enum(["set", "add", "remove"]).nullable().optional(),
   scope: z.enum(["one", "low", "dead", "all", "top", "overdue", "total"]).nullable().optional(),
   entryType: z.enum(["credit", "payment"]).nullable().optional(),
@@ -87,7 +92,7 @@ export type MultiCommandPlan = z.infer<typeof multiCommandSchema>;
 export const LEGACY_INTENTS = [
   "khata_entry", "payment_check", "khata_query", "sales_query",
   "restock_query", "regulars_query", "briefing",
-  "inventory_cash_sale", "stock_query", "stock_adjust", "udhaar_reminder", "ask",
+  "inventory_cash_sale", "stock_query", "stock_adjust", "stock_receive", "udhaar_reminder", "ask",
   "unknown",
 ] as const;
 

@@ -25,7 +25,7 @@ const ENV_FILE = path.join(__dirname, "..", "apps", "api", ".env");
 
 /** Child tables first, so foreign keys never block a delete. */
 const DELETE_ORDER = [
-  "agent_drafts", "agent_sessions", "rag_documents", "messages", "payment_links", "item_sales", "khata_entries", "audit_log", "briefings",
+  "agent_drafts", "agent_sessions", "price_history", "stock_purchases", "rag_documents", "messages", "payment_links", "item_sales", "khata_entries", "audit_log", "briefings",
   "loan_scores", "proposals", "stock", "transactions", "items", "customers", "suppliers",
 ] as const;
 
@@ -105,6 +105,7 @@ async function seed(sql: Sql, reset: boolean): Promise<string> {
   const { festivals, boosts } = await loadFestivals(sql);
 
   return sql.begin(async (tx) => {
+    await tx`set local statement_timeout = '180s'`;
     const existingById = env.DEMO_MERCHANT_ID
       ? await tx<{ id: string }[]>`select id from merchants where id = ${env.DEMO_MERCHANT_ID}`
       : [];
@@ -151,8 +152,8 @@ async function seed(sql: Sql, reset: boolean): Promise<string> {
     const items: SeededItem[] = ITEMS.map((i) => ({ ...i, id: randomUUID(), supplierId: i.supplier ? suppliers[i.supplier].id : null }));
     await insertBatches(tx, "items", items.map((i, n) => ({
       id: i.id, merchant_id: merchantId, supplier_id: i.supplierId, name: i.name, category: i.category,
-      unit: i.unit, pack_size: ITEMS[n]!.pack_size, cost_price: i.cost, sell_price: i.sell,
-      aliases: ITEMS[n]!.aliases ?? [], created_at: createdAt,
+      unit: i.unit, pack_size: ITEMS[n]!.pack_size, cost_price: i.cost, avg_cost: i.cost, last_cost: i.cost,
+      sell_price: i.sell, aliases: ITEMS[n]!.aliases ?? [], created_at: createdAt,
     })));
     await insertBatches(tx, "stock", items.map((i, n) => ({
       item_id: i.id, merchant_id: merchantId, current_qty: ITEMS[n]!.stock, on_order_qty: 0, updated_at: clock.now,

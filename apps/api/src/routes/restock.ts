@@ -33,7 +33,17 @@ restockRouter.post("/restock/order", async (req, res) => {
   ok(res, await orderFromSupplier(currentMerchant(res), parseBody(req, orderBody)), 201);
 });
 
-/** The supplier delivered a sent order: stock += qty, on order −= qty, proposal "done". */
+const receivedBody = z.object({
+  items: z.array(z.object({
+    itemId: z.uuid(),
+    qty: z.coerce.number().positive().max(100_000).optional(),
+    unitCost: z.coerce.number().nonnegative().max(1_000_000).optional(),
+    newSellPrice: z.coerce.number().positive().max(1_000_000).optional(),
+  })).max(100).optional(),
+}).default({});
+
+/** The supplier delivered a sent order: stock += qty, updates cost/margin, on order −= qty, proposal "done". */
 restockRouter.post("/restock/:proposalId/received", async (req, res) => {
-  ok(res, await markReceived(currentMerchant(res).id, uuidParam(req, "proposalId")));
+  const { items } = parseBody(req, receivedBody);
+  ok(res, await markReceived(currentMerchant(res).id, uuidParam(req, "proposalId"), items));
 });

@@ -470,7 +470,7 @@ export default function DashboardScreen() {
                   style={({ pressed }) => [styles.quickCard, CARD_SHADOW, pressed && styles.pressedElevated]}
                 >
                   <BoxIcon size={24} color={COLORS.primary} />
-                  <BilingualLabel hi="स्टॉक भरें" en="Restock" />
+                  <BilingualLabel hi="रीस्टॉक ऑर्डर" en="Restock (Festive & All)" />
                 </Pressable>
 
                 <Pressable
@@ -482,7 +482,7 @@ export default function DashboardScreen() {
                 </Pressable>
 
                 {([
-                  ["/inventory", "स्टॉक", "Inventory"],
+                  ["/inventory", "मौजूदा स्टॉक", "Store Inventory"],
                   ["/vendors", "सप्लायर", "Vendors"],
                   ["/profile", "प्रोफ़ाइल", "Profile"],
                   ["/suggestions", "सुझाव", "Suggestions"],

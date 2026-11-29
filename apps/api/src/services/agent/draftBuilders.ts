@@ -5,7 +5,7 @@
 import type { MerchantContext } from "../../lib/merchant";
 import type { AppLanguage } from "../../lib/sarvam";
 import type { CustomerCandidate } from "../customers";
-import type { InventoryItemView } from "../inventory";
+import { previewReceiveStock, type InventoryItemView } from "../inventory";
 import { draftMessage, fixedTemplate, LINK_PREVIEW, renderMessage, rupees } from "../messages";
 import { lintOutgoingMessage, type LintKind, type LintResult } from "../messages/lint";
 import { addDays } from "../restock/engine";
@@ -754,6 +754,130 @@ export async function buildVendorOrderDraftAction(opts: {
 
   return {
     action: { type: "vendor_order", status: "needs_confirmation", replyText, replySpeech: speech, draft: draftView },
+    legacy: { kind: "draft", draft: draftView },
+    speech,
+  };
+}
+
+export async function buildStockReceiveDraftAction(opts: {
+  merchant: MerchantContext;
+  sessionId: string;
+  item: InventoryItemView;
+  qty: number;
+  unitCost: number;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  newSellPrice?: number | null;
+  keepSellPrice?: boolean;
+  existingDraftId?: string;
+}): Promise<{ action: AgentActionResult; legacy: AgentResult; speech: string }> {
+  const prev = await previewReceiveStock(opts.merchant.id, {
+    itemId: opts.item.id,
+    qty: opts.qty,
+    unitCost: opts.unitCost,
+    vendorId: opts.vendorId ?? opts.item.vendorId ?? null,
+  });
+  const p = prev.pricing;
+
+  if (opts.newSellPrice !== undefined && opts.newSellPrice !== null && p.mrp !== null && p.mrp > 0 && opts.newSellPrice > p.mrp) {
+    return {
+      action: {
+        type: "stock_receive",
+        status: "blocked",
+        replyText: `${opts.item.name} ka selling rate ${formatRupees(opts.newSellPrice)} MRP (${formatRupees(p.mrp)}) se zyada nahi ho sakta.`,
+      },
+      legacy: { kind: "blocked", reason: "Selling price cannot exceed MRP" },
+      speech: `${opts.item.name} का बिक्री रेट एमआरपी ${p.mrp} रुपये से ज्यादा नहीं हो सकता।`,
+    };
+  }
+
+  const applySuggestedPrice = opts.keepSellPrice
+    ? false
+    : opts.newSellPrice !== undefined && opts.newSellPrice !== null
+      ? true
+      : Boolean(p.suggestedSellPrice !== null && p.oldSellPrice !== null && Math.abs(p.suggestedSellPrice - p.oldSellPrice) >= 0.01 && p.flags.marginDrop);
+
+  const selectedSellPrice = opts.newSellPrice !== undefined && opts.newSellPrice !== null
+    ? round2(opts.newSellPrice)
+    : p.suggestedSellPrice ?? p.oldSellPrice;
+
+  const warnings: string[] = [];
+  if (p.flags.bigJump) {
+    const sign = p.changePct > 0 ? "+" : "";
+    warnings.push(`Rate mein ${sign}${p.changePct}% ka bada badlav (${formatRupees(p.oldCost)} → ${formatRupees(p.newCost)}). Kahin typo to nahi?`);
+  }
+  if (p.flags.marginDrop && p.oldSellPrice !== null) {
+    warnings.push(`Purane rate ${formatRupees(p.oldSellPrice)} par margin ${p.oldMarginPct}% se ghat kar ${p.newMarginPct}% ho jayega.`);
+  }
+  if (p.capped && p.mrp !== null) {
+    warnings.push(`Suggested rate MRP (${formatRupees(p.mrp)}) par cap kiya gaya.`);
+  }
+
+  const newStock = round2(opts.item.stock + prev.qty);
+  const vendorId = opts.vendorId ?? opts.item.vendorId ?? null;
+  const vendorName = opts.vendorName ?? opts.item.vendorName ?? null;
+
+  const payload: Record<string, unknown> = {
+    itemId: opts.item.id,
+    itemName: opts.item.name,
+    unit: opts.item.unit,
+    qty: prev.qty,
+    unitCost: prev.unitCost,
+    totalCost: prev.totalCost,
+    vendorId,
+    vendorName,
+    currentStock: opts.item.stock,
+    newStock,
+    oldCost: p.oldCost,
+    newCost: p.newCost,
+    changePct: p.changePct,
+    oldAvgCost: p.oldAvgCost,
+    newAvgCost: p.newAvgCost,
+    oldSellPrice: p.oldSellPrice,
+    oldMarginPct: p.oldMarginPct,
+    newMarginPct: p.newMarginPct,
+    suggestedSellPrice: p.suggestedSellPrice,
+    suggestedMarginPct: p.suggestedMarginPct,
+    capped: p.capped,
+    mrp: p.mrp,
+    flags: p.flags,
+    pricing: p,
+    applySuggestedPrice,
+    newSellPrice: selectedSellPrice,
+  };
+  const preview = { ...payload };
+  const draft = await upsertOrCreateDraft(opts.merchant.id, opts.sessionId, opts.existingDraftId, "stock_receive", payload, preview);
+
+  const sign = p.changePct > 0 ? "+" : "";
+  const pctStr = p.changePct !== 0 ? ` (${sign}${p.changePct}% ${formatRupees(p.oldCost)}→${formatRupees(p.newCost)})` : "";
+  const sellStr = p.suggestedSellPrice !== null && applySuggestedPrice
+    ? ` Suggested selling rate ${formatRupees(selectedSellPrice ?? p.suggestedSellPrice)}.`
+    : p.suggestedSellPrice !== null && p.flags.priceDown
+      ? ` Optional suggested selling rate ${formatRupees(p.suggestedSellPrice)}.`
+      : "";
+  const replyText = `${prev.qty} ${opts.item.unit} ${opts.item.name} @ ${formatRupees(p.newCost)}/${opts.item.unit}${pctStr}. Avg cost ${formatRupees(p.newAvgCost)} (margin ${p.oldMarginPct}% → ${p.newMarginPct}%).${sellStr} Confirm karein?`;
+  const speech = p.flags.bigJump
+    ? `${opts.item.name} का भाव ${sign}${p.changePct}% बदला है, ${p.newCost} रुपये सही है?`
+    : `${prev.qty} ${opts.item.unit} ${opts.item.name}, ${p.newCost} रुपये के भाव से जोड़ूँ? नया औसत लागत ${p.newAvgCost} रुपये।`;
+
+  const draftView: DraftView = {
+    id: draft.id,
+    type: "stock_receive",
+    title: "Maal Aaya / Stock Received",
+    preview,
+    editableFields: [
+      { key: "qty", label: `Quantity (${opts.item.unit})`, type: "number", value: prev.qty },
+      { key: "unitCost", label: `Purchase Rate (₹/${opts.item.unit})`, type: "number", value: p.newCost },
+      ...(p.oldSellPrice !== null ? [
+        { key: "applySuggestedPrice", label: "Selling rate badlo", type: "boolean" as const, value: applySuggestedPrice },
+        { key: "newSellPrice", label: `Selling Rate (₹/${opts.item.unit})`, type: "number" as const, value: selectedSellPrice ?? p.oldSellPrice },
+      ] : []),
+    ],
+    warnings,
+  };
+
+  return {
+    action: { type: "stock_receive", status: "needs_confirmation", replyText, replySpeech: speech, draft: draftView },
     legacy: { kind: "draft", draft: draftView },
     speech,
   };

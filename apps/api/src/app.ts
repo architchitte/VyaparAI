@@ -10,6 +10,7 @@ import { registerModuleRoutes, type LoadedPlugin } from "./lib/modules";
 import { assistantRouter } from "./routes/assistant";
 import { auditRouter } from "./routes/audit";
 import { briefingRouter } from "./routes/briefing";
+import { clearanceRouter } from "./routes/clearance";
 import { customersRouter } from "./routes/customers";
 import { dashboardRouter } from "./routes/dashboard";
 import { demoRouter } from "./routes/demo";
@@ -80,6 +81,7 @@ export function createApp(plugins: LoadedPlugin[] = []) {
   app.use(remindersRouter);
   app.use(regularsRouter);
   app.use(restockRouter);
+  app.use(clearanceRouter);
   app.use(briefingRouter);
   app.use(loanScoreRouter);
   if (devRoutesEnabled()) app.use(devRouter);

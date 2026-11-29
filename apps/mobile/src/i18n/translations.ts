@@ -331,6 +331,9 @@ const en = {
     filterFestive: "🪔 Festive restock",
     filterUdhaarCat: "💰 Udhaar",
     filterPayment: "⚠️ Payment not received",
+    filterClearance: "🏷️ Old stock offer",
+    clearanceSummary: (qty: string, days: number, oldPrice: string, offer: string, customers: number) =>
+      `${qty} on the shelf ${days} days · ${oldPrice} → ${offer} · ${customers} customers`,
     sentBadge: "Sent ✓",
     orderSheetTitle: "Review order",
     orderMeta: (count: number, total: string) => `${count} items · ${total}`,
@@ -909,6 +912,9 @@ const hi: TranslationDict = {
     filterFestive: "🪔 त्योहार स्टॉक",
     filterUdhaarCat: "💰 उधार",
     filterPayment: "⚠️ पेमेंट नहीं आया",
+    filterClearance: "🏷️ पुराना स्टॉक ऑफ़र",
+    clearanceSummary: (qty: string, days: number, oldPrice: string, offer: string, customers: number) =>
+      `${qty} · ${days} दिन से शेल्फ़ पर · ${oldPrice} → ${offer} · ${customers} ग्राहक`,
     sentBadge: "भेजा ✓",
     orderSheetTitle: "ऑर्डर देखें",
     orderMeta: (count: number, total: string) => `${count} आइटम · ${total}`,

@@ -24,6 +24,7 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 - [Proposals (safety layer)](#proposals-safety-layer): `GET /proposals` · `GET /proposals/:id` · approve / reject / undo
 - [Regulars Radar](#regulars-radar): `GET /regulars` · `POST /regulars/propose`
 - [Festival restock](#festival-restock): `GET /restock` · `POST /restock/propose` · `POST /restock/:proposalId/received`
+- [Stock batches & clearance offers](#stock-batches--clearance-offers): `GET /inventory/batches` · `GET /clearance` · `POST /clearance/propose`
 - [Evening briefing](#evening-briefing): `GET /briefing/today` · `GET /briefing/today/audio`
 - [Loan readiness](#loan-readiness): `GET /loan-score`
 - [Detection jobs + dev tools](#detection-jobs--dev-tools): `POST /dev/jobs/:name/run` · `POST /dev/simulate-visit` · `POST /dev/messages/dispatch` · `POST /dev/proposals/test` · `GET|POST /dev/mode`
@@ -799,6 +800,73 @@ Body (optional `{}` for full ordered qtys at existing `unit_cost`/`last_cost`):
 Errors: `404 NOT_FOUND`, `400 NOT_RESTOCK`, `400 ABOVE_MRP`, `409 ALREADY_RECEIVED`, `409 NOT_SENT` (still pending / undone / failed).
 
 ---
+
+## Stock batches & clearance offers
+
+Every stock-up (`POST /inventory/receive`, voice "maal aaya", restock received) gets a **batch**: code
+`B-<yymmdd>-<4 letters>-<n>` (e.g. `B-261129-MAGG-1`), qty, unit cost, received date (table `stock_batches`,
+filled by a DB trigger on `stock_purchases`, migration 015; undoing the purchase removes the batch).
+What is still on the shelf is **FIFO** from the live stock: the oldest units sell first, so the stock is
+made of the newest batches. Stock from before batch tracking is one **opening** batch (`OPEN-<4 letters>`,
+`opening: true`) dated at the item's last sale (conservative), at the item's average cost.
+
+**Clearance offer** (engine: `services/clearance/engine.ts`, unit tests): units on the shelf **≥ 30 days** get
+10% off (30–44 d), 15% (45–59 d), 20% (60+ d) off the selling price (capped at MRP), rounded down to the item's
+price step, **never below cost + 2%** (no offer if that leaves no discount). Only the aged units count.
+Recipients (max 5): opted-in customers with a phone who bought the item, then its category, in the last 180
+days; then the most regular customers (visits in 60 days). Nobody contacted in the last 2 days.
+The `clearanceScan` job (11:00 IST and every scan-all) proposes; nothing is sent before approval.
+
+### `GET /inventory/batches[?itemId=]`
+
+```json
+{ "data": { "items": [ {
+  "itemId": "…", "name": "Oats (500g)", "unit": "pack", "stock": 18, "sellPrice": 185,
+  "oldestAgeDays": 35, "valueAtCost": 2700,
+  "batches": [ { "batchCode": "OPEN-OATS", "opening": true, "receivedAt": "2026-10-25T…", "ageDays": 35,
+                 "qty": 18, "remaining": 18, "unitCost": 150, "valueAtCost": 2700 } ]
+} ] } }
+```
+
+`batches` are oldest first; `remaining` = units of that batch still on the shelf.
+
+### `GET /clearance`
+
+```json
+{ "data": {
+  "rules": { "minAgeDays": 30, "tiers": [ { "minAge": 60, "pct": 20 }, { "minAge": 45, "pct": 15 }, { "minAge": 30, "pct": 10 } ], "minMarginPct": 2, "minQty": 1 },
+  "candidates": [ {
+    "itemId": "…", "name": "Olive Oil (1L)", "unit": "bottle", "stock": 9,
+    "offer": { "agedQty": 9, "oldestAgeDays": 36, "unitCost": 720, "sellPrice": 850, "offerPrice": 765,
+               "discountPct": 10, "minPrice": 735, "stockValueAtCost": 6480, "recoverAtOffer": 6885,
+               "marginPerUnitAtOffer": 45, "daysToSellAtCurrentPace": null, "agedBatches": [ … ] },
+    "recipients": 5, "pendingProposalId": null
+  } ]
+} }
+```
+
+Read-only. Sorted by cash tied up (`stockValueAtCost`).
+
+### `POST /clearance/propose` → `201`
+
+Body `{}` (every aged item) or `{ "itemIds": ["…"] }`. Creates one pending **`clearance_offer`** proposal per item
+(an existing pending one is refreshed; an approved / sent-in-the-last-7-days one is skipped):
+
+```json
+{ "data": { "created": [ <ProposalView> ], "updated": [], "skipped": [ { "itemId": "…", "name": "…", "reason": "no aged stock" } ] } }
+```
+
+`clearance_offer` proposal: `category: "clearance"`, `typeLabel: "पुराना स्टॉक ऑफ़र"`,
+title `"Oats (500g) ₹166 में — 5 ग्राहकों को ऑफ़र भेजें"`, reason `"Oats (500g): 18 pack 35 din se shelf par, ₹2,700 ka maal atka hai"`.
+Payload: `item_id, name, unit, sell_price, offer_price, discount_pct, min_price, unit_cost, aged_qty, oldest_age_days,
+stock_value_at_cost, recover_at_offer, margin_per_unit_at_offer, batches[], valid_days (7), recipients[{ customer_id, name, language, why: "bought_item"|"bought_category"|"regular" }], message`.
+`preview.message` is the generic text (`"Namaste ji, Sharma Kirana Store mein Oats (500g) par khaas chhoot: ₹185 ki jagah sirf ₹166 (10% off), 7 din tak. Zaroor aaiye! 🙏"`);
+on approve each customer gets it with their name, in their language (hi / mr / en).
+Edits on approve: `message` (sent as is to everyone) and `offerPrice` (`400 OFFER_BELOW_COST` under `min_price`,
+`400 OFFER_NOT_DISCOUNT` at or above `sell_price`). Approve → one queued WhatsApp per recipient (`SEND_DELAY_SECONDS`
+grace) → `sent`; undo within the grace period cancels all of them ("Message roka gaya, kuch nahi bheja").
+The selling price of the item is **not** changed: the customer shows the message at the counter.
+`GET /proposals?category=clearance` lists them.
 
 ## Evening briefing
 

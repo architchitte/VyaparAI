@@ -44,6 +44,15 @@ export const PAYLOAD_SCHEMAS = {
     source: z.enum(["unpaid_link", "failed_txn", "payment_check"]).optional(),
     channel: z.string().optional(),
   }),
+  clearance_offer: z.looseObject({
+    item_id: z.uuid(),
+    name: z.string().min(1),
+    sell_price: z.number().positive(),
+    offer_price: z.number().positive(),
+    min_price: z.number().nonnegative(),
+    recipients: z.array(z.looseObject({ customer_id: z.uuid(), name: z.string() })).min(1),
+    message: z.string().min(1),
+  }),
 } satisfies Record<ProposalType, z.ZodType>;
 
 export function parsePayload(type: ProposalType, payload: unknown): Record<string, unknown> {
@@ -58,6 +67,8 @@ export function parsePayload(type: ProposalType, payload: unknown): Record<strin
 export const editsSchema = z.strictObject({
   message: z.string().trim().min(1).max(1000).optional(),
   offerAmount: z.number().positive().optional(),
+  /** clearance_offer only: the discounted price (≥ cost + 2%, below the selling price). */
+  offerPrice: z.number().positive().optional(),
   amount: z.number().positive().optional(),
   items: z.array(z.strictObject({ itemId: z.uuid(), qty: z.number().int().nonnegative() })).min(1).optional(),
 });
@@ -105,6 +116,22 @@ export function applyEdits(
     }
   }
 
+  if (edits.offerPrice !== undefined) {
+    if (type !== "clearance_offer") throw badRequest("EDIT_NOT_ALLOWED", "offerPrice can only be edited on clearance_offer");
+    const sell = Number(payload.sell_price);
+    const min = Number(payload.min_price);
+    if (edits.offerPrice < min) throw badRequest("OFFER_BELOW_COST", `Offer ${rupees(edits.offerPrice)} is below cost + margin (${rupees(min)})`);
+    if (edits.offerPrice >= sell) throw badRequest("OFFER_NOT_DISCOUNT", `Offer must be below the selling price ${rupees(sell)}`);
+    const oldPrice = Number(payload.offer_price);
+    const pct = Math.round(((sell - edits.offerPrice) / sell) * 10000) / 100;
+    const swap = (text: string) =>
+      text.split(rupees(oldPrice)).join(rupees(edits.offerPrice!)).split(`(${Math.round(Number(payload.discount_pct))}%`).join(`(${Math.round(pct)}%`);
+    next.offer_price = edits.offerPrice;
+    next.discount_pct = pct;
+    if (typeof payload.generated_message === "string") next.generated_message = swap(payload.generated_message);
+    if (edits.message === undefined && typeof payload.message === "string") next.message = swap(payload.message);
+  }
+
   if (edits.items !== undefined) {
     if (type !== "restock_order") throw badRequest("EDIT_NOT_ALLOWED", "items can only be edited on restock_order");
     const lines = PAYLOAD_SCHEMAS.restock_order.parse(payload).items;
@@ -148,6 +175,7 @@ export const TYPE_LABELS: Record<ProposalType, string> = {
   restock_order: "स्टॉक ऑर्डर",
   loan_nudge: "लोन सुझाव",
   payment_followup: "पेमेंट फॉलो-अप",
+  clearance_offer: "पुराना स्टॉक ऑफ़र",
 };
 
 /** Short Hindi card title. */
@@ -168,5 +196,9 @@ export function proposalTitle(
       return `${names.supplier ?? (payload.supplier as string | undefined) ?? "सप्लायर"} को ऑर्डर भेजें`;
     case "loan_nudge":
       return "लोन के लिए आवेदन करें";
+    case "clearance_offer": {
+      const count = Array.isArray(payload.recipients) ? payload.recipients.length : 0;
+      return `${payload.name ?? "स्टॉक"} ₹${payload.offer_price ?? ""} में — ${count} ग्राहकों को ऑफ़र भेजें`;
+    }
   }
 }

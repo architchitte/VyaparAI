@@ -103,6 +103,11 @@ function mergeWithRules(llmPlan: MultiCommandPlan, rules: { language: "hi" | "mr
   if (firstLlm.type === "unknown" && firstRule && firstRule.type !== "unknown") {
     return rules;
   }
+  // "wapas karo" / "undo" is a fixed command: with conversation context the model may read it as a
+  // change to the item being discussed. The rules' undo always wins.
+  if (firstRule?.type === "undo_last" && firstLlm.type !== "undo_last") {
+    return rules;
+  }
   // "500 aaya kya" is unambiguous for the rules; the model sometimes calls it a general question.
   if (firstRule?.type === "payment_check" && firstRule.amount && ["ask", "stock_query", "sales_query"].includes(firstLlm.type)) {
     return rules;

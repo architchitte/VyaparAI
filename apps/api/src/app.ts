@@ -6,16 +6,21 @@ import { env } from "./lib/env";
 import { AppError, errorHandler, routeNotFound } from "./lib/errors";
 import { requestLogger } from "./lib/logger";
 import { merchantContext } from "./lib/merchant";
+import { registerModuleRoutes, type LoadedPlugin } from "./lib/modules";
+import { assistantRouter } from "./routes/assistant";
 import { auditRouter } from "./routes/audit";
 import { briefingRouter } from "./routes/briefing";
 import { customersRouter } from "./routes/customers";
+import { dashboardRouter } from "./routes/dashboard";
 import { demoRouter } from "./routes/demo";
 import { devRouter } from "./routes/dev";
 import { healthRouter } from "./routes/health";
 import { homeRouter } from "./routes/home";
+import { inventoryRouter } from "./routes/inventory";
 import { khataRouter } from "./routes/khata";
 import { llmRouter } from "./routes/llm";
 import { loanScoreRouter } from "./routes/loanScore";
+import { merchantRouter } from "./routes/merchant";
 import { mockPaytmRouter } from "./routes/mockPaytm";
 import { paymentLinksRouter } from "./routes/paymentLinks";
 import { paytmRouter } from "./routes/paytm";
@@ -24,7 +29,9 @@ import { regularsRouter } from "./routes/regulars";
 import { remindersRouter } from "./routes/reminders";
 import { restockRouter } from "./routes/restock";
 import { stockRouter } from "./routes/stock";
+import { summaryRouter } from "./routes/summary";
 import { transactionsRouter } from "./routes/transactions";
+import { vendorsRouter } from "./routes/vendors";
 import { voiceRouter } from "./routes/voice";
 
 /** The mock cashier exists only while MOCK_PAYTM is on (checked per request: panic switches). */
@@ -33,7 +40,7 @@ const onlyInMockPaytm: RequestHandler = (req, _res, next) => {
   next(new AppError(404, "ROUTE_NOT_FOUND", `No route for ${req.method} ${req.originalUrl.split("?")[0]} (MOCK_PAYTM is off)`));
 };
 
-export function createApp() {
+export function createApp(plugins: LoadedPlugin[] = []) {
   const app = express();
   app.disable("x-powered-by");
   app.use(cors()); // Expo app on a phone (same Wi-Fi) calls us from another origin
@@ -52,6 +59,9 @@ export function createApp() {
 
   // Everything below runs for one merchant (x-merchant-id or DEMO_MERCHANT_ID)
   app.use(merchantContext);
+  app.use(merchantRouter);
+  app.use(dashboardRouter);
+  app.use(summaryRouter);
   app.use(homeRouter);
   app.use(transactionsRouter);
   app.use(paymentLinksRouter);
@@ -60,14 +70,17 @@ export function createApp() {
   app.use(proposalsRouter);
   app.use(auditRouter);
   app.use(stockRouter);
+  app.use(vendorsRouter);
+  app.use(inventoryRouter);
+  app.use(assistantRouter);
   app.use(voiceRouter);
   app.use(remindersRouter);
   app.use(regularsRouter);
   app.use(restockRouter);
-  // Stubs (meta.stub = true): final shapes, fixture data. Real logic replaces the bodies later.
   app.use(briefingRouter);
   app.use(loanScoreRouter);
   if (devRoutesEnabled()) app.use(devRouter);
+  registerModuleRoutes(app, plugins);
 
   app.use(routeNotFound);
   app.use(errorHandler);

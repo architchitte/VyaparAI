@@ -20,7 +20,7 @@ const PHONE = /(?<![\dA-Za-z])(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g;
 function secretValues(): string[] {
   const values = [
     env.SUPABASE_SERVICE_ROLE_KEY, env.SUPABASE_ANON_KEY, env.GEMINI_API_KEY, env.SARVAM_API_KEY,
-    env.PAYTM_KEY, env.WHATSAPP_TOKEN, env.DEV_ADMIN_TOKEN, env.DATABASE_URL,
+    env.ELEVENLABS_API_KEY, env.PAYTM_KEY, env.WHATSAPP_TOKEN, env.DEV_ADMIN_TOKEN, env.DATABASE_URL,
   ];
   // The DB password on its own as well (it can show up inside driver errors).
   try {

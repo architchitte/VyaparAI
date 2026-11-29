@@ -25,12 +25,12 @@ export async function listStock(merchantId: string) {
            coalesce(sales.qty, 0) as sales_30d
     from items i
     left join stock st on st.item_id = i.id and st.merchant_id = i.merchant_id
-    left join suppliers s on s.id = i.supplier_id and s.merchant_id = i.merchant_id
+    left join suppliers s on s.id = i.supplier_id and s.merchant_id = i.merchant_id and not s.archived
     left join lateral (
       select sum(x.qty) as qty from item_sales x
       where x.merchant_id = i.merchant_id and x.item_id = i.id and x.sold_at > now() - interval '30 days'
     ) sales on true
-    where i.merchant_id = ${merchantId}
+    where i.merchant_id = ${merchantId} and not i.archived
     order by i.name`;
 
   const items = rows.map((r) => {

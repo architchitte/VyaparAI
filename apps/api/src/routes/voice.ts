@@ -4,7 +4,8 @@ import { z } from "zod";
 import { AppError } from "../lib/errors";
 import { ok, parseBody } from "../lib/http";
 import { currentMerchant } from "../lib/merchant";
-import { normalizeAudioMime, SarvamError, speak } from "../lib/sarvam";
+import { normalizeAudioMime, SarvamError } from "../lib/sarvam";
+import { speak } from "../lib/elevenlabs";
 import { runVoiceCommand } from "../services/agent/voiceCommand";
 
 export const voiceRouter = Router();
@@ -41,11 +42,6 @@ voiceRouter.post("/voice/command", upload.single("audio"), async (req, res) => {
 voiceRouter.post("/voice/tts", async (req, res) => {
   const body = parseBody(req, z.object({ text: z.string().trim().min(1).max(2500), language: language.default("hi") }));
   const started = Date.now();
-  try {
-    const audio = await speak(body.text, body.language);
-    ok(res, { ...audio, ms: Date.now() - started });
-  } catch (err) {
-    if (err instanceof SarvamError) throw new AppError(502, "TTS_FAILED", err.message);
-    throw err;
-  }
+  const audio = await speak(body.text, body.language, { quality: "fast" });
+  ok(res, { audioBase64: audio.audioBase64, mimeType: audio.mimeType, cached: audio.cached, ms: Date.now() - started });
 });

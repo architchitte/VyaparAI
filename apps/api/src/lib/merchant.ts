@@ -51,6 +51,10 @@ export const merchantContext: RequestHandler = async (req, res, next) => {
   next();
 };
 
+export function invalidateMerchantCache(id: string): void {
+  cache.delete(id);
+}
+
 /** The merchant resolved by merchantContext for this request. */
 export function currentMerchant(res: Response): MerchantContext {
   const merchant = res.locals.merchant as MerchantContext | undefined;

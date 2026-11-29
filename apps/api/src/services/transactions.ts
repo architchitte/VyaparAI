@@ -61,6 +61,7 @@ export async function listPayments(
     left join customers c on c.id = t.customer_id and c.merchant_id = t.merchant_id
     where t.merchant_id = ${merchantId}
       and t.status = 'SUCCESS'
+      and not t.undone
       and t.paid_at <= now()
       ${opts.before ? db`and t.paid_at < ${opts.before}` : db``}
     order by t.paid_at desc

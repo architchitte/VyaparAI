@@ -20,6 +20,12 @@ const optionalString = z
   .optional()
   .transform((v) => (v && v.trim() !== "" ? v : undefined));
 
+const stringWithDefault = (fallback: string) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() !== "" ? v.trim() : fallback));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -42,6 +48,14 @@ const envSchema = z.object({
   /** Thinking level for fast parsing calls (voice intents). "minimal" is the fastest. */
   GEMINI_THINKING: z.enum(["minimal", "low", "medium", "high"]).default("low"),
   SARVAM_API_KEY: optionalString,
+  TTS_PROVIDER: z
+    .enum(["elevenlabs", "sarvam", ""])
+    .optional()
+    .transform((v) => (v === "sarvam" ? "sarvam" : "elevenlabs") as "elevenlabs" | "sarvam"),
+  ELEVENLABS_API_KEY: optionalString,
+  ELEVENLABS_VOICE_ID: stringWithDefault("FZkK3TvQ0pjyDmT8fzIW"),
+  ELEVENLABS_MODEL_FAST: stringWithDefault("eleven_flash_v2_5"),
+  ELEVENLABS_MODEL_RICH: stringWithDefault("eleven_multilingual_v2"),
 
   // Paytm PG (staging)
   PAYTM_MID: optionalString,

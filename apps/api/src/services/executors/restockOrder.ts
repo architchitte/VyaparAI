@@ -8,10 +8,10 @@
  * Do not import this file outside services/executors (see index.ts).
  */
 import { logAudit } from "../../lib/audit";
+import { resolveChannel } from "../../lib/channels";
 import { getDb, type Queryable } from "../../lib/db";
 import { conflict } from "../../lib/errors";
 import { istDate } from "../../lib/time";
-import { queueMessage } from "../messageQueue";
 import { PAYLOAD_SCHEMAS } from "../proposalPayloads";
 import { addDays } from "../restock/engine";
 import { draftOrderTemplate, renderOrder } from "../restock/supplierMessage";
@@ -34,6 +34,7 @@ async function changeOnOrder(p: ProposalRecord, db: Queryable, sign: 1 | -1) {
 
 export const restockOrderExecutor: Executor = {
   async execute(proposal) {
+    const { handler } = resolveChannel(proposal.payload.channel);
     if (!proposal.supplierId) throw new Error("Restock order has no supplier");
     const db = getDb();
     const [[shop], [supplier]] = await Promise.all([
@@ -62,20 +63,24 @@ export const restockOrderExecutor: Executor = {
       llmError = drafted.llmError;
     }
 
-    const { queued, onOrder } = await db.begin(async (tx) => {
-      const queued = await queueMessage({
-        merchantId: proposal.merchantId, proposalId: proposal.id, customerId: null, toPhone: supplier.phone!,
-        body, templateName: "restock_order",
+    const { delivery, onOrder } = await db.begin(async (tx) => {
+      const delivery = await handler.send({
+        merchantId: proposal.merchantId, proposalId: proposal.id, customerId: null, supplierId: proposal.supplierId,
+        toPhone: supplier.phone!, body, templateName: "restock_order", payload: proposal.payload,
       }, tx);
       const onOrder = await changeOnOrder(proposal, tx, 1);
       await logAudit(proposal.merchantId, "system", "stock_on_order", "proposal", proposal.id, { items: onOrder }, tx);
-      return { queued, onOrder };
+      return { delivery, onOrder };
     });
 
     return {
-      status: "sent",
+      status: delivery.status,
       details: {
-        channel: "whatsapp", message_id: queued.id, send_at: queued.sendAt.toISOString(), supplier: supplier.name,
+        channel: delivery.channel,
+        ...(delivery.messageId ? { message_id: delivery.messageId } : {}),
+        ...(delivery.sendAt ? { send_at: delivery.sendAt } : {}),
+        ...(delivery.details ?? {}),
+        supplier: supplier.name,
         items: lines.length, total: payload.total ?? payload.estimated_cost ?? null, deliver_by: deliverBy,
         message: body, message_source: source, ...(llmError ? { llm_error: llmError } : {}), on_order: onOrder,
       },

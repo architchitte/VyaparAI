@@ -8,6 +8,7 @@
  */
 import { toLatinKey } from "../names";
 import { parseAmount } from "./numbers";
+import { extractStockItemName, parseCashSaleSegments } from "./inventoryParse";
 import type { Intent } from "./intent";
 
 const CREDIT_WORDS = /\b(udh?ar[iy]?|udhaar|khat[ae] (me|mein|madhye)|likh(o|do|na|a|i)?|lihi|lihun?|lih(a|aa))\b/;
@@ -49,10 +50,52 @@ function extractName(latin: string): string | undefined {
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const STOCK_WORD = /\b(stock|stok)\b/;
+const STOCK_ADJUST_VERBS = /\b(kar|karde|kardo|karna|set|update|adjust|bana|banao|rakh|rakho|badha|ghata|jod)\b/;
+const CASH_SALE_WORDS = /\b(cash|nagad|nakad|galla)\b/;
+const SOLD_WORDS = /\b(bik[aei]|bech[aei]|sold)\b/;
+const UNIT_IN_TEXT = /\b(kilo|kg|kilogram|litre|liter|l|packet|pack|pouch|piece|pcs|pc|bottle|roll|tray|bag)\b/;
+const GENERAL_ASK_WORDS = /\b(low stock|dead stock|vendor|supplier|profit|summary|sujhav|suggestion|kaise|kaunse|kya kya)\b/;
+
 export function parseIntentFallback(text: string): Intent {
   const latin = toLatinKey(text);
   const amount = parseAmount(text);
   const language = detectLanguage(latin);
+
+  // Cash sale with items ("2 kilo chawal aur 1 tel cash mein bika") — must run before sales_query
+  if ((CASH_SALE_WORDS.test(latin) || (UNIT_IN_TEXT.test(latin) && SOLD_WORDS.test(latin))) && !/\budh?ar\b/.test(latin)) {
+    const segments = parseCashSaleSegments(text);
+    if (segments.length > 0) {
+      return {
+        intent: "inventory_cash_sale",
+        items: segments,
+        language,
+        confidence: CASH_SALE_WORDS.test(latin) ? 0.85 : 0.7,
+      };
+    }
+  }
+
+  // Stock adjust ("chawal ka stock 20 kilo kar do") vs stock query ("chawal ka stock kitna hai")
+  if (STOCK_WORD.test(latin) && !RESTOCK_WORDS.test(latin.replace(STOCK_WORD, ""))) {
+    const itemName = extractStockItemName(text);
+    if (amount !== undefined && STOCK_ADJUST_VERBS.test(latin) && !QUESTION_WORDS.test(latin)) {
+      return {
+        intent: "stock_adjust",
+        ...(itemName ? { itemName } : {}),
+        amount,
+        language,
+        confidence: 0.8,
+      };
+    }
+    if (itemName) {
+      return {
+        intent: "stock_query",
+        itemName,
+        language,
+        confidence: 0.75,
+      };
+    }
+  }
 
   if (SALES_WORDS.test(latin)) return { intent: "sales_query", language, confidence: 0.7 };
   if (BALANCE_WORDS.test(latin) && amount === undefined) {
@@ -85,6 +128,7 @@ export function parseIntentFallback(text: string): Intent {
   if (RESTOCK_WORDS.test(latin)) return { intent: "restock_query", language, confidence: 0.6 };
   if (REGULARS_WORDS.test(latin)) return { intent: "regulars_query", language, confidence: 0.6 };
   if (BRIEFING_WORDS.test(latin)) return { intent: "briefing", language, confidence: 0.6 };
+  if (GENERAL_ASK_WORDS.test(latin)) return { intent: "ask", language, confidence: 0.6 };
 
   return { intent: "unknown", language, confidence: 0 };
 }

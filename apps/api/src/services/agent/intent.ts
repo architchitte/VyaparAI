@@ -10,7 +10,9 @@ import { parseAmount } from "./numbers";
 
 export const INTENTS = [
   "khata_entry", "payment_check", "khata_query", "sales_query",
-  "restock_query", "regulars_query", "briefing", "unknown",
+  "restock_query", "regulars_query", "briefing",
+  "inventory_cash_sale", "stock_query", "stock_adjust", "ask",
+  "unknown",
 ] as const;
 
 export const intentSchema = z.object({
@@ -19,6 +21,16 @@ export const intentSchema = z.object({
   amount: z.number().positive().nullable().optional(),
   entryType: z.enum(["credit", "payment"]).nullable().optional(),
   itemName: z.string().nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        itemName: z.string().min(1),
+        qty: z.number().positive(),
+        unit: z.string().nullable().optional(),
+      }),
+    )
+    .nullable()
+    .optional(),
   language: z.enum(["hi", "mr", "en"]),
   confidence: z.number().min(0).max(1),
 });
@@ -29,6 +41,7 @@ export type Intent = {
   amount?: number;
   entryType?: "credit" | "payment";
   itemName?: string;
+  items?: Array<{ itemName: string; qty: number; unit?: string }>;
   language: "hi" | "mr" | "en";
   confidence: number;
 };
@@ -56,6 +69,10 @@ Intents:
 - restock_query: what to order / buy for tomorrow, stock running out.
 - regulars_query: which regular customers stopped coming.
 - briefing: today's summary / hisaab.
+- inventory_cash_sale: items sold in cash ("2 kilo chawal aur 1 tel cash mein bika"). Populate items [{ itemName, qty, unit }].
+- stock_query: check stock level of a specific item ("chawal ka stock kitna hai"). Set itemName.
+- stock_adjust: set / adjust stock quantity for an item ("chawal ka stock 20 kilo kar do"). Set itemName and amount = target quantity.
+- ask: general question about the shop (low stock list, dues summary, vendors, business Q&A).
 - unknown: anything else.
 
 Rules:
@@ -79,13 +96,24 @@ Examples:
 "aaj kitna bika?" → {"intent":"sales_query","language":"hi","confidence":0.95}
 "kal ke liye kya mangwana hai?" → {"intent":"restock_query","language":"hi","confidence":0.9}
 "kaun customer nahi aa raha?" → {"intent":"regulars_query","language":"hi","confidence":0.9}
-"aaj ka hisaab sunao" → {"intent":"briefing","language":"hi","confidence":0.9}`;
+"aaj ka hisaab sunao" → {"intent":"briefing","language":"hi","confidence":0.9}
+"2 kilo chawal aur 1 tel cash mein bika" → {"intent":"inventory_cash_sale","items":[{"itemName":"chawal","qty":2,"unit":"kg"},{"itemName":"tel","qty":1,"unit":null}],"language":"hi","confidence":0.95}
+"chawal ka stock kitna hai" → {"intent":"stock_query","itemName":"chawal","language":"hi","confidence":0.95}
+"chawal ka stock 20 kilo kar do" → {"intent":"stock_adjust","itemName":"chawal","amount":20,"language":"hi","confidence":0.95}
+"kaunse items low stock hain?" → {"intent":"ask","language":"hi","confidence":0.9}`;
 
 function clean(raw: z.infer<typeof intentSchema>, text: string): Intent {
   const intent: Intent = { intent: raw.intent, language: raw.language, confidence: raw.confidence };
   if (raw.customerName?.trim()) intent.customerName = raw.customerName.trim();
   if (raw.entryType) intent.entryType = raw.entryType;
   if (raw.itemName?.trim()) intent.itemName = raw.itemName.trim();
+  if (raw.items?.length) {
+    intent.items = raw.items.map((it) => ({
+      itemName: it.itemName.trim(),
+      qty: it.qty,
+      ...(it.unit?.trim() ? { unit: it.unit.trim() } : {}),
+    }));
+  }
   // Never invent an amount: keep it only if the text actually contains a number.
   if (raw.amount && parseAmount(text) !== undefined) intent.amount = raw.amount;
   if (intent.intent === "khata_entry" && !intent.entryType) intent.entryType = "credit";
@@ -112,6 +140,8 @@ function mergeWithRules(llm: Intent, rules: Intent): Intent {
     customerName: llm.customerName ?? rules.customerName,
     amount: llm.amount ?? rules.amount,
     entryType: llm.entryType ?? rules.entryType,
+    itemName: llm.itemName ?? rules.itemName,
+    items: llm.items?.length ? llm.items : rules.items,
   };
 }
 

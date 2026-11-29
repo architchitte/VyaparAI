@@ -18,7 +18,7 @@ export async function searchCustomers(merchantId: string, query: string): Promis
   const rows = await getDb()<{ id: string; name: string; phone: string | null; balance: number; last_seen: Date | null }[]>`
     select c.id, c.name, c.phone,
            coalesce(b.balance, 0) as balance,
-           (select max(t.paid_at) from transactions t where t.merchant_id = c.merchant_id and t.customer_id = c.id) as last_seen
+           (select max(t.paid_at) from transactions t where t.merchant_id = c.merchant_id and t.customer_id = c.id and not t.undone) as last_seen
     from customers c
     left join customer_balances b on b.customer_id = c.id and b.merchant_id = c.merchant_id
     where c.merchant_id = ${merchantId} and not c.is_staff`;

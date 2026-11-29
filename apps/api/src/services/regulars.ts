@@ -169,7 +169,7 @@ export async function getRegulars(merchant: MerchantContext): Promise<RegularsRe
         db<{ customer_id: string; d: string }[]>`
           select distinct customer_id, to_char((paid_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD') as d
           from transactions
-          where merchant_id = ${merchant.id} and status = 'SUCCESS' and customer_id in ${db(ids)}
+          where merchant_id = ${merchant.id} and status = 'SUCCESS' and not undone and customer_id in ${db(ids)}
             and paid_at >= ${startOfDay(29)}
           order by d`,
       ])

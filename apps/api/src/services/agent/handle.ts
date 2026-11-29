@@ -6,13 +6,16 @@
 import type { MerchantContext } from "../../lib/merchant";
 import { istParts } from "../../lib/time";
 import { searchCustomers, type CustomerCandidate } from "../customers";
+import { askShopAssistant } from "../assistant";
 import { briefingForVoice } from "../briefing";
-import { getSalesSnapshot } from "../home";
+import { getHomeSummary, getSalesSnapshot } from "../home";
+import { getInventory } from "../inventory";
 import { getCustomerDue, getKhataOverview } from "../khata";
 import { checkPayment, type PaymentCheck } from "../payments";
 import { festivalSpeechName, loadRestock, shortItemName } from "../restock";
 import type { Intent } from "./intent";
-import { replies, type Reply, type RestockFacts } from "./replies";
+import { extractStockItemName, matchInventoryItem, parseCashSaleSegments } from "./inventoryParse";
+import { formatRupees, replies, type Reply, type RestockFacts } from "./replies";
 
 /** "Paisa aaya kya?" looks this far back. */
 const PAYMENT_WINDOW_MINUTES = 10;
@@ -37,14 +40,41 @@ export type KhataDraft = {
   };
 };
 
+export type CashSaleDraftItem = {
+  itemId: string;
+  name: string;
+  qty: number;
+  unit: string;
+  lineTotal: number;
+};
+
 export type AgentResult =
   | KhataDraft
-  | { kind: "needs_input"; missing: "amount" | "customer"; entryType?: "credit" | "payment"; customerName?: string; candidates?: Omit<CustomerCandidate, "score">[] }
+  | { kind: "needs_input"; missing: "amount" | "customer" | "item"; entryType?: "credit" | "payment"; customerName?: string; candidates?: Omit<CustomerCandidate, "score">[] }
   | { kind: "customer_not_found"; spokenName: string }
   | ({ kind: "payment_check" } & PaymentCheck)
   | { kind: "khata_balance"; customer: { customerId: string; name: string }; balance: number; daysOverdue: number; candidates: Omit<CustomerCandidate, "score">[] }
   | { kind: "khata_total"; totalDue: number; customersWithDues: number }
   | { kind: "sales"; todaySales: number; changeVsSameWeekdayLastWeek: number | null; todayPaymentsCount: number }
+  | {
+      kind: "inventory_cash_sale";
+      draft: { items: CashSaleDraftItem[]; amount: number };
+      save: { method: "POST"; path: "/inventory/cash-sale"; body: { items: Array<{ itemId: string; qty: number }> } };
+    }
+  | {
+      kind: "stock_query";
+      items: Array<{ itemId: string; name: string; stock: number; unit: string; status: "ok" | "low" | "dead" }>;
+    }
+  | {
+      kind: "stock_adjust_draft";
+      item: { itemId: string; name: string; currentStock: number; targetStock: number; delta: number; unit: string };
+      save: { method: "POST"; path: "/inventory/adjust"; body: { itemId: string; delta: number; reason: "correction" } };
+    }
+  | {
+      kind: "ask";
+      answer: string;
+      sources: Array<{ type: string; title: string }>;
+    }
   | { kind: "navigate"; screen: NavigateTo }
   | { kind: "unknown" };
 
@@ -192,6 +222,126 @@ async function handleBriefing(merchant: MerchantContext, intent: Intent): Promis
   }
 }
 
+const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+async function handleInventoryCashSale(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
+  const segments = intent.items?.length ? intent.items : parseCashSaleSegments(transcript);
+  if (!segments.length) {
+    return {
+      result: { kind: "needs_input", missing: "item" },
+      reply: { text: "Kaunsa saaman bika? Item aur quantity boliye.", speech: "कौन सा सामान बिका? आइटम और मात्रा बोलिए।" },
+    };
+  }
+
+  const inv = await getInventory(merchant.id);
+  const byId = new Map<string, CashSaleDraftItem>();
+  for (const seg of segments) {
+    const matched = matchInventoryItem(seg.itemName, inv.items);
+    if (!matched || matched.sellPrice === null) continue;
+    const prev = byId.get(matched.id);
+    const qty = round((prev?.qty ?? 0) + seg.qty);
+    const lineTotal = round(qty * matched.sellPrice);
+    byId.set(matched.id, { itemId: matched.id, name: matched.name, qty, unit: matched.unit, lineTotal });
+  }
+
+  const items = [...byId.values()];
+  if (!items.length) {
+    return {
+      result: { kind: "needs_input", missing: "item" },
+      reply: { text: "Inventory mein yeh item nahi mila. Sahi naam boliye.", speech: "इन्वेंटरी में यह आइटम नहीं मिला। सही नाम बोलिए।" },
+    };
+  }
+
+  const amount = round(items.reduce((s, i) => s + i.lineTotal, 0));
+  const summaryText = items.map((i) => `${i.qty} ${i.unit} ${i.name}`).join(", ");
+  return {
+    result: {
+      kind: "inventory_cash_sale",
+      draft: { items, amount },
+      save: {
+        method: "POST",
+        path: "/inventory/cash-sale",
+        body: { items: items.map(({ itemId, qty }) => ({ itemId, qty })) },
+      },
+    },
+    reply: {
+      text: `${summaryText} = ${formatRupees(amount)} cash sale likhun?`,
+      speech: `कुल ${amount} रुपये की नकद बिक्री लिखूँ?`,
+    },
+  };
+}
+
+async function handleStockQuery(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
+  const query = intent.itemName ?? extractStockItemName(transcript);
+  const inv = await getInventory(merchant.id);
+  const matched = query ? matchInventoryItem(query, inv.items) : undefined;
+  if (!matched) {
+    return {
+      result: { kind: "stock_query", items: [] },
+      reply: { text: "Yeh item inventory mein nahi mila.", speech: "यह आइटम इन्वेंटरी में नहीं मिला।" },
+    };
+  }
+  return {
+    result: {
+      kind: "stock_query",
+      items: [{ itemId: matched.id, name: matched.name, stock: matched.stock, unit: matched.unit, status: matched.status }],
+    },
+    reply: {
+      text: `${matched.name} abhi ${matched.stock} ${matched.unit} bacha hai${matched.status === "low" ? " (low stock)" : ""}.`,
+      speech: `${matched.name} अभी ${matched.stock} बचा है।`,
+    },
+  };
+}
+
+async function handleStockAdjust(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
+  const query = intent.itemName ?? extractStockItemName(transcript);
+  if (!query) {
+    return {
+      result: { kind: "needs_input", missing: "item" },
+      reply: { text: "Kis item ka stock badalna hai?", speech: "किस आइटम का स्टॉक बदलना है?" },
+    };
+  }
+  const inv = await getInventory(merchant.id);
+  const matched = matchInventoryItem(query, inv.items);
+  if (!matched) {
+    return {
+      result: { kind: "needs_input", missing: "item" },
+      reply: { text: "Yeh item inventory mein nahi mila.", speech: "यह आइटम इन्वेंटरी में नहीं मिला।" },
+    };
+  }
+  if (intent.amount === undefined) {
+    return {
+      result: { kind: "needs_input", missing: "amount" },
+      reply: replies(intent.language).askAmount(),
+    };
+  }
+  const targetStock = intent.amount;
+  const delta = round(targetStock - matched.stock);
+  return {
+    result: {
+      kind: "stock_adjust_draft",
+      item: { itemId: matched.id, name: matched.name, currentStock: matched.stock, targetStock, delta, unit: matched.unit },
+      save: {
+        method: "POST",
+        path: "/inventory/adjust",
+        body: { itemId: matched.id, delta, reason: "correction" },
+      },
+    },
+    reply: {
+      text: `${matched.name} ka stock ${targetStock} ${matched.unit} karun? (abhi ${matched.stock} hai)`,
+      speech: `स्टॉक ${targetStock} करूँ? अभी ${matched.stock} है।`,
+    },
+  };
+}
+
+async function handleAsk(merchant: MerchantContext, intent: Intent, transcript: string): Promise<AgentOutcome> {
+  const res = await askShopAssistant(merchant, transcript, { withAudio: false, language: intent.language });
+  return {
+    result: { kind: "ask", answer: res.answer, sources: res.sources },
+    reply: { text: res.answer, speech: res.answer.replace(/₹/g, "").slice(0, 88) },
+  };
+}
+
 /** Screens that get real data in Tasks 6–8: short spoken reply + open the screen. */
 function navigate(screen: NavigateTo, reply: Reply): AgentOutcome {
   return { result: { kind: "navigate", screen }, reply, navigateTo: screen };
@@ -207,6 +357,10 @@ export async function handleIntent(merchant: MerchantContext, intent: Intent, tr
     case "restock_query": return handleRestock(merchant, intent);
     case "regulars_query": return navigate("regulars", r.regulars());
     case "briefing": return handleBriefing(merchant, intent);
+    case "inventory_cash_sale": return handleInventoryCashSale(merchant, intent, transcript);
+    case "stock_query": return handleStockQuery(merchant, intent, transcript);
+    case "stock_adjust": return handleStockAdjust(merchant, intent, transcript);
+    case "ask": return handleAsk(merchant, intent, transcript);
     default: return { result: { kind: "unknown" }, reply: r.unknown() };
   }
 }

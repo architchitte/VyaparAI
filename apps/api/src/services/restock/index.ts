@@ -70,9 +70,9 @@ export async function loadRestock(merchantId: string, now: Date = new Date()): P
                 from item_sales x where x.merchant_id = i.merchant_id and x.item_id = i.id) as last_sale
       from items i
       left join stock st on st.item_id = i.id and st.merchant_id = i.merchant_id
-      where i.merchant_id = ${merchantId}
+      where i.merchant_id = ${merchantId} and not i.archived
       order by i.name`,
-    db<SupplierRow[]>`select id, name, phone, lead_days from suppliers where merchant_id = ${merchantId}`,
+    db<SupplierRow[]>`select id, name, phone, lead_days from suppliers where merchant_id = ${merchantId} and not archived`,
     db<FestivalRow[]>`select name, to_char(date, 'YYYY-MM-DD') as date from festivals order by date`,
     db<{ festival: string; category: string; multiplier: number; days_before: number }[]>`
       select festival, category, multiplier, days_before from festival_boosts`,

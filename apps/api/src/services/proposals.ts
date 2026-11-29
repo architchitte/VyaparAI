@@ -37,9 +37,12 @@ type ProposalDbRow = {
   supplier_name: string | null;
 };
 
+export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment";
+
 export type ProposalView = {
   id: string;
   type: ProposalType;
+  category: ProposalCategory;
   typeLabel: string;
   title: string;
   reason: string;
@@ -57,16 +60,47 @@ export type ProposalView = {
   undoableUntil: string | null;
 };
 
+function categoryOf(type: ProposalType, p: Record<string, unknown>): ProposalCategory {
+  if (type === "udhaar_reminder") return "udhaar";
+  if (type === "restock_order") {
+    const hasFestivalObj = p.festival !== null && p.festival !== undefined;
+    const hasFestivalLine = Array.isArray(p.items) && p.items.some((i) => (i as { kind?: string } | null)?.kind === "festival");
+    return hasFestivalObj || hasFestivalLine ? "festive_restock" : "stock_order";
+  }
+  return "payment";
+}
+
 function toView(row: ProposalDbRow): ProposalView {
   const p = row.payload ?? {};
   const undoable = (row.status === "sent" || row.status === "done") && row.executed_at;
+  const messagePreview =
+    typeof p.messagePreview === "string"
+      ? p.messagePreview
+      : typeof p.preview_message === "string"
+        ? p.preview_message
+        : typeof p.message === "string"
+          ? p.message
+          : undefined;
+  const total = typeof p.total === "number" ? p.total : typeof p.estimated_cost === "number" ? p.estimated_cost : undefined;
+  const vendorName = row.supplier_name ?? (typeof p.supplier === "string" ? p.supplier : undefined);
+  const amount = typeof p.amount === "number" ? p.amount : typeof p.offer_amount === "number" ? p.offer_amount : undefined;
+  const enrichedPayload: Record<string, unknown> = {
+    ...p,
+    ...(messagePreview !== undefined ? { messagePreview } : {}),
+    ...(total !== undefined ? { total } : {}),
+    ...(vendorName !== undefined ? { vendorName } : {}),
+    ...(row.customer_name ? { customerName: row.customer_name } : {}),
+    ...(amount !== undefined ? { amount } : {}),
+  };
+
   return {
     id: row.id,
     type: row.type,
+    category: categoryOf(row.type, p),
     typeLabel: TYPE_LABELS[row.type],
     title: proposalTitle(row.type, p, { customer: row.customer_name, supplier: row.supplier_name }),
     reason: row.reason,
-    payload: p,
+    payload: enrichedPayload,
     preview: {
       message: typeof p.message === "string" ? p.message : null,
       offerAmount: typeof p.offer_amount === "number" ? p.offer_amount : null,
@@ -182,17 +216,40 @@ export async function updatePendingProposal(
 
 export async function listProposals(
   merchantId: string,
-  filter: { status?: ProposalStatus; type?: ProposalType; limit: number },
+  filter: { status?: ProposalStatus | "history"; type?: ProposalType; category?: ProposalCategory; limit: number },
 ): Promise<ProposalView[]> {
   const db = getDb();
+  const statusCond =
+    filter.status === "history"
+      ? db`and p.status <> 'pending'`
+      : filter.status
+        ? db`and p.status = ${filter.status}`
+        : db``;
+
+  const isFestiveExpr = db`(
+    (p.payload ? 'festival' and jsonb_typeof(p.payload->'festival') <> 'null')
+    or exists (select 1 from jsonb_array_elements(coalesce(p.payload->'items', '[]'::jsonb)) it where it->>'kind' = 'festival')
+  )`;
+
+  const catCond = !filter.category
+    ? db``
+    : filter.category === "udhaar"
+      ? db`and p.type = 'udhaar_reminder'`
+      : filter.category === "festive_restock"
+        ? db`and p.type = 'restock_order' and ${isFestiveExpr}`
+        : filter.category === "stock_order"
+          ? db`and p.type = 'restock_order' and not ${isFestiveExpr}`
+          : db`and p.type in ('winback_offer', 'loan_nudge')`;
+
   const rows = await db<ProposalDbRow[]>`
     select p.*, c.name as customer_name, s.name as supplier_name
     from proposals p
     left join customers c on c.id = p.customer_id and c.merchant_id = p.merchant_id
     left join suppliers s on s.id = p.supplier_id and s.merchant_id = p.merchant_id
     where p.merchant_id = ${merchantId}
-      ${filter.status ? db`and p.status = ${filter.status}` : db``}
+      ${statusCond}
       ${filter.type ? db`and p.type = ${filter.type}` : db``}
+      ${catCond}
     order by ${filter.status === "pending" ? db`p.priority desc,` : db``} p.created_at desc
     limit ${filter.limit}`;
   return rows.map(toView);

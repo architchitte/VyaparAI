@@ -5,7 +5,8 @@
  */
 import { badRequest } from "../../lib/errors";
 import type { MerchantContext } from "../../lib/merchant";
-import { speak, transcribe, type AppLanguage } from "../../lib/sarvam";
+import { speak } from "../../lib/elevenlabs";
+import { transcribe, type AppLanguage } from "../../lib/sarvam";
 import { env } from "../../lib/env";
 import { handleIntent, type AgentResult, type NavigateTo } from "./handle";
 import { extractIntent, type Intent } from "./intent";
@@ -95,7 +96,7 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
     const t4 = Date.now();
     try {
       const budget = Math.min(TTS_MAX_MS, Math.max(TTS_MIN_MS, TOTAL_BUDGET_MS - (Date.now() - started)));
-      audio = await speak(outcome.reply.speech, intent.language, budget);
+      audio = await speak(outcome.reply.speech, intent.language, { timeoutMs: budget, quality: "fast" });
     } catch (err) {
       ttsError = err instanceof Error ? err.message : String(err);
     }

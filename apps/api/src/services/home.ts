@@ -37,16 +37,16 @@ export async function getHomeSummary(merchant: MerchantContext): Promise<HomeSum
         count(*) filter (where paid_at >= ${todayStart} and paid_at <= ${now})::int as today_n,
         coalesce(sum(amount) filter (where paid_at >= ${lastWeekStart} and paid_at <= ${lastWeekNow}), 0) as last_week
       from transactions
-      where merchant_id = ${merchant.id} and status = 'SUCCESS' and paid_at >= ${lastWeekStart}`,
+      where merchant_id = ${merchant.id} and status = 'SUCCESS' and not undone and paid_at >= ${lastWeekStart}`,
     db<{ hour: number; amount: number }[]>`
       select extract(hour from paid_at at time zone 'Asia/Kolkata')::int as hour, sum(amount) as amount
       from transactions
-      where merchant_id = ${merchant.id} and status = 'SUCCESS' and paid_at >= ${todayStart} and paid_at <= ${now}
+      where merchant_id = ${merchant.id} and status = 'SUCCESS' and not undone and paid_at >= ${todayStart} and paid_at <= ${now}
       group by 1`,
     db<{ date: string; amount: number }[]>`
       select to_char((paid_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD') as date, sum(amount) as amount
       from transactions
-      where merchant_id = ${merchant.id} and status = 'SUCCESS' and paid_at >= ${weekStart} and paid_at <= ${now}
+      where merchant_id = ${merchant.id} and status = 'SUCCESS' and not undone and paid_at >= ${weekStart} and paid_at <= ${now}
       group by 1`,
     listPayments(merchant.id, { limit: 3 }),
     db<{ n: number }[]>`select count(*)::int as n from proposals where merchant_id = ${merchant.id} and status = 'pending'`,
@@ -92,7 +92,7 @@ export async function getSalesSnapshot(merchantId: string) {
       count(*) filter (where paid_at >= ${todayStart} and paid_at <= ${now})::int as today_n,
       coalesce(sum(amount) filter (where paid_at >= ${lastWeekStart} and paid_at <= ${lastWeekNow}), 0) as last_week
     from transactions
-    where merchant_id = ${merchantId} and status = 'SUCCESS' and paid_at >= ${lastWeekStart}`;
+    where merchant_id = ${merchantId} and status = 'SUCCESS' and not undone and paid_at >= ${lastWeekStart}`;
   const todaySales = Number(row!.today);
   const lastWeek = Number(row!.last_week);
   return {

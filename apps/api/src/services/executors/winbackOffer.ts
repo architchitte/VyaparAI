@@ -5,8 +5,8 @@
  * into "won_back" (onTransactionCreated in services/regulars.ts).
  * Do not import this file outside services/executors (see index.ts).
  */
+import { resolveChannel } from "../../lib/channels";
 import { istDate } from "../../lib/time";
-import { queueMessage } from "../messageQueue";
 import { bodyForSend, OFFER_VALID_DAYS, offerCode } from "../messages";
 import { loadParties, markContacted } from "./context";
 import type { Executor } from "./types";
@@ -14,9 +14,10 @@ import { undoMessaging } from "./undoMessaging";
 
 export const winbackOfferExecutor: Executor = {
   async execute(proposal) {
+    const { channelName, handler } = resolveChannel(proposal.payload.channel);
     // Dev/smoke test proposals (POST /dev/proposals/test) have no customer: nothing to send.
     if (proposal.payload.test === true && !proposal.customerId) {
-      return { status: "sent", details: { test: true, channel: "whatsapp", offer_amount: proposal.payload.offer_amount ?? null } };
+      return { status: "sent", details: { test: true, channel: channelName, offer_amount: proposal.payload.offer_amount ?? null } };
     }
     const { merchant, customer } = await loadParties(proposal);
     const offer = Math.min(Number(proposal.payload.offer_amount), merchant.maxOfferAmount);
@@ -26,17 +27,20 @@ export const winbackOfferExecutor: Executor = {
 
     const facts = { kind: "winback_offer" as const, customerName: customer.name, shopName: merchant.shopName, language: customer.language };
     const body = bodyForSend(proposal.payload, { offer, code }, facts);
-    const queued = await queueMessage({
+    const delivery = await handler.send({
       merchantId: proposal.merchantId, proposalId: proposal.id, customerId: customer.id, toPhone: customer.phone!,
-      body, templateName: "winback_offer",
+      body, templateName: "winback_offer", payload: proposal.payload,
     });
     const previous = await markContacted(proposal.merchantId, customer.id, customer.lastContactedAt);
 
     return {
-      status: "sent",
+      status: delivery.status,
       details: {
-        channel: "whatsapp", message_id: queued.id, send_at: queued.sendAt.toISOString(), offer_amount: offer, code,
-        valid_until: validUntil, message: body, previous_last_contacted_at: previous,
+        channel: delivery.channel,
+        ...(delivery.messageId ? { message_id: delivery.messageId } : {}),
+        ...(delivery.sendAt ? { send_at: delivery.sendAt } : {}),
+        ...(delivery.details ?? {}),
+        offer_amount: offer, code, valid_until: validUntil, message: body, previous_last_contacted_at: previous,
       },
       payloadPatch: { offer_amount: offer, code, valid_until: validUntil, message: body },
     };

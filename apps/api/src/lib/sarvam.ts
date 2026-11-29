@@ -188,9 +188,8 @@ const ttsCache = new Map<string, string>();
 
 export type SpeechAudio = { audioBase64: string | null; mimeType: string | null; cached: boolean };
 
-/** Text → speech (base64 MP3). Returns no audio when MOCK_VOICE=true. */
-/** `timeoutMs` defaults to 5 s; the live voice loop passes a shorter budget (no audio = on-device speech). */
-export async function speak(text: string, language: AppLanguage, timeoutMs = TTS_TIMEOUT_MS): Promise<SpeechAudio> {
+/** Text → speech via Sarvam (used as fallback by lib/elevenlabs.ts). */
+export async function speakSarvam(text: string, language: AppLanguage, timeoutMs = TTS_TIMEOUT_MS): Promise<SpeechAudio> {
   if (env.MOCK_VOICE) return { audioBase64: null, mimeType: null, cached: false };
   const clean = text.trim().slice(0, 2500);
   const key = `${language}|${clean}`;
@@ -219,27 +218,6 @@ export async function speak(text: string, language: AppLanguage, timeoutMs = TTS
   ttsCache.set(key, audioBase64);
   if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value!);
   return { audioBase64, mimeType: TTS_MIME, cached: false };
-}
-
-/**
- * Fill the TTS cache with fixed replies at startup so they are instant from the first use.
- * Runs in the background, one at a time; failures are ignored.
- */
-export function prewarmSpeech(phrases: Array<{ text: string; language: AppLanguage }>): void {
-  if (env.MOCK_VOICE || !env.SARVAM_API_KEY) return;
-  void (async () => {
-    const started = Date.now();
-    let ok = 0;
-    for (const p of phrases) {
-      try {
-        await speak(p.text, p.language);
-        ok++;
-      } catch {
-        // not critical: that reply will just be generated on first use
-      }
-    }
-    console.log(`sarvam: pre-warmed ${ok}/${phrases.length} TTS replies in ${Date.now() - started}ms`);
-  })();
 }
 
 export type ServicePing = { ok: boolean; mode: "mock" | "real"; detail: string; latencyMs: number | null };

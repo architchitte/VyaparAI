@@ -11,8 +11,11 @@ import { approveProposal, getProposal, listProposals, rejectProposal, undoPropos
 export const proposalsRouter = Router();
 
 const listQuery = z.object({
-  status: z.enum(PROPOSAL_STATUSES).optional(),
+  status: z.enum([...PROPOSAL_STATUSES, "history"] as [string, ...string[]]).optional() as z.ZodType<
+    (typeof PROPOSAL_STATUSES)[number] | "history" | undefined
+  >,
   type: z.enum(PROPOSAL_TYPES).optional(),
+  category: z.enum(["stock_order", "festive_restock", "udhaar", "payment"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 

@@ -11,7 +11,7 @@ import { env } from "../../lib/env";
 import { AppError } from "../../lib/errors";
 import type { MerchantContext } from "../../lib/merchant";
 import { emitToMerchant } from "../../lib/realtime";
-import { speak } from "../../lib/sarvam";
+import { isTtsConfigured, speak } from "../../lib/elevenlabs";
 import { istDate, istParts } from "../../lib/time";
 import { audioFileName, audioMatches, loadAudio, storeAudio } from "./audio";
 import { computeFacts } from "./facts";
@@ -32,7 +32,7 @@ const isShopHours = (now: Date) => {
 };
 
 /** TTS is possible (otherwise the app speaks `text` on-device). */
-const ttsAvailable = () => !env.MOCK_VOICE && Boolean(env.SARVAM_API_KEY);
+const ttsAvailable = () => isTtsConfigured();
 
 async function loadRow(merchantId: string, date: string): Promise<BriefingRow | undefined> {
   const [row] = await getDb()<BriefingRow[]>`
@@ -92,6 +92,25 @@ export async function getBriefing(merchant: MerchantContext, opts: { refresh?: b
   return toResponse(date, { ...row, facts: row.facts! });
 }
 
+/** GET /summary/today: concise summary shape sharing the cached briefing row. */
+export async function getSummary(merchant: MerchantContext, opts: { refresh?: boolean } = {}) {
+  const now = new Date();
+  const date = istDate(now);
+  let row = await loadRow(merchant.id, date);
+  if (!row?.facts || opts.refresh || isStale(row.updated_at, now)) row = await rebuild(merchant, now);
+  return {
+    date,
+    text: row.text,
+    points: row.facts!.points.map(({ labelHi, labelEn, value }) => ({ labelHi, labelEn, value })),
+    generatedAt: row.updated_at.toISOString(),
+  };
+}
+
+export async function getSummaryAudio(merchant: MerchantContext) {
+  const a = await getBriefingAudio(merchant);
+  return { audioBase64: a.audioBase64, mimeType: a.mimeType };
+}
+
 /**
  * Voice "aaj ka hisaab sunao": the first 2 sentences of today's briefing. Uses the cached one (any
  * age, the voice loop must stay < 4 s); without one, builds it from the fixed template (no LLM, not saved).
@@ -116,7 +135,7 @@ export async function getBriefingAudio(merchant: MerchantContext): Promise<Brief
 
   let audio: Awaited<ReturnType<typeof speak>>;
   try {
-    audio = await speak(row.text, "hi", BRIEFING_TTS_TIMEOUT_MS);
+    audio = await speak(row.text, "hi", { timeoutMs: BRIEFING_TTS_TIMEOUT_MS, quality: "rich" });
   } catch (err) {
     throw new AppError(502, "TTS_FAILED", `Briefing audio failed: ${err instanceof Error ? err.message : err}`);
   }
@@ -146,5 +165,6 @@ export async function runBriefingJob(merchant: MerchantContext) {
     }
   }
   emitToMerchant(merchant.id, "briefing:ready", { date: briefing.date, tomorrowAction: briefing.tomorrowAction, audioAvailable: briefing.audioAvailable });
+  emitToMerchant(merchant.id, "summary:ready", { date: briefing.date, generatedAt: new Date().toISOString(), audioAvailable: briefing.audioAvailable });
   return { job: "briefing", date: briefing.date, text: briefing.text, tomorrowAction: briefing.tomorrowAction, audio };
 }

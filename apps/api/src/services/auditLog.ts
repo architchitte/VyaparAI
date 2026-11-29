@@ -47,6 +47,17 @@ function describe(row: AuditDbRow): string {
     case "briefing_generated": return "AI ने आज का हिसाब तैयार किया";
     case "briefing_audio_saved": return "आज के हिसाब की आवाज़ सेव की";
     case "loan_score_computed": return `लोन स्कोर निकाला: ${d.score ?? ""}/100`;
+    case "merchant_updated": return "दुकान की जानकारी अपडेट की";
+    case "vendor_created": return `नया सप्लायर जोड़ा: ${d.name ?? ""}`;
+    case "vendor_updated": return "सप्लायर की जानकारी अपडेट की";
+    case "vendor_archived": return `सप्लायर आर्काइव किया: ${d.name ?? ""}`;
+    case "vendor_deleted": return `सप्लायर हटाया: ${d.name ?? ""}`;
+    case "inventory_item_created": return `नया सामान जोड़ा: ${d.name ?? ""}`;
+    case "inventory_item_updated": return "सामान की जानकारी अपडेट की";
+    case "inventory_item_archived": return `सामान हटाया: ${d.name ?? ""}`;
+    case "inventory_adjusted": return `स्टॉक बदला: ${d.name ?? ""} (${d.after ?? ""})`;
+    case "cash_sale_created": return `नकद बिक्री दर्ज: ${amount}`;
+    case "cash_sale_undone": return `नकद बिक्री वापस ली: ${amount}`;
     default: return row.action.replace(/_/g, " ");
   }
 }

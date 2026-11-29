@@ -9,7 +9,16 @@ import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import { env } from "./env";
 
-export type RealtimeEvent = "payment:new" | "payment:failed" | "payment:pending" | "proposal:updated" | "khata:updated" | "stock:updated" | "briefing:ready";
+export type RealtimeEvent =
+  | "payment:new"
+  | "payment:failed"
+  | "payment:pending"
+  | "proposal:updated"
+  | "khata:updated"
+  | "stock:updated"
+  | "inventory:updated"
+  | "briefing:ready"
+  | "summary:ready";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let io: Server | undefined;

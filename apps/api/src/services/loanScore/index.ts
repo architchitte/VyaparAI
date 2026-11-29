@@ -24,7 +24,7 @@ async function loadInputs(merchantId: string, now: Date) {
     db<{ d: string; amount: number }[]>`
       select to_char((paid_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD') as d, sum(amount) as amount
       from transactions
-      where merchant_id = ${merchantId} and status = 'SUCCESS' and paid_at >= ${startOfDay(HISTORY_DAYS, now)} and paid_at <= ${now}
+      where merchant_id = ${merchantId} and status = 'SUCCESS' and not undone and source <> 'cash' and paid_at >= ${startOfDay(HISTORY_DAYS, now)} and paid_at <= ${now}
       group by 1`,
     getKhataOverview(merchantId, { sort: "oldest" }),
   ]);

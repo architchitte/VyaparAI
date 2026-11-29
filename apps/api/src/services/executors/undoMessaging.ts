@@ -34,7 +34,8 @@ export async function undoMessaging(p: ProposalRecord, db: Queryable, opts: { ca
   }
 
   // Cancelled before sending: the customer was never contacted, so restore last_contacted_at.
-  const execution = (p.payload.execution ?? {}) as { previous_last_contacted_at?: string | null };
+  const execution = (p.payload.execution ?? {}) as { channel?: string; previous_last_contacted_at?: string | null };
+  const channel = typeof execution.channel === "string" ? execution.channel : "whatsapp";
   if (cancel.cancelled > 0 && !cancel.alreadySent && p.customerId) {
     await db`update customers set last_contacted_at = ${execution.previous_last_contacted_at ?? null}
              where merchant_id = ${p.merchantId} and id = ${p.customerId}`;
@@ -42,7 +43,7 @@ export async function undoMessaging(p: ProposalRecord, db: Queryable, opts: { ca
 
   return {
     details: {
-      channel: "whatsapp",
+      channel,
       messageCancelled: cancel.cancelled > 0,
       alreadySent: cancel.alreadySent,
       sentAt: cancel.sentAt,

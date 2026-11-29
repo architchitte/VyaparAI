@@ -435,7 +435,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
             proposalRejectedId = d.proposal?.id ?? d.proposalId ?? null;
           } else if (
             a.status === "done" &&
-            ["khata_entry", "inventory_cash_sale", "stock_adjust", "add_customer", "add_vendor", "update_contact", "vendor_order", "udhaar_reminder", "payment_followup"].includes(a.type)
+            ["khata_entry", "inventory_cash_sale", "stock_adjust", "price_update", "add_customer", "add_vendor", "update_contact", "vendor_order", "udhaar_reminder", "payment_followup"].includes(a.type)
           ) {
             mutated = true;
           }

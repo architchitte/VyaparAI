@@ -214,6 +214,88 @@ export async function buildCashSaleDraftAction(opts: {
   };
 }
 
+/** Selling-rate change ("Maggi ka rate 14 kar do"): draft only, saved after "haan". */
+export async function buildPriceUpdateDraftAction(opts: {
+  merchant: MerchantContext;
+  sessionId: string;
+  item: InventoryItemView;
+  newSellPrice: number;
+  existingDraftId?: string;
+}): Promise<{ action: AgentActionResult; legacy: AgentResult; speech: string }> {
+  const { item } = opts;
+  const newSellPrice = round2(opts.newSellPrice);
+  const oldSellPrice = item.sellPrice;
+  const unit = item.unit;
+
+  if (!(newSellPrice > 0)) {
+    return {
+      action: { type: "price_update", status: "needs_info", replyText: `${item.name} ka naya rate kitna rakhna hai?`, question: "Naya rate?" },
+      legacy: { kind: "needs_input", missing: "amount" },
+      speech: `${item.name} का नया रेट कितना रखना है?`,
+    };
+  }
+  if (item.mrp !== null && item.mrp > 0 && newSellPrice > item.mrp) {
+    return {
+      action: {
+        type: "price_update",
+        status: "blocked",
+        replyText: `${item.name} ka rate ${formatRupees(newSellPrice)} MRP (${formatRupees(item.mrp)}) se zyada nahi ho sakta.`,
+      },
+      legacy: { kind: "blocked", reason: "Selling price cannot exceed MRP" },
+      speech: `${item.name} का रेट एमआरपी ${item.mrp} रुपये से ज़्यादा नहीं हो सकता।`,
+    };
+  }
+  if (oldSellPrice !== null && Math.abs(oldSellPrice - newSellPrice) < 0.005) {
+    return {
+      action: { type: "price_update", status: "done", replyText: `${item.name} ka rate pehle se ${formatRupees(newSellPrice)}/${unit} hai.`, data: { item } },
+      legacy: { kind: "done", data: { item } },
+      speech: `${item.name} का रेट पहले से ${newSellPrice} रुपये है।`,
+    };
+  }
+
+  const cost = item.avgCost ?? item.costPrice;
+  const warnings: string[] = [];
+  if (cost !== null && newSellPrice < cost) {
+    warnings.push(`Naya rate cost (${formatRupees(cost)}) se kam hai — har ${unit} par nuksaan.`);
+  }
+  const marginPct = cost !== null && newSellPrice > 0 ? round2(((newSellPrice - cost) / newSellPrice) * 100) : null;
+
+  const payload = {
+    itemId: item.id,
+    itemName: item.name,
+    unit,
+    oldSellPrice,
+    newSellPrice,
+    mrp: item.mrp,
+    cost,
+    marginPct,
+  };
+  const draft = await upsertOrCreateDraft(opts.merchant.id, opts.sessionId, opts.existingDraftId, "price_update", payload, { ...payload });
+
+  const oldText = oldSellPrice !== null ? `${formatRupees(oldSellPrice)} se ` : "";
+  const replyText = `${item.name} ka rate ${oldText}${formatRupees(newSellPrice)}/${unit} karun?`;
+  const speech = `${item.name} का रेट ${newSellPrice} रुपये करूँ?${oldSellPrice !== null ? ` अभी ${oldSellPrice} है।` : ""}`;
+
+  return {
+    action: {
+      type: "price_update",
+      status: "needs_confirmation",
+      replyText,
+      replySpeech: speech,
+      draft: {
+        id: draft.id,
+        type: "price_update",
+        title: "Rate Update",
+        preview: { ...payload },
+        editableFields: [{ key: "newSellPrice", label: `Selling Rate (₹/${unit})`, type: "number", value: newSellPrice }],
+        warnings,
+      },
+    },
+    legacy: { kind: "draft", draft: { id: draft.id, type: "price_update", preview: { ...payload }, editableFields: [], warnings } },
+    speech,
+  };
+}
+
 export async function buildStockAdjustDraftAction(opts: {
   merchant: MerchantContext;
   sessionId: string;

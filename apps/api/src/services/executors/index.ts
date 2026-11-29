@@ -11,6 +11,7 @@
  * `npm run smoke` also fails if any file outside services/executors and
  * services/proposals.ts imports from services/executors.
  */
+import { clearanceOfferExecutor } from "./clearanceOffer";
 import { loanNudgeExecutor } from "./loanNudge";
 import { paymentFollowupExecutor } from "./paymentFollowup";
 import { restockOrderExecutor } from "./restockOrder";
@@ -24,6 +25,7 @@ const registry: Readonly<Record<ProposalType, Executor>> = Object.freeze({
   restock_order: restockOrderExecutor,
   loan_nudge: loanNudgeExecutor,
   payment_followup: paymentFollowupExecutor,
+  clearance_offer: clearanceOfferExecutor,
 });
 
 let claimedBy: string | undefined;

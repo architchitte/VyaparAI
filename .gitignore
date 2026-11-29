@@ -42,3 +42,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+.brag-output
+brag-output/

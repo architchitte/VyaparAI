@@ -39,7 +39,7 @@ import {
   Snackbar,
   TextLink,
 } from "@/components/FoundationUI";
-import { BoxIcon, CheckCircleIcon, HeartIcon, MicIcon, SparkleIcon } from "@/components/Icons";
+import { BoxIcon, CheckCircleIcon, HeartIcon, MicIcon, SparkleIcon, TrendingDownIcon } from "@/components/Icons";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
@@ -56,6 +56,7 @@ function categoryOf(p: ProposalView): ProposalCategory | null {
   if (p.type === "restock_order") return p.payload?.festival ? "festive_restock" : "stock_order";
   if (p.type === "udhaar_reminder") return "udhaar";
   if (p.type === "payment_followup") return "payment";
+  if (p.type === "clearance_offer") return "clearance";
   return null;
 }
 
@@ -71,6 +72,7 @@ const paramToFilter = (f?: string): FilterKey | null =>
   : f === "restock" || f === "stock_order" ? "stock_order"
   : f === "festive_restock" ? "festive_restock"
   : f === "payment" ? "payment"
+  : f === "clearance" ? "clearance"
   : f === "all" || f === "regulars" ? "all" : null;
 type SegmentMode = "pending" | "history";
 
@@ -272,6 +274,7 @@ export default function SuggestionsScreen() {
     { key: "festive_restock", label: t.suggestions.filterFestive },
     { key: "udhaar", label: t.suggestions.filterUdhaarCat },
     { key: "payment", label: t.suggestions.filterPayment },
+    { key: "clearance", label: t.suggestions.filterClearance },
   ];
 
   const [segment, setSegment] = useState<SegmentMode>("pending");
@@ -586,6 +589,13 @@ export default function SuggestionsScreen() {
         </View>
       );
     }
+    if (p.type === "clearance_offer") {
+      return (
+        <View style={[styles.typeIconBox, { backgroundColor: COLORS.accentSoft, borderColor: COLORS.saffron }]}>
+          <TrendingDownIcon size={20} color={COLORS.accentInk} />
+        </View>
+      );
+    }
     return (
       <View style={[styles.typeIconBox, { backgroundColor: COLORS.accentSoft, borderColor: COLORS.saffron }]}>
         <SparkleIcon size={20} color={COLORS.accentInk} />
@@ -728,7 +738,15 @@ export default function SuggestionsScreen() {
               )}
               festivalText={festivalName(p) && categoryOf(p) === "festive_restock" ? t.suggestions.festivalTag(festivalName(p) ?? "") : null}
               customerLine={
-                p.type !== "restock_order" && p.customer?.name
+                p.type === "clearance_offer"
+                  ? t.suggestions.clearanceSummary(
+                      `${Number(p.payload?.aged_qty ?? 0)} ${String(p.payload?.unit ?? "")}`,
+                      Number(p.payload?.oldest_age_days ?? 0),
+                      formatINR(Number(p.payload?.sell_price ?? 0)),
+                      formatINR(Number(p.payload?.offer_price ?? 0)),
+                      Array.isArray(p.payload?.recipients) ? p.payload.recipients.length : 0,
+                    )
+                  : p.type !== "restock_order" && p.customer?.name
                   ? t.suggestions.customerAmount(p.customer.name, formatINR(p.preview.amount ?? Number(p.payload?.amount ?? 0)))
                   : null
               }

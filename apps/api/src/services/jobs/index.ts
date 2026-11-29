@@ -10,6 +10,7 @@ import { loadMerchant, type MerchantContext } from "../../lib/merchant";
 import { areJobsPaused } from "../../lib/runtimeFlags";
 import { runBriefingJob, runSummaryJob } from "../briefing";
 import { reindexMerchant } from "../rag/indexer";
+import { clearanceScan } from "./clearanceScan";
 import { paymentScan } from "./paymentScan";
 import { regularsScan } from "./regularsScan";
 import { restockScan } from "./restockScan";
@@ -19,13 +20,15 @@ export async function scanAll(merchant: MerchantContext) {
   const restock = await restockScan(merchant);
   const udhaar = await udhaarScan(merchant);
   const payment = await paymentScan(merchant);
-  return { job: "scan-all", restock, udhaar, payment };
+  const clearance = await clearanceScan(merchant);
+  return { job: "scan-all", restock, udhaar, payment, clearance };
 }
 
 export const JOBS = {
   restockScan: { schedule: "0 9 * * *", run: restockScan },
   udhaarScan: { schedule: "0 10 * * *", run: udhaarScan },
   paymentScan: { schedule: "*/15 * * * *", run: paymentScan },
+  clearanceScan: { schedule: "0 11 * * *", run: clearanceScan },
   "scan-all": { schedule: "*/15 * * * *", run: scanAll },
   ragReindex: { schedule: "*/15 * * * *", run: (m: MerchantContext) => reindexMerchant(m.id) },
   regularsScan: { schedule: "0 18 * * *", run: regularsScan },

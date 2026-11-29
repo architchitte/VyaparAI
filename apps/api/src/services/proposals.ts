@@ -37,7 +37,7 @@ type ProposalDbRow = {
   supplier_name: string | null;
 };
 
-export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment";
+export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment" | "clearance";
 
 export type ProposalView = {
   id: string;
@@ -62,6 +62,7 @@ export type ProposalView = {
 
 function categoryOf(type: ProposalType, p: Record<string, unknown>): ProposalCategory {
   if (type === "udhaar_reminder") return "udhaar";
+  if (type === "clearance_offer") return "clearance";
   if (type === "restock_order") {
     const hasFestivalObj = p.festival !== null && p.festival !== undefined;
     const hasFestivalLine = Array.isArray(p.items) && p.items.some((i) => (i as { kind?: string } | null)?.kind === "festival");
@@ -316,7 +317,9 @@ export async function listProposals(
         ? db`and p.type = 'restock_order' and ${isFestiveExpr}`
         : filter.category === "stock_order"
           ? db`and p.type = 'restock_order' and not ${isFestiveExpr}`
-          : db`and p.type in ('payment_followup', 'loan_nudge')`;
+          : filter.category === "clearance"
+            ? db`and p.type = 'clearance_offer'`
+            : db`and p.type in ('payment_followup', 'loan_nudge')`;
 
   const rows = await db<ProposalDbRow[]>`
     select p.*, c.name as customer_name, s.name as supplier_name

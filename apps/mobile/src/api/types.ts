@@ -154,8 +154,8 @@ export type CreateKhataEntryResult = {
   customerName: string;
 };
 
-export type ProposalType = "udhaar_reminder" | "winback_offer" | "restock_order" | "loan_nudge" | "payment_followup";
-export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment";
+export type ProposalType = "udhaar_reminder" | "winback_offer" | "restock_order" | "loan_nudge" | "payment_followup" | "clearance_offer";
+export type ProposalCategory = "stock_order" | "festive_restock" | "udhaar" | "payment" | "clearance";
 export type ProposalStatus = "pending" | "approved" | "rejected" | "sent" | "done" | "failed" | "undone" | "won_back";
 
 export type ProposalRestockItem = {
@@ -245,6 +245,7 @@ export type ActionType =
   | "stock_receive"
   | "inventory_cash_sale"
   | "price_query"
+  | "price_update"
   | "add_vendor"
   | "vendor_order"
   | "vendor_query"

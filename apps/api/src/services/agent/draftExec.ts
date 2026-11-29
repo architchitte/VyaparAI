@@ -9,7 +9,16 @@ import type { MerchantContext } from "../../lib/merchant";
 import { emitToMerchant } from "../../lib/realtime";
 import { istDate } from "../../lib/time";
 import { createCustomer, softDeleteCustomerIfUnused, updateCustomerContact } from "../customers";
-import { adjustInventory, getInventory, receiveStock, recordCashSale, undoCashSale, undoStockReceive } from "../inventory";
+import {
+  adjustInventory,
+  getInventory,
+  receiveStock,
+  recordCashSale,
+  undoCashSale,
+  undoStockReceive,
+  updateInventoryItem,
+  updateItemSellPrice,
+} from "../inventory";
 import { createKhataEntry, undoKhataEntry } from "../khata";
 import { createPaymentFollowup } from "../paymentFollowup";
 import { approveProposal, createProposal, createProposalWithMeta, undoProposal } from "../proposals";
@@ -128,6 +137,27 @@ export async function confirmDraft(
       };
       replyText = `${updated.name} ka stock ${updated.stock} ${updated.unit} ho gaya.`;
       replySpeech = `${updated.name} का स्टॉक ${updated.stock} हो गया।`;
+      break;
+    }
+
+    case "price_update": {
+      const itemId = String(p.itemId);
+      const oldSellPrice = typeof p.oldSellPrice === "number" ? p.oldSellPrice : null;
+      const newSellPrice = typeof edits.newSellPrice === "number" && Number.isFinite(edits.newSellPrice) && edits.newSellPrice > 0
+        ? edits.newSellPrice
+        : Number(p.newSellPrice);
+      if (!(newSellPrice > 0)) throw badRequest("INVALID_PRICE", "Selling rate must be more than 0");
+      const updated = await updateItemSellPrice(merchant.id, itemId, newSellPrice, "voice_price_update");
+      executed = { kind: "price_update", item: updated, oldSellPrice, newSellPrice };
+      lastExec = {
+        kind: "price_update",
+        refId: itemId,
+        label: `${updated.name} rate ${formatRupees(newSellPrice)}`,
+        at: new Date().toISOString(),
+        meta: { oldSellPrice, newSellPrice },
+      };
+      replyText = `${updated.name} ka rate ${formatRupees(newSellPrice)}/${updated.unit} ho gaya. Wapas lene ke liye 'wapas karo' boliye.`;
+      replySpeech = `${updated.name} का रेट ${newSellPrice} रुपये हो गया।`;
       break;
     }
 
@@ -585,6 +615,18 @@ export async function undoLastAction(merchant: MerchantContext, sessionId?: stri
         replyText = `${inv.name} ka stock wapas ${inv.stock} ${inv.unit} kar diya.`;
         replySpeech = `स्टॉक वापस कर दिया।`;
       }
+      break;
+    }
+    case "price_update": {
+      const old = lastExec.meta?.oldSellPrice;
+      const item = typeof old === "number" && old > 0
+        ? await updateItemSellPrice(merchant.id, lastExec.refId, old, "voice_undo")
+        : await updateInventoryItem(merchant.id, lastExec.refId, { sellPrice: null });
+      result = item;
+      replyText = item.sellPrice !== null
+        ? `${item.name} ka rate wapas ${formatRupees(item.sellPrice)}/${item.unit} kar diya.`
+        : `${item.name} ka rate hata diya (pehle set nahi tha).`;
+      replySpeech = `${item.name} का रेट पहले जैसा कर दिया।`;
       break;
     }
     case "stock_receive": {

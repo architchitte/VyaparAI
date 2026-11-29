@@ -25,12 +25,14 @@ import {
   buildCashSaleDraftAction,
   buildKhataDraftAction,
   buildPaymentFollowupDraftAction,
+  buildPriceUpdateDraftAction,
   buildStockAdjustDraftAction,
   buildStockReceiveDraftAction,
   buildUdhaarReminderDraftAction,
   buildUpdateContactDraftAction,
   buildVendorOrderDraftAction,
 } from "./draftBuilders";
+import { fillFromFocus, inferFollowUp, priceItemName } from "./context";
 import { cancelDraft, confirmDraft, undoLastAction } from "./draftExec";
 import { extractStockItemName, parseItemQuantitySegments } from "./inventoryParse";
 import { parseAmount } from "./numbers";
@@ -481,6 +483,7 @@ async function handlePendingQuestion(
       if (amt !== undefined) {
         await updateSession(merchant.id, session.id, { lastQuestion: null });
         if (base.type === "stock_adjust" || base.type === "stock_receive") base.qty = amt;
+        else if (base.type === "price_update" && !base.mode) base.newSellPrice = amt;
         else base.amount = amt;
         return dispatchSingleAction(merchant, session, base, transcript, language);
       }
@@ -633,6 +636,16 @@ async function handleCorrectionOnDraft(
         keepSellPrice: true,
         existingDraftId: draft.id,
       });
+      return outcome(built.action, built.legacy, built.speech);
+    }
+  }
+
+  if (draft.type === "price_update") {
+    const num = typeof val === "number" ? val : typeof val === "string" && Number(val) > 0 ? Number(val) : parseAmount(transcript);
+    const inv = await getInventory(merchant.id);
+    const item = inv.items.find((i) => i.id === String(draft.payload.itemId));
+    if (item && num !== undefined && num > 0) {
+      const built = await buildPriceUpdateDraftAction({ merchant, sessionId: session.id, item, newSellPrice: num, existingDraftId: draft.id });
       return outcome(built.action, built.legacy, built.speech);
     }
   }
@@ -1289,6 +1302,67 @@ async function dispatchSingleAction(
         { kind: "done", data: { item } },
         `${item.name} का रेट ${item.sellPrice ?? ""} रुपये है।`,
       );
+    }
+
+    case "price_update": {
+      const query = priceItemName(action.itemName ?? extractStockItemName(transcript));
+      if (!query) {
+        await updateSession(merchant.id, session.id, { lastQuestion: { kind: "missing_slot", action, missing: "item" } });
+        return outcome(
+          { type: "price_update", status: "needs_info", replyText: "Kis item ka rate badalna hai?", question: "Item ka naam?" },
+          { kind: "needs_input", missing: "item" },
+          "किस आइटम का रेट बदलना है?",
+        );
+      }
+      const res = await resolveItem(merchant.id, query);
+      if (res.status === "not_found") {
+        return outcome(
+          { type: "price_update", status: "needs_info", replyText: `"${query}" inventory mein nahi mila.` },
+          { kind: "needs_input", missing: "item" },
+          "यह आइटम इन्वेंटरी में नहीं मिला।",
+        );
+      }
+      if (res.status === "ambiguous") {
+        await updateSession(merchant.id, session.id, { lastQuestion: { kind: "disambiguate_item", action, candidates: res.candidates } });
+        return outcome(
+          {
+            type: "price_update",
+            status: "needs_info",
+            replyText: `Kaunsa item? ${res.candidates.map((c) => c.name).join(" ya ")}?`,
+            chips: res.candidates.map((c) => ({ label: c.name, value: `select_item:${c.id}` })),
+          },
+          { kind: "needs_input", missing: "item" },
+          "कौन सा आइटम?",
+        );
+      }
+      const item = res.item;
+      const delta = action.amount ?? undefined;
+      let newSellPrice = action.newSellPrice ?? undefined;
+      if (action.mode === "add" || action.mode === "remove") {
+        if (item.sellPrice === null) {
+          return outcome(
+            { type: "price_update", status: "needs_info", replyText: `${item.name} ka abhi koi rate set nahi hai. Poora naya rate boliye.`, question: "Naya rate?" },
+            { kind: "needs_input", missing: "amount" },
+            `${item.name} का पूरा नया रेट बोलिए।`,
+          );
+        }
+        if (delta !== undefined) newSellPrice = round2(item.sellPrice + (action.mode === "add" ? delta : -delta));
+      } else if (newSellPrice === undefined && delta !== undefined) {
+        newSellPrice = delta;
+      }
+      if (newSellPrice === undefined) {
+        await updateSession(merchant.id, session.id, {
+          lastQuestion: { kind: "missing_slot", action: { ...action, itemName: item.name, mode: null }, missing: "amount" },
+        });
+        const now = item.sellPrice !== null ? ` (abhi ${formatRupees(item.sellPrice)}/${item.unit})` : "";
+        return outcome(
+          { type: "price_update", status: "needs_info", replyText: `${item.name} ka naya rate kitna rakhna hai?${now}`, question: "Naya rate?" },
+          { kind: "needs_input", missing: "amount" },
+          `${item.name} का नया रेट कितना रखना है?`,
+        );
+      }
+      const built = await buildPriceUpdateDraftAction({ merchant, sessionId: session.id, item, newSellPrice });
+      return outcome(built.action, built.legacy, built.speech);
     }
 
     case "stock_adjust": {
@@ -2007,6 +2081,16 @@ async function dispatchSingleAction(
     }
 
     case "correct":
+      if (action.field === "sellPrice" && Number(action.value) > 0) {
+        return dispatchSingleAction(
+          merchant,
+          session,
+          fillFromFocus({ type: "price_update", itemName: extractStockItemName(transcript), newSellPrice: Number(action.value), confidence: 0.8 }, session, transcript),
+          transcript,
+          language,
+          context,
+        );
+      }
       return outcome(
         { type: "correct", status: "needs_info", replyText: "Abhi koi pending draft nahi hai jismein badlav karein. Naya command boliye." },
         { kind: "unknown" },
@@ -2086,8 +2170,18 @@ export async function handleCommandPlan(
         replySpeech: res.replySpeech,
       };
     }
-    if (firstAction.type === "correct") {
-      const corr = await handleCorrectionOnDraft(merchant, session, pendingDraft, firstAction, transcript, language);
+    // "nahi, 15 kar do" while a rate draft is open → correct that draft instead of opening a second one.
+    const sameRateDraft =
+      pendingDraft.type === "price_update" &&
+      firstAction.type === "price_update" &&
+      plan.actions.length === 1 &&
+      !firstAction.mode &&
+      (!firstAction.itemName || toLatinKey(String(pendingDraft.payload.itemName ?? "")).includes(toLatinKey(firstAction.itemName).split(" ")[0] ?? ""));
+    if (firstAction.type === "correct" || sameRateDraft) {
+      const corrAction: ParsedAction = sameRateDraft
+        ? { type: "correct", field: "sellPrice", value: firstAction.newSellPrice ?? firstAction.amount ?? null, confidence: 0.9 }
+        : firstAction;
+      const corr = await handleCorrectionOnDraft(merchant, session, pendingDraft, corrAction, transcript, language);
       return {
         actions: [corr.action],
         legacyResult: corr.legacy,
@@ -2118,7 +2212,8 @@ export async function handleCommandPlan(
   let firstSpeech = "";
 
   for (const [idx, act] of plan.actions.slice(0, 3).entries()) {
-    const out = await dispatchSingleAction(merchant, session, act, transcript, language, context);
+    const followed = idx === 0 ? inferFollowUp(act, session, transcript, parseAmount(transcript)) : act;
+    const out = await dispatchSingleAction(merchant, session, fillFromFocus(followed, session, transcript), transcript, language, context);
     actions.push(out.action);
     if (idx === 0) {
       legacyResult = out.legacy;

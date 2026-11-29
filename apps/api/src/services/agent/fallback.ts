@@ -170,6 +170,28 @@ function extractStockReceive(text: string, latin: string): ParsedAction | null {
   };
 }
 
+const PRICE_CHANGE_VERB = /\b(kar\s*do|kar\s*de|kardo|karde|karo|kar\s*dijiye|kariye|rakh\s*do|rakho|rakh\s*de|set|update|change|badal\w*|badha\w*|ghata\w*|vadhav\w*|kami\s+kar\w*|increase|reduce|make)\b/;
+const PRICE_UP = /\b(badha\w*|vadhav\w*|zyada|jyada|increase|upar)\b/;
+const PRICE_DOWN = /\b(ghata\w*|kam|kami|reduce|niche|neeche)\b/;
+
+function extractPriceUpdate(text: string, latin: string, amount: number | undefined): ParsedAction | null {
+  if (!PRICE_WORDS.test(latin)) return null;
+  if (!PRICE_CHANGE_VERB.test(latin) && !/\b(badalna|badlna|badalni|change\s+karna)\b/.test(latin)) return null;
+  if (/\b(kya|kay|kitna|kitni|kiti)\b/.test(latin)) return null;
+  if (/\b(aaya|aya|aaye|aye|aayi|ayi|aala|ala|ale|kharid\w*|bika|bike|biki|udh?ar|received|arrived|bought)\b/.test(latin)) return null;
+  if (/\b(sell(?:ing)?\s*(?:rate|price)|bikri\s*(?:rate|bhav))\b/.test(latin) && !/\b(ka|ki|ke|cha|chi)\b/.test(latin)) return null;
+  const itemName = extractStockItemName(text)
+    ?.replace(/\b(badal\w*|change|vadhav\w*|increase|reduce|make|upar|niche|neeche|kami|dijiye|kariye)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || undefined;
+  // No number yet ("rate badalna hai", "Maggi ka rate kam karo") → the handler asks for item / rate.
+  if (amount === undefined) return { type: "price_update", itemName, confidence: 0.8 };
+  const mode = PRICE_UP.test(latin) ? "add" : PRICE_DOWN.test(latin) ? "remove" : undefined;
+  return mode
+    ? { type: "price_update", itemName, mode, amount, confidence: 0.86 }
+    : { type: "price_update", itemName, newSellPrice: amount, confidence: 0.88 };
+}
+
 function cleanNameCandidate(raw: string): string | undefined {
   const cleaned = raw
     .replace(/^(?:naya|nava|new)\s+(?:customer|grahak|vendor|supplier|vyapari)\s+(?:jodo|add|banao|karo)?\s*/i, "")
@@ -436,6 +458,11 @@ function parseSingleFallback(rawText: string): ParsedAction {
       return { type: "inventory_cash_sale", items: segments, confidence: 0.88 };
     }
   }
+
+  // 11a) Selling-rate change ("Maggi ka rate 14 kar do", "tel ka bhav 10 rupaye badha do"), before
+  //      stock receive (which also reacts to "rate"). Not when stock arrived or it is a question.
+  const priceUpdate = extractPriceUpdate(text, latin, amount);
+  if (priceUpdate) return priceUpdate;
 
   // 11b) Stock receive with purchase price, vendor, or explicit receive keyword
   const stockReceive = extractStockReceive(text, latin);

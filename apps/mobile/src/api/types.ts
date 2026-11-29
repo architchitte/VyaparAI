@@ -245,6 +245,7 @@ export type ActionType =
   | "stock_receive"
   | "inventory_cash_sale"
   | "price_query"
+  | "price_update"
   | "add_vendor"
   | "vendor_order"
   | "vendor_query"

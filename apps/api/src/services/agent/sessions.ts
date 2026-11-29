@@ -29,6 +29,7 @@ export type LastExecuted = {
     | "cash_sale"
     | "stock_adjust"
     | "stock_receive"
+    | "price_update"
     | "proposal"
     | "proposals_bulk"
     | "add_customer"
@@ -49,8 +50,23 @@ export type AgentSessionRecord = {
   offeredProposals: OfferedProposal[] | null;
   lastExecuted: LastExecuted | null;
   lastPaymentCheck: { amount: number; customerName?: string; status: string; at: string } | null;
+  /** Last few turns (oldest first), fed to the LLM as conversation context. */
+  history: SessionTurn[];
   expiresAt: Date;
 };
+
+/** One voice turn: what the merchant said, what the agent answered, and what it was about. */
+export type SessionTurn = {
+  at: string;
+  user: string;
+  agent: string;
+  actions: string[];
+  itemName?: string;
+  customerName?: string;
+  vendorName?: string;
+};
+
+const MAX_HISTORY_TURNS = 6;
 
 export type AgentDraftRecord = {
   id: string;
@@ -73,6 +89,7 @@ type SessionRow = {
   offered_proposals: OfferedProposal[] | null;
   last_executed: LastExecuted | null;
   last_payment_check: { amount: number; customerName?: string; status: string; at: string } | null;
+  history: SessionTurn[] | null;
   expires_at: Date;
 };
 
@@ -97,6 +114,7 @@ const toSession = (r: SessionRow): AgentSessionRecord => ({
   offeredProposals: r.offered_proposals,
   lastExecuted: r.last_executed,
   lastPaymentCheck: r.last_payment_check,
+  history: Array.isArray(r.history) ? r.history : [],
   expiresAt: r.expires_at,
 });
 
@@ -173,6 +191,23 @@ export async function updateSession(
         last_payment_check = ${nextPayCheck ? db.json(nextPayCheck as never) : null},
         expires_at = now() + make_interval(mins => ${SESSION_TTL_MINUTES}),
         updated_at = now()
+    where id = ${sessionId} and merchant_id = ${merchantId}`;
+}
+
+/** Append one turn to the session history (keeps the last MAX_HISTORY_TURNS). */
+export async function appendSessionTurn(merchantId: string, sessionId: string, turn: SessionTurn): Promise<void> {
+  const db = getDb();
+  const clean: SessionTurn = { ...turn, user: turn.user.slice(0, 200), agent: turn.agent.slice(0, 240) };
+  await db`
+    update agent_sessions
+    set history = (
+      select coalesce(jsonb_agg(t order by ord), '[]'::jsonb) from (
+        select t, ord from jsonb_array_elements(coalesce(history, '[]'::jsonb) || ${db.json([clean] as never)}::jsonb)
+          with ordinality as x(t, ord)
+        order by ord desc limit ${MAX_HISTORY_TURNS}
+      ) last
+    ),
+    updated_at = now()
     where id = ${sessionId} and merchant_id = ${merchantId}`;
 }
 

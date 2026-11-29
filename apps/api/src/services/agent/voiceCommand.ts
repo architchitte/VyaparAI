@@ -8,16 +8,20 @@ import { speak } from "../../lib/elevenlabs";
 import { env } from "../../lib/env";
 import type { MerchantContext } from "../../lib/merchant";
 import { transcribe, type AppLanguage } from "../../lib/sarvam";
+import { classifyConfirmReject } from "./confirmConfig";
+import { buildLlmContext, hasPronoun, turnEntities } from "./context";
 import { handleCommandPlan } from "./handle";
 import { extractCommandPlan, toLegacyIntent } from "./intent";
 import { replies } from "./replies";
-import { getOrCreateSession } from "./sessions";
+import { appendSessionTurn, getOrCreateSession, getPendingDraft } from "./sessions";
 import type { AgentActionResult, AgentResult, Intent, NavigateTo, VoiceRequestContext } from "./types";
 
 const TTS_MAX_CHARS = 90;
 const TOTAL_BUDGET_MS = 4500;
 const TTS_MIN_MS = 1000;
 const TTS_MAX_MS = 2500;
+/** Max time spent gathering conversation context before the LLM call (else it goes without). */
+const CONTEXT_BUDGET_MS = 900;
 
 export type VoiceInput = {
   audio?: { buffer: Buffer; mimeType: string };
@@ -73,7 +77,20 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
   let intentSource: "llm" | "fallback" = "fallback";
   let llmError: VoiceCommandResponse["llmError"];
   if (transcript) {
-    const extracted = await extractCommandPlan(transcript);
+    // Give the LLM the conversation so far (turns, open draft / question, matching shop names).
+    // Skipped for a plain "haan" / "nahi" (answered by rules, no LLM call).
+    const pendingDraft = await getPendingDraft(merchant.id, session.id);
+    const llmContext = classifyConfirmReject(transcript)
+      ? ""
+      : await Promise.race([
+          buildLlmContext({ merchant, session, pendingDraft, transcript, screen: input.context }),
+          new Promise<string>((resolve) => setTimeout(() => resolve(""), CONTEXT_BUDGET_MS)),
+        ]).catch((err) => {
+          console.warn(`voice: context build failed: ${err instanceof Error ? err.message : String(err)}`);
+          return "";
+        });
+    const preferLlm = Boolean(pendingDraft || session.lastQuestion || (session.history.length && hasPronoun(transcript)));
+    const extracted = await extractCommandPlan(transcript, { context: llmContext || undefined, preferLlm });
     plan = extracted.plan;
     intentSource = extracted.source;
     llmError = extracted.llmError;
@@ -105,6 +122,17 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
     replySpeech = u.speech;
   }
   timings.actionMs = Date.now() - t3;
+
+  if (transcript) {
+    // Remember this turn for the next command (best effort, never fails the request).
+    await appendSessionTurn(merchant.id, session.id, {
+      at: new Date().toISOString(),
+      user: transcript,
+      agent: replyText,
+      actions: actions.map((a) => `${a.type}:${a.status}`),
+      ...turnEntities(actions, plan.actions),
+    }).catch((err) => console.warn(`voice: could not save turn: ${err instanceof Error ? err.message : String(err)}`));
+  }
 
   // 4) Reply → speech
   let audio: { audioBase64: string | null; mimeType: string | null } = { audioBase64: null, mimeType: null };

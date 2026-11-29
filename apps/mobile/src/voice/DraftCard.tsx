@@ -15,6 +15,7 @@ const TITLES: Record<string, { hi: string; en: string }> = {
   khata_entry: { hi: "खाता प्रविष्टि", en: "Khata entry" },
   inventory_cash_sale: { hi: "नकद बिक्री", en: "Cash sale" },
   stock_adjust: { hi: "स्टॉक बदलाव", en: "Stock update" },
+  price_update: { hi: "रेट बदलाव", en: "Rate update" },
   stock_receive: { hi: "माल आया (खरीद)", en: "Stock received" },
   vendor_order: { hi: "सप्लायर ऑर्डर", en: "Vendor order" },
   udhaar_reminder: { hi: "उधार रिमाइंडर", en: "Udhaar reminder" },
@@ -198,6 +199,30 @@ export function DraftCard({
             />
           </View>
         )}
+
+        {/* Selling-rate change preview */}
+        {draft.type === "price_update" && (() => {
+          const oldSell = p.oldSellPrice !== null && p.oldSellPrice !== undefined ? Number(p.oldSellPrice) : null;
+          const newSell = Number(edits.newSellPrice ?? p.newSellPrice ?? 0);
+          const unit = String(p.unit ?? "");
+          return (
+            <View style={cardStyles.amountBox}>
+              <View>
+                <Text style={cardStyles.label}>{String(p.itemName ?? "")}</Text>
+                <Text style={styles.subText}>
+                  {oldSell !== null ? `${formatINR(oldSell)} → ` : ""}
+                  {formatINR(newSell)} / {unit}
+                </Text>
+              </View>
+              {oldSell !== null && (
+                <Chip
+                  tone={newSell >= oldSell ? "green" : "saffron"}
+                  label={`${newSell >= oldSell ? "+" : "−"}${formatINR(Math.abs(newSell - oldSell))}`}
+                />
+              )}
+            </View>
+          );
+        })()}
 
         {/* Stock receive + Purchase price change preview */}
         {draft.type === "stock_receive" && (() => {

@@ -1079,9 +1079,18 @@ Also always present: `sttConverted` (true if ffmpeg conversion was needed). Opti
 | `inventory_cash_sale` | `inventory_cash_sale` (`draft: { items: [{ itemId, name, qty, unit, lineTotal }], amount }`, `save`) | `"2 kilo Safed Til aur 1 pouch Sunflower Oil ₹455 cash mein likhun?"` | — |
 | `stock_query` | `stock_query` (`items: [{ itemId, name, stock, unit, status }]`) | `"Safed Til abhi 3 kg bacha hai."` | — |
 | `stock_adjust` | `stock_adjust_draft` (`item: { itemId, name, currentStock, targetStock, delta, unit }`, `save`) | `"Safed Til ka stock 20 kg karun? (abhi 3 kg hai)"` | — |
+| `price_update` | `draft` (`draft.type: "price_update"`, `preview: { itemId, itemName, unit, oldSellPrice, newSellPrice, mrp, cost, marginPct }`, editable `newSellPrice`, warning if below cost) · `needs_input` (`missing: "item" \| "amount"`) · `blocked` (above MRP) | `"Maggi Noodles (70g) ka rate ₹14 se ₹13/packet karun?"`. Saved only on "haan" / draft confirm (`updateItemSellPrice`, audit + price_history); "wapas karo" restores the old rate. Also relative: "tel ka bhav 10 rupaye badha do". | — |
 | `udhaar_reminder` | `reminder_draft` (`customer: { customerId, name }`, `balance`, `daysOverdue`, `candidates`); no dues → `khata_balance`; no phone → `unknown` | `"Vedant Patil ko ₹450 ka WhatsApp reminder bhejun?"` (the app sends with `POST /khata/:customerId/remind` after "haan") | — |
 | `ask` | `ask` (`answer`, `sources: [{ type, title }]`) | Concise shop-data grounded answer | — |
 | `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |
+
+**Conversation context.** Send the `sessionId` from the previous response with every command (the session
+lives 10 min after the last command). The server keeps the last 6 turns (`agent_sessions.history`, migration 014)
+and gives the LLM: recent turns, the item / customer being talked about, the open draft or question, offered
+suggestions, `context.screen`, and shop items / customers matching the words spoken. So follow-ups work:
+"Maggi ka rate kya hai" → "isko 13 kar do" → "nahi 13.50" (corrects the same draft) → "haan" → "wapas karo";
+"Deepak ka kitna baaki hai" → "usko reminder bhej do" (Deepak only; "sabko" still means everyone).
+When Groq is slow or out, the rule parser fills "isko / uska" and short follow-ups ("15 kar do") from the same history.
 
 Replies come in the user's language (`hi` Hinglish, `mr` Marathi, `en` English). `replyText` is for the screen (₹2,100);
 `replySpeech` is what TTS reads (Devanagari, "2100 रुपये").

@@ -14,7 +14,7 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { useKeepAwake } from "expo-keep-awake";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, useDemoData } from "@/api/client";
+import { api } from "@/api/client";
 import { queryKeys, useHomeSummary } from "@/api/hooks";
 import { queryClient } from "@/api/queryClient";
 import type { HealthResponse, HomeSummary, PaymentLinkResponse } from "@/api/types";
@@ -29,7 +29,6 @@ import {
 import {
   Amount,
   BilingualLabel,
-  Chip,
   ErrorState,
   Skeleton,
 } from "@/components/FoundationUI";
@@ -59,7 +58,6 @@ export default function DashboardScreen() {
   useKeepAwake();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const isDemo = useDemoData();
   const {
     setPendingSuggestions,
     realtimeConnected,
@@ -194,7 +192,7 @@ export default function DashboardScreen() {
   const sparkValues =
     summary && summary.sparkline.today.length >= 2
       ? summary.sparkline.today.map((p) => p.amount)
-      : summary?.sparkline.last7Days.map((p) => p.amount) ?? [100, 140, 125, 190, 175, 240, 290];
+      : summary?.sparkline.last7Days.map((p) => p.amount) ?? [];
 
   const pct = summary?.changeVsSameWeekdayLastWeek;
   const weekday = sameWeekdayLabel(new Date(), uiLanguage);
@@ -234,7 +232,6 @@ export default function DashboardScreen() {
               {shopName}
             </Text>
             {realtimeConnected && <View style={styles.liveDot} />}
-            {isDemo && <Chip label={t.home.demoDataBadge} tone="saffron" />}
           </View>
         </View>
 

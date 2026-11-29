@@ -10,7 +10,6 @@ import {
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Rect } from "react-native-svg";
-import { isDemoEndpoint, useDemoData } from "@/api/client";
 import { useProposeRegulars, useRegulars } from "@/api/hooks";
 import type { RegularCustomer } from "@/api/types";
 import { EditorialCard, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
@@ -226,8 +225,6 @@ export default function RegularsScreen() {
   const { bumpDataVersion } = useApp();
   const regularsQuery = useRegulars();
   const proposeMutation = useProposeRegulars();
-  const demoGlobal = useDemoData();
-  const isDemo = demoGlobal || isDemoEndpoint("/regulars");
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -359,7 +356,6 @@ export default function RegularsScreen() {
         title={t.regulars.title}
         subtitle={t.regulars.subtitle}
         onBack={handleBack}
-        right={isDemo ? <Chip label={t.home.demoDataBadge} tone="saffron" /> : undefined}
       />
 
       {regularsQuery.isLoading ? (

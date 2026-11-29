@@ -71,7 +71,7 @@ Common error codes: `VALIDATION_ERROR` 400, `INVALID_CHECKSUM` 400 (webhook), `P
 ### `GET /health/full[?refresh=true]` (no merchant needed)
 
 One lightweight live check per service, mock or real, cached 30 s (a `/dev/mode` change refreshes it). Nothing
-spends quota, money or sends a message: Gemini `models.get` (no prompt), Sarvam an empty TTS request (400 = key
+spends quota, money or sends a message: Groq `GET /models/:id` (no prompt), Sarvam an empty TTS request (400 = key
 accepted, 401/403 = rejected), Paytm both staging hosts answer over HTTPS (reachability only, not that the MID can
 create links), WhatsApp reads our phone-number object (catches an expired token), DB `select 1`. Always `200`;
 `allOk` false when any service is down. `llm` = model order and this process's call counters (reset on restart).
@@ -81,23 +81,23 @@ Used by the status bar on `/demo/live`.
 { "data": {
   "allOk": true, "checkedAt": "2026-11-28T17:54:11.540Z", "cached": false, "paytmEnv": "staging",
   "services": {
-    "gemini":   { "ok": true, "mode": "real", "detail": "gemini-3.5-flash-lite reachable", "latencyMs": 528 },
+    "llm":      { "ok": true, "mode": "real", "detail": "openai/gpt-oss-20b reachable", "latencyMs": 582 },
     "sarvam":   { "ok": true, "mode": "real", "detail": "reachable, key accepted (HTTP 400)", "latencyMs": 104 },
     "paytm":    { "ok": true, "mode": "real", "detail": "staging hosts reachable (HTTP 404/503)", "latencyMs": 333 },
     "whatsapp": { "ok": true, "mode": "mock", "detail": "MOCK_WHATSAPP on (all messages mock-sent)", "latencyMs": null },
     "db":       { "ok": true, "mode": "real", "detail": "Supabase Postgres ok", "latencyMs": 143 }
   },
-  "llm": { "order": ["gemini-3.5-flash-lite"], "maxPerMinute": 5, "cacheEntries": 0, "cacheHits": 0,
-           "models": [{ "model": "gemini-3.5-flash-lite", "callsToday": 0, "callsLastMinute": 0, "coolingDownSec": 0 }] }
+  "llm": { "order": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"], "maxPerMinute": 25, "cacheEntries": 0, "cacheHits": 0,
+           "models": [{ "model": "openai/gpt-oss-20b", "callsToday": 0, "callsLastMinute": 0, "coolingDownSec": 0 }] }
 } }
 ```
 
 ### `GET /llm/test` (no merchant needed)
 
-Asks Gemini to say "Namaste" in Hindi. `502 LLM_ERROR` on quota / key / timeout problems.
+Asks Groq to say "Namaste" in Hindi. `502 LLM_ERROR` on quota / key / timeout problems.
 
 ```json
-{ "data": { "mock": false, "model": "gemini-3.5-flash", "reply": "नमस्ते", "ms": 2068 } }
+{ "data": { "mock": false, "model": "openai/gpt-oss-20b", "reply": "नमस्ते", "ms": 798 } }
 ```
 
 ---
@@ -242,7 +242,7 @@ RESPCODE, RESPMSG, PAYMENTMODE, TXNDATE, MERC_UNQ_REF (link id), LINKNOTES (our 
 
 Projector page: big ₹50 QR (creates a demo link on load and after each payment), live feed animating on `payment:new`
 with a "✓ Verified by Paytm" badge, failed payments in red. Light theme, teal `#0F766E`. A status bar under the title
-shows a green/red dot and mock/real for Gemini, Sarvam, Paytm, WhatsApp and DB (`GET /health/full` every 30 s).
+shows a green/red dot and mock/real for Groq, Sarvam, Paytm, WhatsApp and DB (`GET /health/full` every 30 s).
 
 ---
 
@@ -363,7 +363,7 @@ The merchant taps "Yaad dilao" on a khata row: **that tap is the merchant's appr
 the same approve service as Suggestions. The executor then:
 
 1. creates a Paytm payment link for the **current balance** (purpose `udhaar`, linked to the proposal);
-2. writes the message (Gemini template in the customer's language, facts filled in by code, fixed template as fallback; see [WhatsApp messages](#whatsapp-messages));
+2. writes the message (Groq template in the customer's language, facts filled in by code, fixed template as fallback; see [WhatsApp messages](#whatsapp-messages));
 3. **queues** the WhatsApp: it goes out after `SEND_DELAY_SECONDS` (default 20) unless undone;
 4. sets `customers.last_contacted_at`; the proposal becomes `sent`.
 
@@ -374,7 +374,9 @@ Paytm QR (`payload.execution.link_error` says why).
 
 ### `POST /khata/:customerId/remind`
 
-No body.
+No body. **Every call sends a fresh reminder**, even if one went recently: the merchant's tap (or a voice
+"Vedant ko reminder bhejo" confirmed with "haan") is the approval. Only the automatic `udhaarScan` keeps the
+7-day gap. A reminder being executed at that very moment → `409 REMINDER_IN_PROGRESS` (double tap).
 
 ```json
 { "data": {
@@ -388,6 +390,7 @@ No body.
 leaves after the grace period (socket `proposal:updated` with `messageStatus`).
 
 Errors: `400 INVALID_ID`, `404 NOT_FOUND` (not this shop's customer), `400 NO_DUES` (balance 0), `400 NO_PHONE`,
+`409 REMINDER_IN_PROGRESS` (one is being sent right now),
 `502 EXECUTION_FAILED` (proposal is then `failed`).
 
 ### `POST /khata/remind-all`
@@ -420,7 +423,7 @@ queued ──send_at──▶ sent | failed          queued ──undo before se
   *"Customer ne 24 ghante mein message nahi kiya — pehle 'Hi' bhejna hoga"*. Others: 190 token expired, 131026 not on
   WhatsApp, 130403 blocked, 130429 / 131048 / 131056 rate limits, 131030 test-number allowed list.
 - Sent via Graph API `POST https://graph.facebook.com/v27.0/{WHATSAPP_PHONE_ID}/messages` (text message, `preview_url: true`).
-- **Message text:** Gemini writes a short template (≤ 300 chars, respectful "ji", no pressure / threats / shaming) in the
+- **Message text:** Groq writes a short template (≤ 300 chars, respectful "ji", no pressure / threats / shaming) in the
   customer's language: Hinglish (Roman) by default, Marathi if `customers.language = "mr"`, English for `"en"`. The model
   uses placeholders `{{amount}} {{link}} {{offer}} {{code}} {{days}}`; code fills them. A template with a missing placeholder,
   any digit, a URL or > 300 chars is replaced by a fixed template (also used when the LLM fails or `MOCK_LLM=true`).
@@ -720,7 +723,7 @@ Errors: `400 VALIDATION_ERROR`, `400 INVALID_QTY` (message e.g. "Atta (5kg): 12 
 
 `POST /proposals/:id/approve` (edits: `items` qty, also a multiple of `pack_size` → else `400 INVALID_QTY`; `message`) →
 the order WhatsApp is **queued** (sent after `SEND_DELAY_SECONDS`, allowlist rules as for customers) → `stock.on_order_qty += qty`
-per item → status `sent`. The message: Gemini words a short Hinglish template, code fills the numbered list and the delivery
+per item → status `sent`. The message: Groq words a short Hinglish template, code fills the numbered list and the delivery
 date (`deliver_by` = `orderBy` + lead days); fixed text if the LLM fails / `MOCK_LLM`; the merchant's own text if they edited it.
 
 ```
@@ -764,7 +767,7 @@ restock = the restock engine (`GET /restock`). The LLM only words the spoken tex
 | payments today, pending suggestions | home summary |
 | `tomorrowAction` (first match wins) | **a)** a restock line with `orderBy` ≤ 3 days away → "Order {item} {qty} {unit}", `restock` · **b)** highest-priority pending proposal → its card title, `suggestions` · **c)** oldest overdue customer → "Remind {name} (₹{balance})", `khata` · else "All good", `home` |
 
-Spoken text: Gemini writes ≤ 4 short Hindi (Devanagari) sentences with placeholders `{{sales}} {{change}} {{topItem}} {{udhaar}} {{action}}`
+Spoken text: Groq writes ≤ 4 short Hindi (Devanagari) sentences with placeholders `{{sales}} {{change}} {{topItem}} {{udhaar}} {{action}}`
 that code fills in. A template with a digit, a weekday / month name, an unknown or missing placeholder (`sales`, `udhaar`, `action` are
 required), more than 4 sentences or more than 360 characters is rejected → fixed template (also on LLM errors / rate limit and with
 `MOCK_LLM`). The filled text stays far under Sarvam's 2,500-character limit per TTS request (bulbul:v3), so it is synthesised in one call.
@@ -794,7 +797,7 @@ is one of `home` · `khata` · `suggestions` · `stock` · `restock` · `regular
 } }
 ```
 
-(Demo shop after `npm run seed -- --reset`; the wording differs when Gemini writes it.)
+(Demo shop after `npm run seed -- --reset`; the wording differs when Groq writes it.)
 
 ### `GET /briefing/today/audio`
 
@@ -969,13 +972,13 @@ Actions: `proposal_created`, `proposal_approved`, `proposal_rejected`, `proposal
 
 ## Voice agent
 
-Flow: audio → Sarvam STT (`saaras:v4`, mode `codemix`) → intent (Gemini `generateJson`, raced against a rule
+Flow: audio → Sarvam STT (`saaras:v4`, mode `codemix`) → intent (Groq `generateJson`, raced against a rule
 parser) → existing services (**read-only**) → reply template (hi / mr / en) → Sarvam TTS (`bulbul:v3`, MP3).
 Upload types are normalised first (Expo's `audio/m4a` → `audio/x-m4a`, which Sarvam accepts; `application/octet-stream` → guessed from the file name). Formats Sarvam doesn't list (e.g. CAF) are converted with ffmpeg to 16 kHz mono WAV before upload, and if Sarvam still rejects a file (400) it is converted and retried once (`sttConverted: true`). Max 30 s of audio, 5 MB upload.
 
-Latency: STT timeout 6 s, Gemini 4 s (2 s when the rules already matched), TTS 2.5 s inside /voice/command (slower → no audio, `ttsError` set, speak `replyText` on-device) and 5 s for /voice/tts. Fixed replies are pre-generated at startup (TTS cache); replies whose speech is over 90 characters get no server audio (`ttsSkipped: "too_long"`, speak `replyText` on-device). Measured on the demo data: average 2.0 s, max 2.9 s per command.
+Latency: STT timeout 6 s, Groq 4 s (2 s when the rules already matched), TTS 2.5 s inside /voice/command (slower → no audio, `ttsError` set, speak `replyText` on-device) and 5 s for /voice/tts. Fixed replies are pre-generated at startup (TTS cache); replies whose speech is over 90 characters get no server audio (`ttsSkipped: "too_long"`, speak `replyText` on-device). Measured on the demo data: average 2.0 s, max 2.9 s per command.
 
-Intent sources: Gemini answers when it is fast. If the rule parser already recognised the phrase, Gemini gets at most
+Intent sources: Groq answers when it is fast. If the rule parser already recognised the phrase, Groq gets at most
 2.5 s; otherwise up to 6 s. On timeout / quota / error the rule parser's answer is used (`intentSource: "fallback"`,
 `llmError.kind`: `slow` · `timeout` · `rate_limit` · `auth` · `model` · `api` · `schema` · `network` · `config`).
 `MOCK_LLM=true` → rules only. `MOCK_VOICE=true` → STT uses the `text` field, no reply audio (use on-device speech).
@@ -1025,10 +1028,11 @@ Also always present: `sttConverted` (true if ffmpeg conversion was needed). Opti
 | `sales_query` | `sales` `{ todaySales, changeVsSameWeekdayLastWeek, todayPaymentsCount }` | "Aaj ki bikri ₹8,450 hai, pichle shanivaar se 12% zyada." | — |
 | `restock_query` | `navigate` | Real data (top 3 festival lines, else regular lines, + their earliest order-by): "Makar Sankranti 47 din mein hai. Moongfali 18 kilo, Til 13 kilo, Gud 14 kilo mangwana hai. Order 5 January tak bhejiye." Speech is shorter (2 items, < 90 chars). Nothing to order → "Abhi kuch mangwana nahi hai, stock theek hai." | `restock` |
 | `regulars_query` | `navigate` | "Jo regular customer nahi aa rahe, unki list dikha raha hoon." | `regulars` |
-| `briefing` | `navigate` | The first 2 sentences of today's briefing `text` (Hindi; the cached briefing, else the fixed template without Gemini so the reply stays fast). Fallback "Aaj ka hisaab khol raha hoon." | `briefing` |
+| `briefing` | `navigate` | The first 2 sentences of today's briefing `text` (Hindi; the cached briefing, else the fixed template without Groq so the reply stays fast). Fallback "Aaj ka hisaab khol raha hoon." | `briefing` |
 | `inventory_cash_sale` | `inventory_cash_sale` (`draft: { items: [{ itemId, name, qty, unit, lineTotal }], amount }`, `save`) | `"2 kilo Safed Til aur 1 pouch Sunflower Oil ₹455 cash mein likhun?"` | — |
 | `stock_query` | `stock_query` (`items: [{ itemId, name, stock, unit, status }]`) | `"Safed Til abhi 3 kg bacha hai."` | — |
 | `stock_adjust` | `stock_adjust_draft` (`item: { itemId, name, currentStock, targetStock, delta, unit }`, `save`) | `"Safed Til ka stock 20 kg karun? (abhi 3 kg hai)"` | — |
+| `udhaar_reminder` | `reminder_draft` (`customer: { customerId, name }`, `balance`, `daysOverdue`, `candidates`); no dues → `khata_balance`; no phone → `unknown` | `"Vedant Patil ko ₹450 ka WhatsApp reminder bhejun?"` (the app sends with `POST /khata/:customerId/remind` after "haan") | — |
 | `ask` | `ask` (`answer`, `sources: [{ type, title }]`) | Concise shop-data grounded answer | — |
 | `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |
 
@@ -1194,7 +1198,7 @@ Allowed within **10 minutes**. Reverses the transaction (`undone = true`), delet
 
 ### `POST /assistant/ask`
 
-Embeds the question (`gemini-embedding-001`), retrieves top-8 merchant-scoped `rag_documents` via pgvector `match_rag_documents`, injects a fresh SQL exact-facts block, and answers in short Devanagari Hindi with optional ElevenLabs audio (`voice/command` `"ask"` and `"sales_query"` share this pipeline).
+Retrieves top-8 merchant-scoped `rag_documents` by keyword search (Devanagari questions also search their Latin transliteration; embeddings are off because Groq has no embeddings API, so pgvector `match_rag_documents` is unused), injects a fresh SQL exact-facts block, and answers in short Devanagari Hindi with optional ElevenLabs audio (`voice/command` `"ask"` and `"sales_query"` share this pipeline).
 
 Body: `{ "question": "Aaj kitna udhaar baaki hai?" }`.
 

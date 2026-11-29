@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { getDb, type Sql } from "../../lib/db";
-import { embedTexts, toPgVector } from "../../lib/embeddings";
+import { embeddingsEnabled, embedTexts, toPgVector } from "../../lib/embeddings";
 import { env } from "../../lib/env";
 import { istDate, startOfMonth } from "../../lib/time";
 import { loadRestock } from "../restock";
@@ -442,7 +442,7 @@ async function upsertChangedDocs(
     const prev = existingMap.get(`${d.docType}|${d.refId}`);
     if (!prev) return true;
     if (prev.content_hash !== d.contentHash) return true;
-    if (!prev.has_emb && !env.MOCK_LLM && env.GEMINI_API_KEY) return true;
+    if (!prev.has_emb && !env.MOCK_LLM && embeddingsEnabled()) return true;
     return false;
   });
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, getDemoDataStatus, useDemoData } from "@/api/client";
+import { api } from "@/api/client";
+import { API_BASE_URL } from "@/config/env";
 import { diagnosticEndpoints, runDiagnosticEndpoint, type DiagnosticEndpoint } from "@/api/diagnostics";
 import type { VoiceCommandResponse } from "@/api/types";
 import { Card, Chip, PrimaryButton, ScreenHeader, SecondaryButton } from "@/components/FoundationUI";
@@ -51,15 +52,12 @@ export default function DevScreen() {
   const insets = useSafeAreaInsets();
   const {
     realtimeConnected,
-    forceDemo,
-    setForceDemo,
     soundboxEnabled,
     setSoundboxEnabled,
     apiUrl,
     updateApiUrl,
   } = useApp();
   const { t } = useTranslation();
-  const demo = useDemoData();
 
   const [urlDraft, setUrlDraft] = useState(apiUrl);
   const [urlNotice, setUrlNotice] = useState<string | null>(null);
@@ -99,12 +97,12 @@ export default function DevScreen() {
       setRunning(true);
       try {
         const output = await runDiagnosticEndpoint(id, input);
-        setResult(JSON.stringify({ provenance: getDemoDataStatus(), data: output }, null, 2));
+        setResult(JSON.stringify(output, null, 2));
       } catch (error) {
         setResult(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }, null, 2));
       } finally { setRunning(false); }
     };
-    if (endpoint.mutates && !forceDemo) {
+    if (endpoint.mutates) {
       if (Platform.OS === "web") {
         if (typeof globalThis.confirm === "function" && globalThis.confirm(`Run live API action?\n${endpoint.method} ${endpoint.label}\nThis may change shop data or queue a message.`)) await execute();
         return;
@@ -121,7 +119,7 @@ export default function DevScreen() {
   useEffect(() => {
     const timer = setTimeout(() => { void readHealth(); }, 0);
     return () => clearTimeout(timer);
-  }, [apiUrl, forceDemo]);
+  }, [apiUrl]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -132,23 +130,6 @@ export default function DevScreen() {
           <Text style={styles.label}>{t.dev.runtimeCardTitle}</Text>
 
           <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.switchTitle}>{t.dev.useDemoToggle}</Text>
-              <Text style={styles.caption}>{t.dev.useDemoToggleSub}</Text>
-            </View>
-            <Switch
-              value={forceDemo}
-              onValueChange={(next) => {
-                hapticLight();
-                setForceDemo(next);
-              }}
-              trackColor={{ false: COLORS.borderStrong, true: COLORS.saffron }}
-              thumbColor={COLORS.white}
-              accessibilityLabel={t.dev.useDemoToggle}
-            />
-          </View>
-
-          <View style={[styles.switchRow, styles.rowBorder]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.switchTitle}>{t.dev.soundboxToggle}</Text>
               <Text style={styles.caption}>{t.dev.soundboxToggleSub}</Text>
@@ -194,8 +175,7 @@ export default function DevScreen() {
                 onPress={() => {
                   hapticLight();
                   updateApiUrl("");
-                  const defUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "http://localhost:4000";
-                  setUrlDraft(defUrl);
+                  setUrlDraft(API_BASE_URL);
                   setUrlNotice(t.dev.urlSavedNote);
                 }}
                 style={{ width: 110 }}
@@ -205,10 +185,8 @@ export default function DevScreen() {
           </View>
 
           <View style={styles.row}>
-            <Chip label={demo ? t.dev.demoModeChip : t.dev.liveModeChip} tone={demo ? "saffron" : "green"} />
             <Chip label={realtimeConnected ? t.dev.socketConnected : t.dev.socketOffline} tone={realtimeConnected ? "green" : "red"} />
           </View>
-          {getDemoDataStatus().reason === "network" && <Text style={styles.caption}>{t.dev.networkFallbackNote}</Text>}
         </Card>
 
         <Card>

@@ -9,7 +9,6 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { isDemoEndpoint, useDemoData } from "@/api/client";
 import { useApproveProposal, useProposeRestock, useRestock } from "@/api/hooks";
 import type { RestockItem, RestockResponse } from "@/api/types";
 import { EditorialCard, ErrorBanner, SubScreenHeader } from "@/components/EditorialUI";
@@ -134,8 +133,6 @@ export default function RestockScreen() {
   const proposeMutation = useProposeRestock();
   const approveMutation = useApproveProposal();
 
-  const demoGlobal = useDemoData();
-  const isDemo = demoGlobal || isDemoEndpoint("/restock");
 
   const [qtyOverrides, setQtyOverrides] = useState<Record<string, number>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -272,7 +269,6 @@ export default function RestockScreen() {
         title={t.restock.title}
         subtitle={t.restock.subtitle}
         onBack={handleBack}
-        right={isDemo ? <Chip label={t.home.demoDataBadge} tone="saffron" /> : undefined}
       />
 
       {sentSuppliers !== null ? (

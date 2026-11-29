@@ -1,7 +1,5 @@
 import { Platform } from "react-native";
-import { useSyncExternalStore } from "react";
-import { API_BASE_URL, MERCHANT_ID, USE_MOCK_API } from "@/config/env";
-import { getFixture } from "./fixtures";
+import { API_BASE_URL, MERCHANT_ID } from "@/config/env";
 import {
   ApiError,
   type AppLanguage,
@@ -62,50 +60,6 @@ import {
 
 let baseUrlOverride: string | null = null;
 let merchantIdOverride: string | null = null;
-let forceDemoOverride: boolean | null = null;
-let demoStatus: { active: boolean; reason: "forced" | "network" | null; endpoint: string | null } = {
-  active: USE_MOCK_API, reason: USE_MOCK_API ? "forced" : null, endpoint: null,
-};
-const demoListeners = new Set<() => void>();
-const demoEndpoints = new Map<string, "network" | "forced">();
-const emitDemo = () => demoListeners.forEach((listener) => listener());
-
-export function getDemoDataStatus() { return demoStatus; }
-export function getForceDemoMode(): boolean { return forceDemoOverride ?? USE_MOCK_API; }
-export function isDemoEndpoint(path: string): boolean {
-  return getForceDemoMode() || demoEndpoints.has(path.split("?")[0]);
-}
-export function subscribeDemoData(listener: () => void) {
-  demoListeners.add(listener);
-  return () => { demoListeners.delete(listener); };
-}
-export function useDemoData(): boolean {
-  return useSyncExternalStore(subscribeDemoData, () => demoStatus.active, () => getForceDemoMode());
-}
-function setDemo(reason: "forced" | "network", endpoint: string) {
-  demoEndpoints.set(endpoint.split("?")[0], reason);
-  demoStatus = { active: true, reason, endpoint };
-  emitDemo();
-}
-function clearDemoFor(endpoint: string) {
-  demoEndpoints.delete(endpoint.split("?")[0]);
-  if (!demoEndpoints.size && !getForceDemoMode()) {
-    demoStatus = { active: false, reason: null, endpoint: null };
-    emitDemo();
-  }
-}
-function resetDemo() {
-  demoEndpoints.clear();
-  const forced = getForceDemoMode();
-  demoStatus = { active: forced, reason: forced ? "forced" : null, endpoint: null };
-  emitDemo();
-}
-
-export function setForceDemoOverride(enabled: boolean | null): void {
-  forceDemoOverride = enabled;
-  resetDemo();
-}
-
 export function getApiBaseUrl(): string {
   return (baseUrlOverride ?? API_BASE_URL).replace(/\/+$/, "");
 }
@@ -114,24 +68,15 @@ export function setApiBaseUrlOverride(url: string | null): void {
   const cleaned = url?.trim().replace(/\/+$/, "");
   // Only http(s) API URLs; a blank or exp://…:8081 (Expo dev server) value falls back to API_BASE_URL.
   baseUrlOverride = cleaned && /^https?:\/\/[^/]+/i.test(cleaned) ? cleaned : null;
-  resetDemo();
 }
 
 export function setMerchantIdOverride(id: string | null): void {
   merchantIdOverride = id?.trim() || null;
-  resetDemo();
 }
 
 export function getMerchantId(): string | null { return merchantIdOverride ?? MERCHANT_ID; }
 
 export async function request<T>(path: string, init?: RequestInit, responseKind: "json" | "text" | "bare" = "json"): Promise<T> {
-  const fixture = () => getFixture<T>(path, init?.method ?? "GET", init?.body);
-  if (getForceDemoMode()) {
-    const data = fixture();
-    if (data === undefined) throw new ApiError(0, "FIXTURE_MISSING", `No demo data for ${path}`);
-    setDemo("forced", path);
-    return data;
-  }
   const headers = new Headers(init?.headers);
   const merchantId = getMerchantId();
   if (merchantId && !path.startsWith("/health") && !path.startsWith("/llm/test") && !path.startsWith("/demo/live") && !path.startsWith("/paytm/webhook/link")) {
@@ -152,11 +97,6 @@ export async function request<T>(path: string, init?: RequestInit, responseKind:
     res = await fetch(`${getApiBaseUrl()}${path}`, { ...init, headers, signal: timeoutController.signal });
     text = await res.text();
   } catch (err) {
-    const fallback = !init?.signal?.aborted ? fixture() : undefined;
-    if (fallback !== undefined) {
-      setDemo("network", path);
-      return fallback;
-    }
     const msg = err instanceof Error ? err.message : "Network error";
     throw new ApiError(0, timeoutController.signal.aborted ? "TIMEOUT" : "NETWORK_ERROR", `API unreachable (${getApiBaseUrl()}): ${msg}`);
   } finally {
@@ -166,7 +106,6 @@ export async function request<T>(path: string, init?: RequestInit, responseKind:
 
   if (responseKind === "text") {
     if (!res.ok) throw new ApiError(res.status, "HTTP_ERROR", `Request failed (${res.status})`);
-    clearDemoFor(path);
     return text as T;
   }
   let json: { data?: T; meta?: { stub?: boolean }; error?: { code?: string; message?: string; details?: unknown } };
@@ -186,10 +125,8 @@ export async function request<T>(path: string, init?: RequestInit, responseKind:
       json.error?.details,
     );
   }
-  if (responseKind === "bare") { clearDemoFor(path); return json as T; }
+  if (responseKind === "bare") return json as T;
   if (!("data" in json)) throw new ApiError(res.status, "INVALID_RESPONSE", "Missing data in API response");
-  if (json.meta?.stub) setDemo("forced", path);
-  else clearDemoFor(path);
   return json.data as T;
 }
 
@@ -346,7 +283,9 @@ export const api = {
   tts: (text: string, language: AppLanguage = "hi") =>
     request<TtsResponse>("/voice/tts", { method: "POST", body: JSON.stringify({ text, language }) }),
 
-  remindCustomer: (customerId: string) => request<ReminderResult>(`/khata/${encodeURIComponent(customerId)}/remind`, { method: "POST" }),
+  /** Sends a fresh WhatsApp reminder on every call (the merchant's tap / voice "haan" is the approval). */
+  remindCustomer: (customerId: string) =>
+    request<ReminderResult>(`/khata/${encodeURIComponent(customerId)}/remind`, { method: "POST" }),
   remindAll: () => request<RemindAllResult>("/khata/remind-all", { method: "POST" }),
   regulars: () => request<RegularsResponse>("/regulars"),
   proposeRegulars: (customerIds: string[]) => request<ProposalIdsResponse>("/regulars/propose", { method: "POST", body: JSON.stringify({ customerIds }) }),

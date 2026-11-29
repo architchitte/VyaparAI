@@ -99,6 +99,9 @@ type Templates = {
   khataBalance(p: { name: string; amount: number; days: number }): Reply;
   khataClear(p: { name: string }): Reply;
   khataTotal(p: { amount: number; count: number }): Reply;
+  /** Voice "Vedant ko reminder bhejo": the app sends after "haan". */
+  reminderConfirm(p: { name: string; amount: number }): Reply;
+  reminderNoPhone(p: { name: string }): Reply;
   salesToday(p: { amount: number; pct: number | null; weekday: number }): Reply;
   /** Without facts: the fixed "opening the list" reply (pre-warmed TTS). */
   restock(facts?: RestockFacts): Reply;
@@ -141,6 +144,11 @@ const hi: Templates = {
     speech: `${name} का ${spoken(amount, "hi")} बाकी है${days > 0 ? `, ${days} दिन से` : ""}।`,
   }),
   khataClear: ({ name }) => ({ text: `${name} ka koi udhaar baaki nahi hai.`, speech: `${name} का कोई उधार बाकी नहीं है।` }),
+  reminderConfirm: ({ name, amount }) => ({
+    text: `${name} ko ${formatRupees(amount)} ka WhatsApp reminder bhejun?`,
+    speech: `${name} को ${spoken(amount, "hi")} का व्हाट्सऐप रिमाइंडर भेजूँ?`,
+  }),
+  reminderNoPhone: ({ name }) => ({ text: `${name} ka phone number nahi hai. Pehle number jodiye.`, speech: `${name} का फ़ोन नंबर नहीं है। पहले नंबर जोड़िए।` }),
   khataTotal: ({ amount, count }) => ({
     text: `Kul ${formatRupees(amount)} baaki hai, ${count} logon par.`,
     speech: `कुल ${spoken(amount, "hi")} बाकी है, ${count} लोगों पर।`,
@@ -209,6 +217,11 @@ const mr: Templates = {
     speech: `${name} यांचे ${spoken(amount, "mr")} बाकी आहेत${days > 0 ? `, ${days} दिवसांपासून` : ""}।`,
   }),
   khataClear: ({ name }) => ({ text: `${name} yanchi kahi baaki nahi.`, speech: `${name} यांची काही बाकी नाही।` }),
+  reminderConfirm: ({ name, amount }) => ({
+    text: `${name} yanna ${formatRupees(amount)} sathi WhatsApp reminder pathvu?`,
+    speech: `${name} यांना ${spoken(amount, "mr")} साठी व्हॉट्सॲप रिमाइंडर पाठवू?`,
+  }),
+  reminderNoPhone: ({ name }) => ({ text: `${name} yancha phone number nahi. Aadhi number joda.`, speech: `${name} यांचा फोन नंबर नाही. आधी नंबर जोडा.` }),
   khataTotal: ({ amount, count }) => ({
     text: `Ekun ${formatRupees(amount)} baaki aahe, ${count} lokanvar.`,
     speech: `एकूण ${spoken(amount, "mr")} बाकी आहे, ${count} लोकांवर।`,
@@ -278,6 +291,11 @@ const en: Templates = {
     speech: `${name} owes ${spoken(amount, "en")}${days > 0 ? `, for ${days} days` : ""}.`,
   }),
   khataClear: ({ name }) => same(`${name} has no dues.`),
+  reminderConfirm: ({ name, amount }) => ({
+    text: `Send ${name} a WhatsApp reminder for ${formatRupees(amount)}?`,
+    speech: `Send ${name} a WhatsApp reminder for ${spoken(amount, "en")}?`,
+  }),
+  reminderNoPhone: ({ name }) => same(`${name} has no phone number. Add one first.`),
   khataTotal: ({ amount, count }) => ({
     text: `${formatRupees(amount)} is due in total, from ${count} customers.`,
     speech: `${spoken(amount, "en")} is due in total, from ${count} customers.`,

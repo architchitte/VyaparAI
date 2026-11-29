@@ -12,6 +12,7 @@ import { AgentOrb } from "@/voice/AgentOrb";
 import { CashSaleCard, LivePaymentCard, PaymentCheckCard, ReplyCard, SummaryCard, UserBubble } from "@/voice/FeedCards";
 import { EveningSummaryCard } from "@/voice/EveningSummaryCard";
 import { KhataDraftCard } from "@/voice/KhataDraftCard";
+import { ReminderDraftCard } from "@/voice/ReminderDraftCard";
 import { useVoiceAgent, type FeedItem } from "@/voice/VoiceAgentProvider";
 
 const CHIPS = ["Aaj ki bikri", "₹500 aaya kya?", "Stock update", "Udhaar likho"];
@@ -37,6 +38,7 @@ export default function HomeScreen() {
       case "live_payment": return <LivePaymentCard payment={item.payment} />;
       case "khata_draft": return <KhataDraftCard res={item.res} onCancel={remove} />;
       case "cash_sale": return <CashSaleCard res={item.res} onCancel={remove} />;
+      case "reminder_draft": return <ReminderDraftCard res={item.res} onCancel={remove} />;
       case "payment_check": return <PaymentCheckCard res={item.res} />;
       case "summary": return <SummaryCard res={item.res} />;
       case "evening_summary": return <EveningSummaryCard text={item.text} />;

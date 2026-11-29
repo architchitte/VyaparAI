@@ -1,5 +1,5 @@
 /**
- * Customer message writing. Gemini (generateText) writes a SHORT, polite TEMPLATE in the customer's
+ * Customer message writing. The LLM (generateText) writes a SHORT, polite TEMPLATE in the customer's
  * language with placeholders; code fills the facts in. The model never writes numbers, links or codes
  * itself: {{amount}} {{link}} {{offer}} {{code}} {{days}} are filled by renderMessage().
  * Any template that fails validation (missing placeholder, a digit, a URL, > 300 chars) is replaced
@@ -97,7 +97,7 @@ export function templateProblem(kind: MessageKind, template: string): string | n
   return null;
 }
 
-// After a rate-limit / auth / config error, skip Gemini for a while (free tier: 5/min, 20/day).
+// After a rate-limit / auth / config error, skip the LLM for a while (Groq free tier: ~30/min, ~1,000/day).
 let llmPausedUntil = 0;
 
 export async function draftTemplate(facts: MessageFacts): Promise<DraftedTemplate> {

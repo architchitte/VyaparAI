@@ -51,7 +51,7 @@ async function main() {
     prewarmSpeech(fixedSpeech()); // fixed voice replies become instant
     watchEnvFile(); // API_BASE_URL (npm run tunnel) and DEV_ADMIN_TOKEN hot-reload from .env
     if (!env.DEV_ADMIN_TOKEN) console.warn("  ⚠ DEV_ADMIN_TOKEN not set: /dev/* answers 503 (npm run demo:prepare creates one)");
-    if (env.GEMINI_FALLBACK_MODEL) console.log(`  LLM: ${env.GEMINI_MODEL} → fallback ${env.GEMINI_FALLBACK_MODEL} → rules; guard ${env.LLM_MAX_PER_MINUTE}/min per model`);
+    console.log(`  LLM: Groq ${env.GROQ_MODEL ?? "(GROQ_MODEL not set)"}${env.GROQ_FALLBACK_MODEL ? ` → fallback ${env.GROQ_FALLBACK_MODEL}` : ""} → rules; guard ${env.LLM_MAX_PER_MINUTE}/min per model`);
     console.log(`  demo merchant: ${env.DEMO_MERCHANT_ID ?? "not set (run npm run seed)"}  ·  projector: http://localhost:${env.PORT}/demo/live`);
   });
 }

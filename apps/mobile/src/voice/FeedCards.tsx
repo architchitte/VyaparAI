@@ -13,7 +13,7 @@ import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 import { hapticSuccess } from "@/utils/haptics";
 import { cardStyles } from "./KhataDraftCard";
-import { useVoiceAgent } from "./VoiceAgentProvider";
+import { useDraftVoiceReply, useVoiceAgent } from "./VoiceAgentProvider";
 
 const ROUTES = { restock: "/restock", regulars: "/regulars", briefing: "/briefing", khata: "/khata" } as const;
 
@@ -189,6 +189,10 @@ export function CashSaleCard({ res, onCancel }: { res: VoiceCommandResponse; onC
     }
   };
 
+  const cancelDraft = () => { setPhase("cancelled"); onCancel(); };
+  // "Haan, save karo" / "nahi" by voice while the draft waits
+  useDraftVoiceReply(phase === "draft" && valid.length > 0, save, cancelDraft);
+
   const editable = phase === "draft" || phase === "saving";
 
   return (
@@ -226,7 +230,7 @@ export function CashSaleCard({ res, onCancel }: { res: VoiceCommandResponse; onC
         {err && <Text style={cardStyles.warn}>{err}</Text>}
         {editable ? (
           <View style={cardStyles.btnRow}>
-            <SecondaryButton title={L("रद्द करें", "Cancel")} onPress={() => { setPhase("cancelled"); onCancel(); }} style={{ flex: 1, width: "auto" }} />
+            <SecondaryButton title={L("रद्द करें", "Cancel")} onPress={cancelDraft} style={{ flex: 1, width: "auto" }} />
             <PrimaryButton title={L("हाँ, सेव करो", "Haan, save karo")} loading={phase === "saving"} disabled={!valid.length}
               onPress={() => void save()} style={{ flex: 1.4, width: "auto" }} />
           </View>

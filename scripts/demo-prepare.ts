@@ -2,7 +2,7 @@
  * One command before the judges arrive (the API must be running: npm run dev:api):
  *   npm run demo:prepare                 env + DB + migrations → smoke:all (re-seeds) → cleanup → warm caches → checklist
  *   npm run demo:prepare -- --skip-smoke just re-seed + cleanup + warm (≈1 min)
- *   npm run demo:prepare -- --live-llm   smoke tests use real Gemini too (costs free-tier quota)
+ *   npm run demo:prepare -- --live-llm   smoke tests use the real LLM (Groq) too (costs free-tier quota)
  * Re-seeding keeps the same DEMO_MERCHANT_ID, so the app keeps working.
  */
 import { logAudit } from "../apps/api/src/lib/audit";
@@ -51,7 +51,7 @@ function checkEnv(): boolean {
   const file = readEnvFile();
   const need: Array<[string, boolean]> = [
     ["SUPABASE_URL", true], ["SUPABASE_SERVICE_ROLE_KEY", true], ["DATABASE_URL", true], ["DEMO_MERCHANT_ID", true],
-    ["GEMINI_API_KEY", !env.MOCK_LLM], ["GEMINI_MODEL", !env.MOCK_LLM],
+    ["GROQ_API_KEY", !env.MOCK_LLM], ["GROQ_MODEL", !env.MOCK_LLM],
     ["SARVAM_API_KEY", !env.MOCK_VOICE],
     ["PAYTM_MID", !env.MOCK_PAYTM], ["PAYTM_KEY", !env.MOCK_PAYTM],
     ["WHATSAPP_TOKEN", !env.MOCK_WHATSAPP], ["WHATSAPP_PHONE_ID", !env.MOCK_WHATSAPP],
@@ -62,7 +62,7 @@ function checkEnv(): boolean {
   const { created } = ensureDevAdminToken();
   record("DEV_ADMIN_TOKEN", true, created ? "created now (hot-reloaded by the running API)" : "set");
 
-  const recommended = ["GEMINI_FALLBACK_MODEL", "DEMO_PHONES"].filter((k) => !file[k]);
+  const recommended = ["GROQ_FALLBACK_MODEL", "DEMO_PHONES"].filter((k) => !file[k]);
   if (recommended.length) record("recommended keys", null, `not set: ${recommended.join(", ")}`);
 
   const mocks = (["MOCK_LLM", "MOCK_VOICE", "MOCK_PAYTM", "MOCK_WHATSAPP"] as const).filter((k) => env[k]);
@@ -118,7 +118,7 @@ async function warm(): Promise<void> {
   if (original?.mockVoice) {
     record("TTS replies", null, "MOCK_VOICE on: the app speaks on-device, nothing to warm");
   } else {
-    // Intents come from the rule parser here (mockLlm) so warming costs no Gemini quota; the
+    // Intents come from the rule parser here (mockLlm) so warming costs no LLM quota; the
     // replies (and their speech) are the same templates either way.
     await localApi("POST", "/dev/mode", { mockLlm: true });
     let audio = 0;
@@ -172,7 +172,7 @@ async function checklist(): Promise<void> {
     console.log("  DEMO_PHONES    not set: every WhatsApp message is mock-sent (set it + re-seed to receive real ones)");
   }
   console.log(`  Sarvam         ${services.sarvam ? `${services.sarvam.mode} · ${services.sarvam.ok ? "🟢" : "🔴"} ${services.sarvam.detail}` : "?"}`);
-  console.log(`  Gemini         ${services.gemini ? `${services.gemini.mode} · ${services.gemini.ok ? "🟢" : "🔴"} ${services.gemini.detail}` : "?"}`);
+  console.log(`  LLM (Groq)     ${services.llm ? `${services.llm.mode} · ${services.llm.ok ? "🟢" : "🔴"} ${services.llm.detail}` : "?"}`);
   if (llm?.order.length) {
     console.log(`                 order: ${llm.order.join(" → ")} → rule parser`);
     for (const m of llm.models) console.log(`                 ${m.model}: ${m.callsToday} calls today by this API process → ~${Math.max(0, 20 - m.callsToday)} of 20/day left (free tier; AI Studio has the real count)`);

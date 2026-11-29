@@ -1,7 +1,7 @@
 /**
- * Quota protection for Gemini (free tier: 5 requests/min and 20/day per model):
+ * Quota protection for the LLM (Groq free tier: ~30 requests/min and ~1,000/day per model):
  *  - a sliding one-minute budget per model (LLM_MAX_PER_MINUTE) and a cooldown after a 429,
- *    so we fail over to GEMINI_FALLBACK_MODEL / the rule parser without spending a request;
+ *    so we fail over to GROQ_FALLBACK_MODEL / the rule parser without spending a request;
  *  - a 10-minute cache of identical prompts, so rehearsals don't burn the daily quota;
  *  - per-model call counters for the IST day (a hint only: they reset when the API restarts).
  */

@@ -30,7 +30,6 @@ import { LanguageProvider } from "@/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../api/queryClient";
 import { COLORS } from "@/theme/tokens";
-import { DemoDataBanner } from "../components/DemoDataBanner";
 import { VoiceAgentProvider } from "@/voice/VoiceAgentProvider";
 
 export default function RootLayout() {
@@ -87,7 +86,6 @@ export default function RootLayout() {
           <Stack.Screen name="vendors" />
           <Stack.Screen name="profile" />
         </Stack>
-        <DemoDataBanner />
       </VoiceAgentProvider>
       </AppProvider>
       </LanguageProvider>

@@ -24,20 +24,19 @@ Owner: **PraDy** (took over mobile from Harshvardhan). Read this and the root `C
 - Money: `₹8,450` (en-IN grouping). Times in Asia/Kolkata.
 
 ## Fixes from the design review (keep them fixed)
-- Customer names must match backend data (Deepak Tiwari, Sunita Devi, Mohanlal Yadav, Suresh Patil, Kavita Joshi, Mehta ji, Priya Nair, …). Never invent names; mock data copies the seed (root `CLAUDE.md` → Demo data).
+- Customer names must match backend data (Deepak Tiwari, Sunita Devi, Mohanlal Yadav, Suresh Patil, Kavita Joshi, Mehta ji, Priya Nair, …). Never invent names. The app has **no built-in mock data**: every screen shows what the API returns.
 - Restock card button says **"Review order"**.
 - An approved suggestion card changes to a **"Sent"** state (with Undo while `undoableUntil` is in the future); it does not just disappear.
 - The snackbar (undo / toast) sits **above the mic** button, never under it.
 
 ## API contract
 - **`docs/api.md` is the contract.** Code against it; don't read backend source to guess shapes.
-- Responses are `{ data }` or `{ error: { code, message } }`. Stub endpoints (regulars, restock, briefing, loan score, reminders) also return `meta: { stub: true }`: same final shape, fixture data. Their fixture ids are placeholders, not database rows.
+- Responses are `{ data }` or `{ error: { code, message } }`. There are no client fixtures and no offline fallback: if the API can't be reached, screens show their error / retry state.
 - Need a new field or endpoint? Ask PraDy (backend) to add it to `docs/api.md` first. Don't edit `docs/api.md` yourself.
 - Socket.IO: same URL as the API, `transports: ["websocket", "polling"]`, `query: { merchantId }`; events `payment:new`, `payment:failed`, `payment:pending`, `proposal:updated`, `khata:updated`. Refetch on reconnect.
 
 ## Env vars (`apps/mobile/.env`, copy from `.env.example`)
-- `EXPO_PUBLIC_API_BASE_URL`: API URL. Phone on Wi-Fi: the LAN URL the API prints (e.g. `http://192.168.1.10:4000`); Android emulator `http://10.0.2.2:4000`; or the cloudflared `https://….trycloudflare.com` URL.
-- `EXPO_PUBLIC_USE_MOCK_API`: `true` = use built-in mock data, never call the API.
+- `EXPO_PUBLIC_API_BASE_URL`: API URL (must be `http(s)://`; empty = the Expo dev server's host on port 4000). Phone on Wi-Fi: the LAN URL the API prints (e.g. `http://192.168.1.10:4000`); Android emulator `http://10.0.2.2:4000`; or the cloudflared `https://….trycloudflare.com` URL.
 - `EXPO_PUBLIC_MERCHANT_ID`: sent as `x-merchant-id`; empty = the API's demo shop.
 - Only `EXPO_PUBLIC_*` vars reach the app, and all of them end up in the bundle: **never** put backend keys (Supabase service role, Paytm, WhatsApp, Gemini, Sarvam) here.
 

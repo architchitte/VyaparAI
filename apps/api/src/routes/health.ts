@@ -41,7 +41,7 @@ healthRouter.get("/health", async (_req, res) => {
     demoMerchantId: env.DEMO_MERCHANT_ID ?? null,
     config: {
       supabase: isSupabaseConfigured(),
-      llm: env.MOCK_LLM ? "mock" : env.GEMINI_API_KEY && env.GEMINI_MODEL ? "live" : "unconfigured",
+      llm: env.MOCK_LLM ? "mock" : env.GROQ_API_KEY && env.GROQ_MODEL ? "live" : "unconfigured",
       voice: env.MOCK_VOICE ? "mock" : env.SARVAM_API_KEY ? "live" : "unconfigured",
       paytm: env.MOCK_PAYTM ? "mock" : env.PAYTM_ENV,
       whatsapp: env.MOCK_WHATSAPP ? "mock" : env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID ? "live" : "unconfigured",
@@ -50,7 +50,7 @@ healthRouter.get("/health", async (_req, res) => {
   }, database.ok ? 200 : 503);
 });
 
-/** Live check of Gemini, Sarvam, Paytm, WhatsApp and the DB (mock or real), cached 30 s. */
+/** Live check of the LLM (Groq), Sarvam, Paytm, WhatsApp and the DB (mock or real), cached 30 s. */
 healthRouter.get("/health/full", async (req, res) => {
   ok(res, await fullHealth(req.query.refresh === "true"));
 });

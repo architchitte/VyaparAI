@@ -1,6 +1,6 @@
 /**
  * Evening voice briefing (feature 6). Numbers: facts.ts (reuses home / khata / proposals / restock).
- * Wording: spoken.ts (Gemini template + code-filled placeholders, fixed fallback). Cached per merchant +
+ * Wording: spoken.ts (the LLM template + code-filled placeholders, fixed fallback). Cached per merchant +
  * IST date in `briefings`; rebuilt on ?refresh=true, or when older than 30 min during shop hours.
  * Read-only towards the shop: it never creates proposals, sends or spends anything.
  */

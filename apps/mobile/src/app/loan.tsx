@@ -11,7 +11,6 @@ import {
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
-import { isDemoEndpoint, useDemoData } from "@/api/client";
 import { useLoanScore } from "@/api/hooks";
 import type { LoanFactor } from "@/api/types";
 import { EditorialCard, SubScreenHeader } from "@/components/EditorialUI";
@@ -152,8 +151,6 @@ export default function LoanScreen() {
   const insets = useSafeAreaInsets();
   const { t, isHindi } = useTranslation();
   const loanQuery = useLoanScore();
-  const demoGlobal = useDemoData();
-  const isDemo = demoGlobal || isDemoEndpoint("/loan-score");
 
   const data = loanQuery.data;
 
@@ -187,7 +184,6 @@ export default function LoanScreen() {
         title={t.loan.title}
         subtitle={t.loan.subtitle}
         onBack={handleBack}
-        right={isDemo ? <Chip label={t.home.demoDataBadge} tone="saffron" /> : undefined}
       />
 
       <ScrollView

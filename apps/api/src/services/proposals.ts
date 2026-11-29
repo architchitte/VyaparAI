@@ -156,6 +156,11 @@ export type CreateProposalInput = {
   priority?: number;
   /** "merchant" when the merchant's own tap creates it (e.g. "Yaad dilao"); default "agent". */
   createdBy?: "agent" | "merchant";
+  /**
+   * Merchant only (udhaar_reminder, restock_order): don't treat a SENT one as a duplicate (the
+   * merchant asked for this reminder / order). Pending / approved ones still dedupe.
+   */
+  allowResend?: boolean;
 };
 
 /** The ONLY way AI / job code may create an action. Always starts as "pending".
@@ -183,8 +188,11 @@ export async function createProposalWithMeta(input: CreateProposalInput): Promis
     }
 
     const isFestive = input.type === "restock_order" && payload.festival !== null && payload.festival !== undefined;
+    const resend = input.type === "udhaar_reminder" && input.allowResend === true && input.createdBy === "merchant";
     const customerStatusCond =
-      input.type === "udhaar_reminder"
+      resend
+        ? tx`p.status in ('pending', 'approved')`
+        : input.type === "udhaar_reminder"
         ? tx`(p.status in ('pending', 'approved') or (p.status = 'sent' and coalesce(p.executed_at, p.created_at) > now() - interval '7 days'))`
         : tx`p.status in ('pending', 'approved', 'sent')`;
 
@@ -210,7 +218,11 @@ export async function createProposalWithMeta(input: CreateProposalInput): Promis
         where p.merchant_id = ${input.merchantId}
           and p.supplier_id = ${input.supplierId}
           and p.type = ${input.type}
-          and p.status in ('pending', 'approved', 'sent')
+          and ${
+            input.allowResend === true && input.createdBy === "merchant"
+              ? tx`p.status in ('pending', 'approved')`
+              : tx`p.status in ('pending', 'approved', 'sent')`
+          }
           ${
             input.type === "restock_order"
               ? isFestive

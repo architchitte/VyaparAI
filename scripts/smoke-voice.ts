@@ -15,7 +15,7 @@ import { adminHeaders } from "./lib/envFile";
 
 const args = process.argv.slice(2);
 const BASE = (args.find((a) => !a.startsWith("--")) ?? process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
-/** --pace=13 waits 13 s between commands (Gemini free tier: 5 requests/minute). */
+/** --pace=13 waits 13 s between commands (Groq free tier: ~30 requests/minute; the API guard defaults to 25). */
 const PACE_MS = Number(args.find((a) => a.startsWith("--pace="))?.split("=")[1] ?? 0) * 1000;
 const pause = () => (PACE_MS ? new Promise((r) => setTimeout(r, PACE_MS)) : Promise.resolve());
 
@@ -174,7 +174,7 @@ async function main(): Promise<void> {
   if (audio) console.log(`\nAudio command: stt ${audio.sttMs} ms · llm ${audio.llmMs} ms · action ${audio.actionMs} ms · tts ${audio.ttsMs} ms · total ${audio.totalMs} ms`);
   console.log(`Average timings over ${allTimings.length} commands: stt ${avg("sttMs")} ms · llm ${avg("llmMs")} ms · action ${avg("actionMs")} ms · tts ${avg("ttsMs")} ms · total ${avg("totalMs")} ms (max ${max} ms, ${under4}/${allTimings.length} under 4 s)`);
   const llmCount = rows.filter((r) => r.source === "llm").length;
-  console.log(`Intent source: ${llmCount} from Gemini, ${rows.filter((r) => r.source.startsWith("fallback")).length} from the rule parser`);
+  console.log(`Intent source: ${llmCount} from the LLM (Groq), ${rows.filter((r) => r.source.startsWith("fallback")).length} from the rule parser`);
 
   const failed = rows.filter((r) => !r.ok);
   console.log(`\n${rows.length - failed.length} passed, ${failed.length} failed`);

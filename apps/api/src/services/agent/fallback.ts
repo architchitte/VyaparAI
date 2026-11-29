@@ -1,5 +1,5 @@
 /**
- * Rule-based intent parser (no LLM) for the 3 demo-critical phrases, used when Gemini fails,
+ * Rule-based intent parser (no LLM) for the 3 demo-critical phrases, used when the LLM fails,
  * times out, is rate-limited, or MOCK_LLM=true:
  *   "Suresh ka 200 udhaar likh do" / "Suresh ne 500 de diye" / "Sureshla don sho udhari lihi"
  *   "500 aaya kya?" / "paanch sau aaye kya"
@@ -52,6 +52,8 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const STOCK_WORD = /\b(stock|stok)\b/;
 const STOCK_ADJUST_VERBS = /\b(kar|karde|kardo|karna|set|update|adjust|bana|banao|rakh|rakho|badha|ghata|jod)\b/;
+/** "Vedant ko reminder bhejo" / "yaad dilao" / Marathi "aathvan kara" / "message bhejo" (+ name). */
+const REMIND_WORDS = /\b(remind(er)?|reminder|rimaind[ae]r|yaad\s+dil(a|aa)(o|na|do|iye|ao)?|yad\s+dil(a|aa)(o|na|do)?|aathvan|athvan|athavan|aatvan|message\s+(bhej|bhejo|bhej\s+do|pathva|pathav)|(whatsapp|vhatsaip|vhatsap)\s+(bhej|bhejo|kar|karo|pathva))\b/;
 const CASH_SALE_WORDS = /\b(cash|nagad|nakad|galla)\b/;
 const SOLD_WORDS = /\b(bik[aei]|bech[aei]|sold)\b/;
 const UNIT_IN_TEXT = /\b(kilo|kg|kilogram|litre|liter|l|packet|pack|pouch|piece|pcs|pc|bottle|roll|tray|bag)\b/;
@@ -61,6 +63,12 @@ export function parseIntentFallback(text: string): Intent {
   const latin = toLatinKey(text);
   const amount = parseAmount(text);
   const language = detectLanguage(latin);
+
+  // Udhaar reminder by voice ("Deepak ko reminder bhejo"): before khata_entry, which "udhaar" would match
+  if (REMIND_WORDS.test(latin) && amount === undefined) {
+    const name = extractName(latin);
+    return { intent: "udhaar_reminder", ...(name ? { customerName: capitalize(name) } : {}), language, confidence: 0.7 };
+  }
 
   // Cash sale with items ("2 kilo chawal aur 1 tel cash mein bika") — must run before sales_query
   if ((CASH_SALE_WORDS.test(latin) || (UNIT_IN_TEXT.test(latin) && SOLD_WORDS.test(latin))) && !/\budh?ar\b/.test(latin)) {
@@ -124,7 +132,7 @@ export function parseIntentFallback(text: string): Intent {
   }
 
   // Beyond the 3 critical phrases: cheap rules for the other example questions, so the demo
-  // still works when Gemini is slow or out of quota.
+  // still works when the LLM is slow or out of quota.
   if (RESTOCK_WORDS.test(latin)) return { intent: "restock_query", language, confidence: 0.6 };
   if (REGULARS_WORDS.test(latin)) return { intent: "regulars_query", language, confidence: 0.6 };
   if (BRIEFING_WORDS.test(latin)) return { intent: "briefing", language, confidence: 0.6 };

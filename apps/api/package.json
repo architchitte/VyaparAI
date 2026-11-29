@@ -32,7 +32,6 @@
     "test": "tsx --test src/services/restock/engine.test.ts src/services/loanScore/scorecard.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^3.6.1",
     "@supabase/supabase-js": "^2.119.2",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

@@ -8,7 +8,8 @@ The Expo SDK 58 app lives in `apps/mobile`. It opens in Expo Go on a phone and u
 - `AgentOrb` (react-native-reanimated + react-native-svg): breathes when idle, scales with mic metering, rotating gradient ring while thinking, pulses while the reply plays.
 - Feed cards (newest first): user bubble, AI reply (replay), khata draft (confirm / edit / cancel + undo snackbar), payment check, cash-sale draft (`inventory_cash_sale` → editable qty → `POST /inventory/cash-sale` → Undo → `POST /inventory/cash-sale/:saleId/undo`), summary, live payment (socket `payment:new`, soundbox voice "{amount} rupaye aaye"). `stock_query` / `ask` show the reply text + audio.
 - Quick chips send text: "Aaj ki bikri", "₹500 aaya kya?", "Stock update", "Udhaar likho".
-- Fixtures cover `/inventory`, `/inventory/cash-sale`, its undo, `/vendors`, `/profile` (the last two are placeholder shapes until docs/api.md defines them).
+- Voice yes/no for drafts: while a khata or cash-sale draft waits, a short spoken or typed reply confirms or cancels the newest one (`src/voice/confirmPhrases.ts`: "haan", "save karo", "theek hai", "ho", "barobar", "हाँ सेव करो" / "nahi", "cancel", "save mat karo", "nako", "रद्द करो"). It only counts when every word is a yes/no word or filler and there is no number, so "haan 200 aur likho" or "kaun customer nahi aa raha" stay new commands. Typed replies never reach the API; spoken ones use the STT transcript from `/voice/command`. Not while saving, editing or picking a customer.
+- Voice udhaar reminder: "Vedant ko reminder bhejo" / "Deepak ko yaad dilao" / "Vedantla aathvan kara" → `ReminderDraftCard` (name, ₹ due) → **हाँ, भेजो** or a spoken "haan, bhejo" → `POST /khata/:customerId/remind` → "भेजा ✓" + Undo while the WhatsApp waits (20 s). Every tap / "haan" sends a fresh reminder (no 7-day block for manual sends).
 
 ## Run on Windows PowerShell
 
@@ -35,11 +36,10 @@ npx expo-doctor
 | Variable | Purpose |
 | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | REST and Socket.IO URL, including scheme and port. Set to the PC LAN URL for a physical phone. |
-| `EXPO_PUBLIC_USE_MOCK_API` | `true` serves built-in fixtures without API requests or socket connection. |
 | `EXPO_PUBLIC_MERCHANT_ID` | Optional UUID passed in `x-merchant-id`. Empty uses the API's demo merchant. |
 | `EXPO_PUBLIC_DEMO_DATE` | Optional `YYYY-MM-DD` demo date in Asia/Kolkata. |
 
-All `EXPO_PUBLIC_*` values are visible in the app bundle. Do not put backend keys here. When a network failure causes fixture fallback, a small **Demo data** banner stays visible. HTTP validation or server errors still appear as errors. A fixture response never proves that an action reached the backend.
+All `EXPO_PUBLIC_*` values are visible in the app bundle. Do not put backend keys here. The app has no built-in mock data and no offline fallback: every screen shows live API data, and a network or server failure shows the screen's error / retry state. `EXPO_PUBLIC_API_BASE_URL` must be an `http(s)://` API URL; left empty, the app uses the Expo dev server's host on port 4000.
 
 ## Structure
 
@@ -48,7 +48,7 @@ All `EXPO_PUBLIC_*` values are visible in the app bundle. Do not put backend key
 | `src/app/(tabs)/` | Home, Khata, Speak, Suggestions, Stock tabs and custom raised microphone bar. |
 | `src/app/` | Full-screen voice, payment check, customer ledger, regulars, restock, briefing, loan, audit and hidden dev routes. |
 | `src/api/client.ts`, `endpoints.ts`, `types.ts` | Fetch transport, typed endpoint functions, API contract shapes. |
-| `src/api/fixtures/`, `hooks/`, `live.ts` | Demo data, React Query hooks, and Socket.IO cache invalidation. |
+| `src/api/hooks/`, `live.ts` | React Query hooks and Socket.IO cache invalidation. |
 | `src/components/` | Shared visual elements and retained editorial screen components. |
 | `src/i18n/`, `src/theme/` | Hindi/English dictionary and language context, colors, spacing, radii, typography. |
 | `src/context/` | App state and single live-event hook connection. |
@@ -59,7 +59,7 @@ Sub-screens follow merchant-control safeguards: `/regulars` submits draft win-ba
 
 ## Demo-day diagnostics
 
-Long-press the Home greeting/title to open `/dev`. It shows the configured API URL, mock/demo state, Socket.IO status, `/health`, and a list of endpoint calls. Enter input as JSON with `params`, `query`, or `body`, for example `{"query":{"amount":50,"minutes":10}}`. Tap **Check** for `/health`, then tap a single endpoint to see its response JSON and demo provenance. Write actions are marked and require an additional confirmation when using the live API. They may create ledger entries, proposals, payment links, or queue messages, so use test data.
+Long-press the Home greeting/title to open `/dev`. It shows the configured API URL, Socket.IO status, `/health`, and a list of endpoint calls. Enter input as JSON with `params`, `query`, or `body`, for example `{"query":{"amount":50,"minutes":10}}`. Tap **Check** for `/health`, then tap a single endpoint to see its response JSON. Write actions are marked and require an additional confirmation. They may create ledger entries, proposals, payment links, or queue messages, so use test data.
 
 The five tab routes and `/voice`, `/payment-check`, `/customer/[id]`, `/regulars`, `/restock`, `/briefing`, `/loan`, and `/dev` can be checked in Expo Go. A successful local Expo web render or export checks packaging but does not establish that the app opened on a particular phone; verify that on the device by scanning the QR code.
 
@@ -71,7 +71,7 @@ The five tab routes and `/voice`, `/payment-check`, `/customer/[id]`, `/regulars
 - After approve the card stays in Pending as **भेजा ✓** with Undo while `undoableUntil` is in the future (10 min); the top-bar badge follows socket `proposal:updated`. Haptics on approve, light haptic on each stepper tap. API errors are shown through `utils/errors.ts` (`friendlyError`): business messages from the API pass through, network / 5xx fall back to a screen string.
 - 7 PM summary: socket `summary:ready { text }` (or opening the app after 19:00 IST when today's `GET /briefing/today` exists and wasn't seen: `AsyncStorage` `vyaparai:summary_seen_date`) puts one highlighted saffron summary card at the top of the Home feed with a **सुनें** play button (`GET /briefing/today/audio`, on-device speech fallback) and shows the in-app banner **"आज का हिसाब तैयार है"** (tap to dismiss).
 
-Inside `/dev` (long-press the Home title), you can toggle **Use demo data** (`AsyncStorage` persisted offline fixture backup), toggle **Soundbox voice**, and update the **API Base URL** at runtime without rebuilding.
+Inside `/dev` (long-press the Home title), you can toggle **Soundbox voice** and update the **API Base URL** at runtime without rebuilding.
 
 ## Demo flow
 
@@ -97,4 +97,4 @@ npx eas-cli login
 npx eas-cli build -p android --profile preview
 ```
 
-Install the generated `.apk` directly on the Android demo phone. Use `/dev` inside the installed APK to switch the **API Base URL** or enable **Use demo data** if Wi-Fi/tunnel drops.
+Install the generated `.apk` directly on the Android demo phone. Use `/dev` inside the installed APK to switch the **API Base URL** if Wi-Fi/tunnel drops.

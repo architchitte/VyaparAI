@@ -1,7 +1,7 @@
 /**
  * P4 end-to-end: evening briefing + loan readiness score, against a RUNNING API on freshly seeded data:
  *   npm run seed -- --reset
- *   npm run dev:api:mock            (or npm run dev:api for real Gemini + Sarvam audio)
+ *   npm run dev:api:mock            (or npm run dev:api for real Groq + Sarvam audio)
  *   npm run smoke:p4
  * Writes only briefings / loan_scores rows (+ their audit rows); the demo data itself is unchanged.
  */

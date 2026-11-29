@@ -11,7 +11,7 @@ import { useTranslation } from "@/i18n";
 import { COLORS, FONTS, RADII, SPACING } from "@/theme/tokens";
 import { formatINR } from "@/utils/format";
 import { hapticSuccess } from "@/utils/haptics";
-import { useVoiceAgent } from "./VoiceAgentProvider";
+import { useDraftVoiceReply, useVoiceAgent } from "./VoiceAgentProvider";
 
 type Phase = "draft" | "saved" | "undone" | "cancelled";
 
@@ -84,6 +84,10 @@ export function KhataDraftCard({ res, onCancel }: { res: VoiceCommandResponse; o
     }
   };
 
+  const cancelDraft = () => { setPhase("cancelled"); onCancel(); };
+  // "Haan, save karo" / "nahi" by voice; not while saving, editing or picking a customer
+  useDraftVoiceReply(phase === "draft" && !exceeds && !addKhata.isPending && !editOpen && !pickerOpen, save, cancelDraft);
+
   const title = { fontFamily: isHindi ? FONTS.hindiBold : FONTS.bold };
 
   return (
@@ -139,7 +143,7 @@ export function KhataDraftCard({ res, onCancel }: { res: VoiceCommandResponse; o
               onPress={() => void save()} style={{ flex: 1.4, width: "auto" }} />
           </View>
           <View style={styles.center}>
-            <TextLink title={t.speak.wrongCancel} onPress={() => { setPhase("cancelled"); onCancel(); }} />
+            <TextLink title={t.speak.wrongCancel} onPress={cancelDraft} />
           </View>
         </>
       ) : (

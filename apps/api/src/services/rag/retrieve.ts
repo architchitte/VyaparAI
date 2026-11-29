@@ -3,6 +3,7 @@
  * plus a fresh SQL "exact facts" snapshot for zero-hallucination numeric grounding.
  */
 import { getDb } from "../../lib/db";
+import { toLatinKey } from "../names";
 import { embedQuery, toPgVector } from "../../lib/embeddings";
 import type { MerchantContext } from "../../lib/merchant";
 import { istDate, startOfToday } from "../../lib/time";
@@ -61,19 +62,22 @@ const STOP_TOKENS = new Set([
 ]);
 
 function queryTokens(question: string): string[] {
-  return [...new Set(
-    question
+  const words = (text: string) =>
+    text
       .toLowerCase()
       .replace(/[^a-z0-9\u0900-\u097f\s]/g, " ")
       .split(/\s+/)
-      .filter((w) => w.length >= 2 && !STOP_TOKENS.has(w)),
-  )].slice(0, 6);
+      .filter((w) => w.length >= 2 && !STOP_TOKENS.has(w));
+  // Documents are mostly Latin ("Suresh Patil"); a Devanagari question also searches its
+  // transliteration ("सुरेश" → "suresh"), since there are no embeddings to bridge scripts.
+  const latin = /[\u0900-\u097f]/.test(question) ? words(toLatinKey(question)) : [];
+  return [...new Set([...words(question), ...latin])].slice(0, 8);
 }
 
 /**
- * Embed the question and retrieve top-K docs via match_rag_documents(merchant_id, ...).
- * Falls back cleanly to merchant-scoped keyword search when embeddings are skipped (MOCK_LLM=true)
- * or pgvector returns nothing yet.
+ * Retrieve top-K docs. With an embedding provider: pgvector match_rag_documents(merchant_id, ...).
+ * Without one (current setup, see lib/embeddings.ts) or when pgvector returns nothing: the
+ * merchant-scoped keyword search below.
  */
 export async function retrieveRagDocs(merchantId: string, query: string, k = 8): Promise<RetrievedDoc[]> {
   const db = getDb();

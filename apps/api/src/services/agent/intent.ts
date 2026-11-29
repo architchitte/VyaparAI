@@ -1,5 +1,5 @@
 /**
- * Intent extraction: Gemini (structured JSON via lib/llm generateJson) with a rule-based
+ * Intent extraction: the LLM (structured JSON via lib/llm generateJson) with a rule-based
  * fallback for the demo-critical phrases when the LLM fails, times out or MOCK_LLM=true.
  */
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { parseAmount } from "./numbers";
 export const INTENTS = [
   "khata_entry", "payment_check", "khata_query", "sales_query",
   "restock_query", "regulars_query", "briefing",
-  "inventory_cash_sale", "stock_query", "stock_adjust", "ask",
+  "inventory_cash_sale", "stock_query", "stock_adjust", "udhaar_reminder", "ask",
   "unknown",
 ] as const;
 
@@ -72,6 +72,8 @@ Intents:
 - inventory_cash_sale: items sold in cash ("2 kilo chawal aur 1 tel cash mein bika"). Populate items [{ itemName, qty, unit }].
 - stock_query: check stock level of a specific item ("chawal ka stock kitna hai"). Set itemName.
 - stock_adjust: set / adjust stock quantity for an item ("chawal ka stock 20 kilo kar do"). Set itemName and amount = target quantity.
+- udhaar_reminder: send a customer a WhatsApp reminder about their udhaar ("Vedant ko reminder bhejo",
+  "Deepak ko yaad dilao", "Vedantla aathvan kara"). Set customerName.
 - ask: general question about the shop (low stock list, dues summary, vendors, business Q&A).
 - unknown: anything else.
 
@@ -102,6 +104,8 @@ Examples:
 "chawal ka stock kitna hai" → {"intent":"stock_query","itemName":"chawal","language":"hi","confidence":0.95}
 "chawal ka stock 20 kilo kar do" → {"intent":"stock_adjust","itemName":"chawal","amount":20,"language":"hi","confidence":0.95}
 "Mehta ji kab aaye the?" → {"intent":"ask","language":"hi","confidence":0.95}
+"Deepak ko udhaar ka reminder bhejo" → {"intent":"udhaar_reminder","customerName":"Deepak","language":"hi","confidence":0.95}
+"Vedant ko yaad dilao" → {"intent":"udhaar_reminder","customerName":"Vedant","language":"hi","confidence":0.9}
 "kaunse items low stock hain?" → {"intent":"ask","language":"hi","confidence":0.9}`;
 
 function clean(raw: z.infer<typeof intentSchema>, text: string): Intent {
@@ -123,15 +127,15 @@ function clean(raw: z.infer<typeof intentSchema>, text: string): Intent {
 }
 
 /**
- * When the rule parser already recognised the phrase, Gemini gets only this long before we
- * answer with the rules (keeps the voice loop under ~4 s even when Gemini is slow).
+ * When the rule parser already recognised the phrase, the LLM gets only this long before we
+ * answer with the rules (keeps the voice loop under ~4 s even when the LLM is slow).
  */
 const FAST_PATH_MS = 2000;
 
 /**
  * Fast models sometimes drop a field ("Suresh ne 500 de diye" → payment, no name/amount).
  * When the rules agree on the intent, fill the gaps from them; the rules read these values
- * straight from the text, so nothing is invented. If Gemini says "unknown" but the rules
+ * straight from the text, so nothing is invented. If the LLM says "unknown" but the rules
  * recognised the phrase, trust the rules.
  */
 function mergeWithRules(llm: Intent, rules: Intent): Intent {
@@ -150,9 +154,9 @@ function mergeWithRules(llm: Intent, rules: Intent): Intent {
 type LlmOutcome = { ok: true; intent: Intent } | { ok: false; error: NonNullable<IntentResult["llmError"]> };
 
 /**
- * Gemini and the rule parser run side by side:
- *  - rules recognised the phrase → use Gemini if it answers within FAST_PATH_MS, else the rules;
- *  - rules did not → wait for Gemini (up to LLM_TIMEOUT_MS), else "unknown".
+ * The LLM and the rule parser run side by side:
+ *  - rules recognised the phrase → use the LLM if it answers within FAST_PATH_MS, else the rules;
+ *  - rules did not → wait for the LLM (up to LLM_TIMEOUT_MS), else "unknown".
  */
 export async function extractIntent(text: string): Promise<IntentResult> {
   const rules = parseIntentFallback(text);
@@ -163,7 +167,7 @@ export async function extractIntent(text: string): Promise<IntentResult> {
     `Shopkeeper said: "${text.replace(/"/g, "'")}"`,
     intentSchema,
     SYSTEM_INSTRUCTION,
-    { thinking: env.GEMINI_THINKING, timeoutMs: LLM_TIMEOUT_MS },
+    { thinking: env.LLM_THINKING, timeoutMs: LLM_TIMEOUT_MS },
   ).then(
     (raw): LlmOutcome => ({ ok: true, intent: clean(raw, text) }),
     (err): LlmOutcome => ({
@@ -179,7 +183,7 @@ export async function extractIntent(text: string): Promise<IntentResult> {
     : await Promise.race([
         llm,
         new Promise<LlmOutcome>((resolve) =>
-          setTimeout(() => resolve({ ok: false, error: { kind: "slow", message: `Gemini took over ${FAST_PATH_MS} ms; used the rule parser` } }), FAST_PATH_MS),
+          setTimeout(() => resolve({ ok: false, error: { kind: "slow", message: `LLM took over ${FAST_PATH_MS} ms; used the rule parser` } }), FAST_PATH_MS),
         ),
       ]);
 

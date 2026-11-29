@@ -12,7 +12,7 @@ const KEYS: Record<string, string> = {
   paytm: "mockPaytm", mockpaytm: "mockPaytm",
   whatsapp: "mockWhatsapp", wa: "mockWhatsapp", mockwhatsapp: "mockWhatsapp",
   voice: "mockVoice", sarvam: "mockVoice", mockvoice: "mockVoice",
-  llm: "mockLlm", gemini: "mockLlm", mockllm: "mockLlm",
+  llm: "mockLlm", groq: "mockLlm", gemini: "mockLlm", mockllm: "mockLlm",
 };
 const VALUES: Record<string, boolean> = { mock: true, true: true, on: true, real: false, live: false, false: false, off: false };
 

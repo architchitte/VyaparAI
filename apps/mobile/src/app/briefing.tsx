@@ -11,13 +11,12 @@ import {
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from "expo-audio";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, isDemoEndpoint, useDemoData } from "@/api/client";
+import { api } from "@/api/client";
 import { useBriefing } from "@/api/hooks";
 import type { BriefingPoint, BriefingResponse } from "@/api/types";
 import { EditorialCard, SubScreenHeader } from "@/components/EditorialUI";
 import {
   BilingualLabel,
-  Chip,
   EmptyState,
   ErrorState,
   Skeleton,
@@ -115,8 +114,6 @@ export default function BriefingScreen() {
 
   const briefingQuery = useBriefing();
   const data = briefingQuery.data;
-  const demoGlobal = useDemoData();
-  const isDemo = demoGlobal || isDemoEndpoint("/briefing/today");
 
   const player = useAudioPlayer(null, { updateInterval: 200 });
   const playerStatus = useAudioPlayerStatus(player);
@@ -245,7 +242,6 @@ export default function BriefingScreen() {
         title={t.briefing.title}
         subtitle={t.briefing.subtitle}
         onBack={handleBack}
-        right={isDemo ? <Chip label={t.home.demoDataBadge} tone="saffron" /> : undefined}
       />
 
       <ScrollView

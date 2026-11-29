@@ -38,15 +38,16 @@ const envSchema = z.object({
   // Direct Postgres URL (Supabase session pooler) for scripts/migrations
   DATABASE_URL: optionalString,
 
-  // LLM (Google Gemini) + voice (Sarvam AI)
-  GEMINI_API_KEY: optionalString,
-  GEMINI_MODEL: optionalString,
-  /** Second Flash-class model tried once when GEMINI_MODEL is rate-limited, slow or failing. */
-  GEMINI_FALLBACK_MODEL: optionalString,
-  /** Local guard: at most this many Gemini calls per minute per model (free tier: 5). */
-  LLM_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(5),
-  /** Thinking level for fast parsing calls (voice intents). "minimal" is the fastest. */
-  GEMINI_THINKING: z.enum(["minimal", "low", "medium", "high"]).default("low"),
+  // LLM (Groq, OpenAI-compatible) + voice (Sarvam AI)
+  GROQ_API_KEY: optionalString,
+  /** Groq model ID (console.groq.com/docs/models), e.g. openai/gpt-oss-20b. Never hardcoded. */
+  GROQ_MODEL: optionalString,
+  /** Second model tried once when GROQ_MODEL is rate-limited, slow or failing. */
+  GROQ_FALLBACK_MODEL: optionalString,
+  /** Local guard: at most this many LLM calls per minute per model (Groq free tier: 30). */
+  LLM_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(25),
+  /** Reasoning effort for fast parsing calls (voice intents); "minimal" = "low" on gpt-oss. */
+  LLM_THINKING: z.enum(["minimal", "low", "medium", "high"]).default("low"),
   SARVAM_API_KEY: optionalString,
   TTS_PROVIDER: z
     .enum(["elevenlabs", "sarvam", ""])

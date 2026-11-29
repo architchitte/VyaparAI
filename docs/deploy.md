@@ -36,7 +36,7 @@ Render → service → **Environment**. Copy from your local `apps/api/.env` (ne
 | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | as local |
 | `DATABASE_URL` | session pooler URL, as local. Each instance opens 5 connections; the pooler allows 15 in total, so **stop the local API** while the Render one is the demo API |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_THINKING` | as local |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `LLM_THINKING`, `LLM_MAX_PER_MINUTE` | as local |
 | `SARVAM_API_KEY` | as local |
 | `PAYTM_MID`, `PAYTM_KEY`, `PAYTM_ENV=staging` | as local. Paste `PAYTM_KEY` **without** quotes in the Render UI (the quotes are only a dotenv thing) |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `DEMO_PHONES`, `SEND_DELAY_SECONDS` | as local |

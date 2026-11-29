@@ -41,6 +41,5 @@ export const API_BASE_URL: string = (() => {
 /** Optional fixed "today" for demos (YYYY-MM-DD, Asia/Kolkata). */
 export const DEMO_DATE: string | undefined = process.env.EXPO_PUBLIC_DEMO_DATE || undefined;
 
-/** Public bundle flags. Never place backend credentials in EXPO_PUBLIC_* values. */
-export const USE_MOCK_API = process.env.EXPO_PUBLIC_USE_MOCK_API === "true";
+/** Public bundle values. Never place backend credentials in EXPO_PUBLIC_* values. */
 export const MERCHANT_ID = process.env.EXPO_PUBLIC_MERCHANT_ID?.trim() || null;

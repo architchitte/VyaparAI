@@ -24,6 +24,7 @@ import {
   useUndoKhataEntry,
   useUndoProposal,
 } from "@/api/hooks";
+import { friendlyError } from "@/utils/errors";
 import { queryClient } from "@/api/queryClient";
 import type { CustomerCandidate, KhataCustomerDue, KhataOverview } from "@/api/types";
 import {
@@ -107,21 +108,15 @@ const KhataCustomerRow = memo(function KhataCustomerRow({
         <Amount value={customer.balance} variant="out" size={18} />
         <Pressable
           onPress={() => onRemind(customer)}
-          disabled={remindedToday || isBusy}
+          // Every tap sends a fresh reminder (even if one went today); only blocked while sending
+          disabled={isBusy}
           accessibilityLabel={waAccessibilityLabel}
-          style={({ pressed }) => [
-            styles.waBtn,
-            remindedToday && styles.waBtnDisabled,
-            pressed && !remindedToday && styles.pressedSurface,
-          ]}
+          style={({ pressed }) => [styles.waBtn, pressed && styles.pressedSurface]}
         >
           {isBusy ? (
             <ActivityIndicator size="small" color={COLORS.primary} />
           ) : (
-            <ChatBubbleIcon
-              size={18}
-              color={remindedToday ? COLORS.inkMuted : COLORS.primary}
-            />
+            <ChatBubbleIcon size={18} color={COLORS.primary} />
           )}
         </Pressable>
       </View>
@@ -237,7 +232,7 @@ export default function KhataScreen() {
       bumpDataVersion();
       await load(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.khata.remindError);
+      setError(friendlyError(err, t.khata.remindError));
     } finally {
       setRemindingCustomerId(null);
     }

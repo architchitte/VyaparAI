@@ -19,6 +19,7 @@ import {
   useUndoKhataEntry,
   useUndoProposal,
 } from "@/api/hooks";
+import { friendlyError } from "@/utils/errors";
 import type { CustomerKhataDetail, KhataEntryView, PaymentLinkResponse } from "@/api/types";
 import {
   EditorialBadge,
@@ -255,7 +256,7 @@ export default function CustomerKhataDetailScreen({
       });
       bumpDataVersion();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.khataDetail.remindError);
+      setError(friendlyError(err, t.khataDetail.remindError));
     }
   };
 

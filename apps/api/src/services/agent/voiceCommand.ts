@@ -1,5 +1,5 @@
 /**
- * One voice command: audio → Sarvam STT → Gemini intent → services → reply template → Sarvam TTS.
+ * One voice command: audio → Sarvam STT → the LLM intent → services → reply template → Sarvam TTS.
  * Typed / MOCK_VOICE input skips STT. TTS failures never fail the command (the app can use
  * on-device speech instead).
  */
@@ -67,7 +67,7 @@ export async function runVoiceCommand(merchant: MerchantContext, input: VoiceInp
   }
   if (!input.audio && !transcript) throw badRequest("AUDIO_OR_TEXT_REQUIRED", "Send an 'audio' file or a 'text' field");
 
-  // 2) Text → intent (Gemini, falling back to rules)
+  // 2) Text → intent (the LLM, falling back to rules)
   let intent: Intent;
   let intentSource: "llm" | "fallback" = "fallback";
   let llmError: VoiceCommandResponse["llmError"];

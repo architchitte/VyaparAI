@@ -81,6 +81,14 @@ export type AgentResult =
       answer: string;
       sources: Array<{ type: string; title: string }>;
     }
+  | {
+      /** Voice "Vedant ko reminder bhejo": read-only draft; the app calls POST /khata/:customerId/remind after "haan". */
+      kind: "reminder_draft";
+      customer: { customerId: string; name: string };
+      balance: number;
+      daysOverdue: number;
+      candidates: Omit<CustomerCandidate, "score">[];
+    }
   | { kind: "navigate"; screen: NavigateTo }
   | { kind: "unknown" };
 
@@ -171,6 +179,28 @@ async function handleKhataQuery(merchant: MerchantContext, intent: Intent): Prom
     reply: khata.balance > 0
       ? r.khataBalance({ name: best.name, amount: khata.balance, days: khata.daysOverdue })
       : r.khataClear({ name: best.name }),
+  };
+}
+
+/** "Vedant ko reminder bhejo": who + how much, as a draft. Nothing is sent here (handle.ts is read-only). */
+async function handleReminder(merchant: MerchantContext, intent: Intent): Promise<AgentOutcome> {
+  const r = replies(intent.language);
+  if (!intent.customerName) return { result: { kind: "needs_input", missing: "customer" }, reply: r.askName() };
+  const candidates = await searchCustomers(merchant.id, intent.customerName);
+  const best = candidates[0];
+  if (!best) return { result: { kind: "customer_not_found", spokenName: intent.customerName }, reply: r.newCustomer() };
+  const khata = await getCustomerDue(merchant.id, best.customerId);
+  const customer = { customerId: best.customerId, name: best.name };
+  if (khata.balance <= 0) {
+    return {
+      result: { kind: "khata_balance", customer, balance: khata.balance, daysOverdue: khata.daysOverdue, candidates: candidates.map(strip) },
+      reply: r.khataClear({ name: best.name }),
+    };
+  }
+  if (!best.phone) return { result: { kind: "unknown" }, reply: r.reminderNoPhone({ name: best.name }) };
+  return {
+    result: { kind: "reminder_draft", customer, balance: khata.balance, daysOverdue: khata.daysOverdue, candidates: candidates.map(strip) },
+    reply: r.reminderConfirm({ name: best.name, amount: khata.balance }),
   };
 }
 
@@ -372,6 +402,7 @@ export async function handleIntent(merchant: MerchantContext, intent: Intent, tr
     case "inventory_cash_sale": return handleInventoryCashSale(merchant, intent, transcript);
     case "stock_query": return handleStockQuery(merchant, intent, transcript);
     case "stock_adjust": return handleStockAdjust(merchant, intent, transcript);
+    case "udhaar_reminder": return handleReminder(merchant, intent);
     case "ask": return handleAsk(merchant, intent, transcript);
     default: return { result: { kind: "unknown" }, reply: r.unknown() };
   }

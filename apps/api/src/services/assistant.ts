@@ -156,7 +156,7 @@ STRICT RULES:
 
   let answer = "";
   let answerSource: "llm" | "fallback" = "fallback";
-  if (!env.MOCK_LLM && env.GEMINI_API_KEY && env.GEMINI_MODEL) {
+  if (!env.MOCK_LLM && env.GROQ_API_KEY && env.GROQ_MODEL) {
     try {
       const raw = (
         await generateText(userPrompt, systemPrompt, { thinking: "low", timeoutMs: 8000 })

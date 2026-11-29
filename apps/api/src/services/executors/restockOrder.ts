@@ -1,5 +1,5 @@
 /**
- * Restock order to a supplier (festival-aware restock): order message (Gemini words a template,
+ * Restock order to a supplier (festival-aware restock): order message (the LLM words a template,
  * code fills the numbered item list and delivery date; fixed template on LLM error / MOCK_LLM, and the
  * merchant's own text if they edited it) → queued WhatsApp (sent after SEND_DELAY_SECONDS unless
  * undone; DEMO_PHONES allowlist applies) → stock.on_order_qty += qty → proposal "sent".

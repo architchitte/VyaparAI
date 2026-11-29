@@ -1,11 +1,11 @@
 /**
  * Every smoke suite in one go, against the RUNNING API on this machine (npm run dev:api):
  *   npm run smoke:all                 seed → voice, payments, p4, smoke → seed → p2 → seed → p3 → seed
- *   npm run smoke:all -- --live-llm   keep Gemini on (uses ~15 of the 20 free requests/day)
+ *   npm run smoke:all -- --live-llm   keep the real LLM (Groq) on (~15 of ~1,000 free requests/day)
  *   npm run smoke:all -- --no-seed    skip the re-seeds (only if the data is already fresh)
  *
  * No restart needed: the suites switch the API to test mode with the panic switch POST /dev/mode
- * (mock Paytm + mock WhatsApp, mock Gemini unless --live-llm; Sarvam stays as in .env) and the
+ * (mock Paytm + mock WhatsApp, mock LLM unless --live-llm; Sarvam stays as in .env) and the
  * original flags are restored at the end. smoke / p2 / p3 change demo data, so the data is
  * re-seeded after each of them: the demo morning is intact when this finishes. The merchant id never changes.
  */

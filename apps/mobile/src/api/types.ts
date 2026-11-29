@@ -301,6 +301,14 @@ export type AgentResult =
       candidates: CustomerCandidate[];
     }
   | { kind: "khata_total"; totalDue: number; customersWithDues: number }
+  | {
+      /** Voice "Vedant ko reminder bhejo": send with POST /khata/:customerId/remind after "haan". */
+      kind: "reminder_draft";
+      customer: { customerId: string; name: string };
+      balance: number;
+      daysOverdue: number;
+      candidates: CustomerCandidate[];
+    }
   | { kind: "sales"; todaySales: number; changeVsSameWeekdayLastWeek: number | null; todayPaymentsCount: number }
   | { kind: "navigate"; screen: "restock" | "regulars" | "briefing" | "khata" }
   | { kind: "inventory_cash_sale"; draft: CashSaleDraft }

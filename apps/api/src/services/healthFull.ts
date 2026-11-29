@@ -4,7 +4,7 @@
  */
 import { getDb } from "../lib/db";
 import { env } from "../lib/env";
-import { llmStats, pingGemini } from "../lib/llm";
+import { llmStats, pingLlm } from "../lib/llm";
 import { pingPaytm } from "../lib/paytm";
 import { pingSarvam } from "../lib/sarvam";
 import { pingWhatsapp } from "../lib/whatsapp";
@@ -31,8 +31,8 @@ async function pingDb(): Promise<ServiceCheck> {
 }
 
 async function runChecks() {
-  const [gemini, sarvam, paytm, whatsapp, db] = await Promise.all([pingGemini(), pingSarvam(), pingPaytm(), pingWhatsapp(), pingDb()]);
-  const services = { gemini, sarvam, paytm, whatsapp, db };
+  const [llm, sarvam, paytm, whatsapp, db] = await Promise.all([pingLlm(), pingSarvam(), pingPaytm(), pingWhatsapp(), pingDb()]);
+  const services = { llm, sarvam, paytm, whatsapp, db };
   return {
     allOk: Object.values(services).every((s) => s.ok),
     checkedAt: new Date().toISOString(),

@@ -3,11 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   api,
   getApiBaseUrl,
-  getForceDemoMode,
   getMerchantId,
-  isDemoEndpoint,
   setApiBaseUrlOverride,
-  setForceDemoOverride,
 } from "@/api/client";
 import { useLiveEvents } from "@/api/live";
 import { queryClient } from "@/api/queryClient";
@@ -19,7 +16,6 @@ export type { UiLanguage } from "@/i18n/LanguageContext";
 
 const STORAGE_KEYS = {
   apiBaseUrl: "vyaparai:api_base_url",
-  forceDemo: "vyaparai:force_demo",
   soundboxEnabled: "vyaparai:soundbox_enabled",
 } as const;
 
@@ -56,9 +52,6 @@ type AppContextValue = {
   setSoundboxEnabled: (enabled: boolean) => void;
   toggleSoundbox: () => void;
 
-  forceDemo: boolean;
-  setForceDemo: (enabled: boolean) => void;
-
   paymentHandoff: PaymentCheckHandoff | null;
   setPaymentHandoff: (h: PaymentCheckHandoff | null) => void;
 
@@ -80,15 +73,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [soundboxEnabled, setSoundboxEnabledState] = useState(true);
-  const [forceDemo, setForceDemoState] = useState(getForceDemoMode());
   const homeSummaryQuery = useHomeSummary();
 
-  // Hydrate persisted demo toggle, API base URL override, and Soundbox setting on startup.
+  // Hydrate the persisted API base URL override and Soundbox setting on startup.
   useEffect(() => {
     let active = true;
+    AsyncStorage.removeItem("vyaparai:force_demo").catch(() => {}); // old "Use demo data" toggle
     AsyncStorage.multiGet([
       STORAGE_KEYS.apiBaseUrl,
-      STORAGE_KEYS.forceDemo,
       STORAGE_KEYS.soundboxEnabled,
     ])
       .then((pairs) => {
@@ -99,12 +91,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (map[STORAGE_KEYS.apiBaseUrl]) {
           setApiBaseUrlOverride(map[STORAGE_KEYS.apiBaseUrl]);
           setApiUrl(getApiBaseUrl());
-          changed = true;
-        }
-        if (map[STORAGE_KEYS.forceDemo] === "true" || map[STORAGE_KEYS.forceDemo] === "false") {
-          const forced = map[STORAGE_KEYS.forceDemo] === "true";
-          setForceDemoOverride(forced);
-          setForceDemoState(forced);
           changed = true;
         }
         if (map[STORAGE_KEYS.soundboxEnabled] === "false") {
@@ -128,7 +114,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     latestPaymentAt,
     latestSummary,
     latestSummaryAt,
-  } = useLiveEvents({ merchantId, apiUrl, disabled: forceDemo });
+  } = useLiveEvents({ merchantId, apiUrl });
 
   const setSoundboxEnabled = useCallback((enabled: boolean) => {
     setSoundboxEnabledState(enabled);
@@ -143,14 +129,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setForceDemo = useCallback((enabled: boolean) => {
-    setForceDemoOverride(enabled);
-    setForceDemoState(enabled);
-    AsyncStorage.setItem(STORAGE_KEYS.forceDemo, enabled ? "true" : "false").catch(() => {});
-    queryClient.clear();
-    setDataVersion((v) => v + 1);
-  }, []);
-
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);
   }, []);
@@ -159,7 +137,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!homeSummaryQuery.data) return;
     const timer = setTimeout(() => {
-      setMerchantId(getMerchantId() ?? (isDemoEndpoint("/home/summary") ? null : homeSummaryQuery.data?.merchant.id ?? null));
+      setMerchantId(getMerchantId() ?? (homeSummaryQuery.data?.merchant.id ?? null));
       setPendingSuggestions(homeSummaryQuery.data?.pendingSuggestions ?? 0);
     }, 0);
     return () => clearTimeout(timer);
@@ -186,7 +164,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void queryClient.invalidateQueries();
-  }, [apiUrl, forceDemo]);
+  }, [apiUrl]);
 
   return (
     <AppContext.Provider
@@ -208,8 +186,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         soundboxEnabled,
         setSoundboxEnabled,
         toggleSoundbox,
-        forceDemo,
-        setForceDemo,
         paymentHandoff,
         setPaymentHandoff,
         lastVoiceResponse,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
-import { MERCHANT_ID, USE_MOCK_API } from "@/config/env";
+import { MERCHANT_ID } from "@/config/env";
 import { getApiBaseUrl } from "./client";
 import { queryClient } from "./queryClient";
 import type { BriefingEvent, InventoryEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent, SummaryReadyEvent } from "./types";
@@ -8,8 +8,8 @@ import type { BriefingEvent, InventoryEvent, KhataEvent, PaymentEvent, ProposalE
 export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string; disabled?: boolean } = {}) {
   const apiUrl = options.apiUrl ?? getApiBaseUrl();
   const merchantId = options.merchantId ?? MERCHANT_ID;
-  const disabled = options.disabled ?? USE_MOCK_API;
-  const scope = `${apiUrl}|${merchantId ?? ""}|${disabled ? "demo" : "live"}`;
+  const disabled = options.disabled ?? false;
+  const scope = `${apiUrl}|${merchantId ?? ""}|${disabled ? "off" : "live"}`;
   const [connection, setConnection] = useState<{ scope: string; connected: boolean }>({ scope, connected: false });
   const [payment, setPayment] = useState<{ scope: string; value: PaymentEvent; at: number } | null>(null);
   const [proposal, setProposal] = useState<{ scope: string; value: ProposalEvent } | null>(null);

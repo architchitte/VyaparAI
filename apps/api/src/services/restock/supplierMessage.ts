@@ -1,5 +1,5 @@
 /**
- * Supplier order message (WhatsApp). Gemini may only word a short Hinglish TEMPLATE; code fills the
+ * Supplier order message (WhatsApp). the LLM may only word a short Hinglish TEMPLATE; code fills the
  * facts: {{items}} = numbered list "1. Safed Til (1kg) — 13 kg", {{date}} = delivery date. The shop
  * and supplier names are given literally. A template with a number, a link, a missing placeholder or
  * over 300 chars is replaced by the fixed one, as is every template on LLM error / MOCK_LLM.

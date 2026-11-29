@@ -8,22 +8,24 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from "expo-audio";
-import { api, isDemoEndpoint } from "@/api/client";
+import { api } from "@/api/client";
 import { ApiError, type PaymentEvent, type VoiceCommandResponse } from "@/api/types";
 import { useApp } from "@/context/AppContext";
 import { useTranslation } from "@/i18n";
 import { playVoiceReply, speakOnDevice, stopAllSpeech } from "@/utils/audio";
 import { hapticSuccess } from "@/utils/haptics";
+import { classifyDraftReply } from "./confirmPhrases";
 
 export type AgentStatus = "idle" | "listening" | "thinking" | "speaking";
 
 export type FeedItem =
   | { id: string; type: "user"; text: string }
-  | { id: string; type: "reply" | "summary" | "khata_draft" | "payment_check" | "cash_sale"; res: VoiceCommandResponse }
+  | { id: string; type: "reply" | "summary" | "khata_draft" | "payment_check" | "cash_sale" | "reminder_draft"; res: VoiceCommandResponse }
   | { id: string; type: "live_payment"; payment: PaymentEvent }
   | { id: string; type: "evening_summary"; text: string; date: string };
 
 export type SnackbarState = { message: string; onUndo?: () => void } | null;
+export type DraftHandlers = { confirm: () => Promise<void> | void; cancel: () => void };
 
 type VoiceAgentValue = {
   status: AgentStatus;
@@ -40,6 +42,8 @@ type VoiceAgentValue = {
   removeItem: (id: string) => void;
   snackbar: SnackbarState;
   showSnackbar: (s: SnackbarState, ms?: number) => void;
+  /** A draft card (khata / cash sale) waiting for "Haan, save karo": voice/typed yes/no acts on the newest one. */
+  registerDraft: (handlers: DraftHandlers) => () => void;
   /** "Aaj ka hisaab taiyaar hai" banner on Home. */
   summaryBanner: boolean;
   dismissSummaryBanner: () => void;
@@ -61,6 +65,7 @@ const nextId = () => `f${Date.now()}-${seq++}`;
 function feedTypeFor(res: VoiceCommandResponse): FeedItem["type"] {
   const kind = res.result.kind;
   if (kind === "khata_draft") return "khata_draft";
+  if (kind === "reminder_draft") return "reminder_draft";
   if (kind === "payment_check") return "payment_check";
   if (kind === "inventory_cash_sale" || res.intent.intent === "inventory_cash_sale") return "cash_sale";
   if (kind === "sales" || kind === "khata_balance" || kind === "khata_total") return "summary";
@@ -68,7 +73,7 @@ function feedTypeFor(res: VoiceCommandResponse): FeedItem["type"] {
 }
 
 export function VoiceAgentProvider({ children }: { children: React.ReactNode }) {
-  const { latestPayment, latestPaymentAt, latestSummary, latestSummaryAt, soundboxEnabled, forceDemo, apiUrl } = useApp();
+  const { latestPayment, latestPaymentAt, latestSummary, latestSummaryAt, soundboxEnabled, apiUrl } = useApp();
   const { t, uiLanguage } = useTranslation();
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const rec = useAudioRecorderState(recorder, 120);
@@ -86,6 +91,9 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPaymentAt = useRef<number | null>(null);
   const lastSummaryAt = useRef<number | null>(null);
+  // Open drafts, newest last. Cards add themselves while they wait for "Haan, save karo".
+  const draftsRef = useRef<{ key: number; handlers: DraftHandlers }[]>([]);
+  const draftSeq = useRef(0);
   const [summaryBanner, setSummaryBanner] = useState(false);
   const dismissSummaryBanner = useCallback(() => setSummaryBanner(false), []);
 
@@ -108,14 +116,43 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
     });
   }, []);
 
+  const registerDraft = useCallback((handlers: DraftHandlers) => {
+    const key = ++draftSeq.current;
+    draftsRef.current.push({ key, handlers });
+    return () => { draftsRef.current = draftsRef.current.filter((d) => d.key !== key); };
+  }, []);
+
+  /** If a draft is waiting and `text` is a plain yes/no, act on the newest draft. Returns true if handled. */
+  const answerDraft = useCallback((text: string): boolean => {
+    const draft = draftsRef.current[draftsRef.current.length - 1];
+    if (!draft) return false;
+    const reply = classifyDraftReply(text);
+    if (!reply) return false;
+    const hi = uiLanguage !== "en";
+    if (reply === "confirm") {
+      void Promise.resolve(draft.handlers.confirm()).catch(() => {});
+      speakOnDevice(hi ? "ठीक है, सेव कर रहा हूँ" : "Okay, saving", uiLanguage === "en" ? "en" : "hi");
+    } else {
+      draft.handlers.cancel();
+      speakOnDevice(hi ? "ठीक है, रद्द कर दिया" : "Okay, cancelled", uiLanguage === "en" ? "en" : "hi");
+    }
+    setStatus("idle");
+    return true;
+  }, [uiLanguage]);
+
   const handleResponse = useCallback(
     (res: VoiceCommandResponse, typed: boolean) => {
+      // Spoken "haan, save karo" while a draft waits: the API sees only an unknown command, so the app acts on the draft.
+      if (!typed && res.transcript && answerDraft(res.transcript)) {
+        push({ id: nextId(), type: "user", text: res.transcript });
+        return;
+      }
       if (!typed || res.transcript) push({ id: nextId(), type: "user", text: res.transcript });
       push({ id: nextId(), type: feedTypeFor(res), res } as FeedItem);
       setStatus("idle");
       replay(res);
     },
-    [push, replay],
+    [push, replay, answerDraft],
   );
 
   const handleError = useCallback(
@@ -182,6 +219,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
       setError(null);
       stopAllSpeech();
       push({ id: nextId(), type: "user", text: clean });
+      if (answerDraft(clean)) return;
       setStatus("thinking");
       try {
         const res = await api.voiceTextCommand(clean, uiLanguage, true);
@@ -190,7 +228,7 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
         handleError(err, t.speak.voiceCommandError);
       }
     },
-    [status, push, uiLanguage, handleResponse, handleError, t.speak.voiceCommandError],
+    [status, push, uiLanguage, handleResponse, handleError, answerDraft, t.speak.voiceCommandError],
   );
 
   // Auto-stop after 10 s or ~1.5 s of silence once speech was heard.
@@ -248,12 +286,11 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
       .then(async (seen) => {
         if (seen === today) return;
         const b = await api.briefing();
-        const demo = isDemoEndpoint("/briefing/today");
-        if (active && b.text && (b.date === today || demo)) showSummary(b.text, today);
+        if (active && b.text && b.date === today) showSummary(b.text, today);
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [showSummary, forceDemo, apiUrl]);
+  }, [showSummary, apiUrl]);
 
   useEffect(() => () => {
     if (snackTimer.current) clearTimeout(snackTimer.current);
@@ -267,11 +304,26 @@ export function VoiceAgentProvider({ children }: { children: React.ReactNode }) 
       value={{
         status, level, durationMs: rec.durationMillis, feed, error, keyboardOpen, setKeyboardOpen,
         toggleListening, sendText, replay, removeItem, snackbar, showSnackbar, summaryBanner, dismissSummaryBanner,
+        registerDraft,
       }}
     >
       {children}
     </Ctx.Provider>
   );
+}
+
+/**
+ * Lets a draft card be confirmed / cancelled by voice while `active` (phase "draft").
+ * The latest handlers are always used, so edited qty / customer / amount are what gets saved.
+ */
+export function useDraftVoiceReply(active: boolean, confirm: () => Promise<void> | void, cancel: () => void) {
+  const { registerDraft } = useVoiceAgent();
+  const latest = useRef({ confirm, cancel });
+  useEffect(() => { latest.current = { confirm, cancel }; });
+  useEffect(() => {
+    if (!active) return;
+    return registerDraft({ confirm: () => latest.current.confirm(), cancel: () => latest.current.cancel() });
+  }, [active, registerDraft]);
 }
 
 export function useVoiceAgent() {

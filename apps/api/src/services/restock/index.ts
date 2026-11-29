@@ -10,7 +10,8 @@ import type { MerchantContext } from "../../lib/merchant";
 import { emitToMerchant } from "../../lib/realtime";
 import { istDate } from "../../lib/time";
 import type { RestockProposeResponse, RestockResponse } from "../../contracts/restock";
-import { createProposal, updatePendingProposal } from "../proposals";
+import { approveProposal, createProposal, updatePendingProposal } from "../proposals";
+import { createInventoryItem, getInventory, updateInventoryItem } from "../inventory";
 import {
   addDays, computeRestock, diffDays, groupBySupplier, proposalReason, round,
   AVG_DAYS, type BoostRow, type DailySale, type EngineItem, type EngineResult, type FestivalRow, type RestockLine,
@@ -258,6 +259,86 @@ export async function proposeRestock(merchant: MerchantContext, input: Array<{ i
     proposalIds.push(id);
   }
   return { proposalIds };
+}
+
+export type ManualOrderInput = {
+  vendorId: string;
+  qty: number;
+  /** An existing item, or `newItem` for one the shop doesn't stock yet (created with stock 0). */
+  itemId?: string;
+  newItem?: { name: string; unit?: string; category?: string };
+};
+export type ManualOrderResult = {
+  proposalId: string;
+  status: string;
+  supplierName: string;
+  itemId: string;
+  itemName: string;
+  qty: number;
+  unit: string;
+  createdItem: boolean;
+  /** true = added to the supplier's pending order (other lines go in the same WhatsApp). */
+  merged: boolean;
+  messagePreview: string;
+};
+
+/**
+ * Voice "isko Chitte Traders se mangwa do" / an order button: order ONE item from ONE vendor and
+ * approve it right away (the merchant's confirmation is the approval) → the restock_order executor
+ * queues the WhatsApp to the trader + stock.on_order_qty += qty (undo within 10 min).
+ * A new item is created first; an item with another default vendor is switched to this vendor.
+ * The line joins the vendor's PENDING regular order if there is one; an open SENT order does not
+ * block a new order.
+ */
+export async function orderFromSupplier(merchant: MerchantContext, input: ManualOrderInput): Promise<ManualOrderResult> {
+  if (!(input.qty > 0)) throw badRequest("INVALID_QTY", "qty must be positive");
+  let itemId = input.itemId;
+  let createdItem = false;
+  if (!itemId) {
+    if (!input.newItem?.name?.trim()) throw badRequest("ITEM_REQUIRED", "Send itemId or newItem.name");
+    const created = await createInventoryItem(merchant.id, {
+      name: input.newItem.name.trim(), category: input.newItem.category?.trim() || "general",
+      unit: input.newItem.unit?.trim() || "pc", packSize: 1, vendorId: input.vendorId, stock: 0,
+    });
+    itemId = created.id;
+    createdItem = true;
+  } else {
+    const inv = await getInventory(merchant.id);
+    const current = inv.items.find((i) => i.id === itemId);
+    if (!current) throw badRequest("UNKNOWN_ITEM", "Item not found in this shop", { itemIds: [itemId] });
+    if (current.vendorId !== input.vendorId) await updateInventoryItem(merchant.id, itemId, { vendorId: input.vendorId });
+  }
+
+  const ctx = await loadRestock(merchant.id);
+  const it = ctx.items.find((i) => i.itemId === itemId);
+  const supplier = ctx.suppliers.get(input.vendorId);
+  if (!it) throw badRequest("UNKNOWN_ITEM", "Item not found in this shop", { itemIds: [itemId] });
+  if (!supplier) throw badRequest("UNKNOWN_VENDOR", "Vendor not found in this shop");
+  const qty = Math.ceil(input.qty / it.packSize - 1e-9) * it.packSize; // whole packs
+  const line: OrderItem = {
+    item_id: it.itemId, name: it.name, qty, unit: it.unit, pack_size: it.packSize, unit_cost: it.unitCost,
+    cost: round(qty * it.unitCost, 2), kind: "manual", reason: "merchant order",
+  };
+
+  const existing = await activeOrderFor(merchant.id, supplier.id, false);
+  let proposalId: string;
+  let merged = false;
+  if (existing?.status === "pending") {
+    const others = ((existing.payload.items ?? []) as OrderItem[]).filter((i) => i.item_id !== line.item_id);
+    const built = buildPayload(ctx, { supplier, items: [...others, line], festival: null, orderBy: ctx.today });
+    proposalId = (await updatePendingProposal(merchant.id, existing.id, { type: "restock_order", ...built, actor: "merchant" })).id;
+    merged = others.length > 0;
+  } else {
+    const built = buildPayload(ctx, { supplier, items: [line], festival: null, orderBy: ctx.today });
+    proposalId = (await createProposal({
+      merchantId: merchant.id, type: "restock_order", supplierId: supplier.id, ...built, createdBy: "merchant", allowResend: true,
+    })).id;
+  }
+  const { proposal } = await approveProposal(merchant, proposalId);
+  return {
+    proposalId, status: proposal.status, supplierName: supplier.name, itemId: it.itemId, itemName: it.name,
+    qty, unit: it.unit, createdItem, merged, messagePreview: proposal.preview.message ?? "",
+  };
 }
 
 /** Days before the festival's order-by date when restockScan starts proposing the festival order. */

@@ -1,5 +1,5 @@
 /**
- * Briefing wording. Gemini (generateText) writes at most 4 short Hindi sentences with placeholders
+ * Briefing wording. The LLM (generateText) writes at most 4 short Hindi sentences with placeholders
  * {{sales}} {{change}} {{topItem}} {{udhaar}} {{action}}; code fills in the facts. A template with a
  * digit, an unknown / missing placeholder, > 4 sentences or too many characters is rejected and the
  * fixed template is used instead (also on any LLM error and when MOCK_LLM=true).
@@ -93,7 +93,7 @@ Rules:
 - Never name a weekday, month, date, customer, item or supplier yourself: those facts only come through the placeholders. Say "पिछले हफ़्ते इसी दिन" for the comparison.
 - No English words except placeholders, no emojis, no lists, no quotes. Reply with the briefing text only.`;
 
-// After a rate-limit / auth / config error, skip Gemini for a while (free tier: 5/min, 20/day).
+// After a rate-limit / auth / config error, skip the LLM for a while (Groq free tier: ~30/min, ~1,000/day).
 let llmPausedUntil = 0;
 
 export type SpokenText = { text: string; template: string; source: "llm" | "template"; llmError?: string };

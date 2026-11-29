@@ -56,7 +56,7 @@ export function demoLivePage(p: { shopName: string; merchantId: string; mock: bo
   <div class="shop">${p.shopName.replace(/</g, "&lt;")}</div>
 </header>
 <div class="bar" id="bar" aria-label="Service status">
-  ${["gemini:Gemini", "sarvam:Sarvam", "paytm:Paytm", "whatsapp:WhatsApp", "db:DB"].map((s) => {
+  ${["llm:Groq", "sarvam:Sarvam", "paytm:Paytm", "whatsapp:WhatsApp", "db:DB"].map((s) => {
     const [key, label] = s.split(":");
     return `<span class="svc" id="svc-${key}"><span class="dot"></span>${label} <span class="m">…</span></span>`;
   }).join("")}

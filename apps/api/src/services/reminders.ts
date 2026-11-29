@@ -7,7 +7,7 @@
  */
 import type { RemindAllResponse, RemindResponse } from "../contracts/reminders";
 import { getDb } from "../lib/db";
-import { badRequest } from "../lib/errors";
+import { badRequest, conflict } from "../lib/errors";
 import type { MerchantContext } from "../lib/merchant";
 import { getCustomerKhata, getKhataOverview } from "./khata";
 import { draftMessage, rupees } from "./messages";
@@ -102,17 +102,26 @@ export async function scanOverdue(merchant: MerchantContext): Promise<{ created:
   return { created, names, skipped };
 }
 
-/** "Yaad dilao" tap on one customer: create (or reuse the pending one) and approve right away. */
+/**
+ * "Yaad dilao" tap (or a voice "Vedant ko reminder bhejo" the merchant confirmed): the merchant's
+ * request is the approval, so a fresh reminder is sent every time, even if one went recently (the
+ * 7-day gap applies only to the automatic udhaarScan). Reuses this customer's pending one if any;
+ * one being sent this very moment → 409 REMINDER_IN_PROGRESS (double tap).
+ */
 export async function remindCustomer(merchant: MerchantContext, customerId: string): Promise<RemindResponse> {
   const khata = await getCustomerKhata(merchant.id, customerId); // 404 if not this shop's customer
   if (khata.balance <= 0) throw badRequest("NO_DUES", `${khata.customer.name} has no udhaar to remind about`);
   if (!khata.customer.phone) throw badRequest("NO_PHONE", `${khata.customer.name} has no phone number`);
 
   const active = (await activeReminders(merchant.id)).get(customerId);
+  if (active?.status === "approved") {
+    throw conflict("REMINDER_IN_PROGRESS", `${khata.customer.name} ka reminder abhi bheja ja raha hai`);
+  }
   let proposalId = active?.status === "pending" ? active.id : null;
   if (!proposalId) {
     const due = { customerId, name: khata.customer.name, language: khata.customer.language, balance: khata.balance, daysOverdue: khata.daysOverdue };
-    proposalId = (await createProposal(await reminderInput(merchant, due, await oldestOverdueDays(merchant.id), "merchant"))).id;
+    const input = await reminderInput(merchant, due, await oldestOverdueDays(merchant.id), "merchant");
+    proposalId = (await createProposal({ ...input, allowResend: true })).id;
   }
   const { proposal } = await approveProposal(merchant, proposalId);
   return { proposalId, status: "sent", messagePreview: proposal.preview.message ?? "" };

@@ -513,8 +513,8 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
   else if (method === "POST" && /^\/inventory\/cash-sale\/[^/]+\/undo$/.test(pathname))
     value = { saleId: pathname.split("/")[3], undone: true };
   else if (method === "GET" && pathname === "/vendors") value = { vendors: [
-    { id: ID.supplier, name: "Gupta Traders", phone: null, leadDays: 2, category: "groceries" },
-    { id: "eeae0000-0000-4000-8000-000000000002", name: "Shree Patang Bhandar", phone: null, leadDays: 1, category: "kites" },
+    { id: ID.supplier, name: "Gupta Traders", phone: "919800000001", language: "hi", leadDays: 2, itemCount: 8 },
+    { id: "eeae0000-0000-4000-8000-000000000002", name: "Shree Patang Bhandar", phone: "919800000002", language: "hi", leadDays: 1, itemCount: 2 },
   ] };
   else if (method === "GET" && pathname === "/profile") value = { merchant: {
     id: ID.merchant, shopName: "Sharma Kirana Store", ownerName: "Ramesh Sharma", city: "Mumbai", language: "hi" } };

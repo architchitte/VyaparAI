@@ -36,7 +36,7 @@ export default function VendorsScreen() {
     setErrors({});
     setFormError(null);
     setName(v === "new" ? "" : v.name);
-    setPhone(v === "new" ? "+91 " : v.phone);
+    setPhone(v === "new" ? "+91 " : v.phone ?? "+91 ");
     setLanguage(v === "new" ? "hi" : v.language);
     setLeadDays(v === "new" ? "1" : String(v.leadDays));
   };
@@ -84,7 +84,7 @@ export default function VendorsScreen() {
       {vendors.isLoading ? (
         <View style={{ padding: SPACING.md }}><Skeleton /><Skeleton /></View>
       ) : vendors.isError ? (
-        <ErrorState title={L("सप्लायर लोड नहीं हुए", "Could not load vendors")} detail={vendors.error?.message} onRetry={() => void vendors.refetch()} />
+        <ErrorState title={L("सप्लायर लोड नहीं हुए", "Could not load vendors")} detail={L("इंटरनेट या API देखें, फिर कोशिश करें", "Check the connection or API, then retry")} onRetry={() => void vendors.refetch()} />
       ) : (
         <FlatList
           data={list}
@@ -97,7 +97,7 @@ export default function VendorsScreen() {
               <Avatar name={item.name} size={42} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.name}>{item.name}</Text>
-                <Text style={styles.meta}>{item.phone} · {L(`${item.leadDays} दिन में माल`, `${item.leadDays}-day delivery`)}</Text>
+                <Text style={styles.meta}>{item.phone ? `${item.phone} · ` : ""}{L(`${item.leadDays} दिन में माल`, `${item.leadDays}-day delivery`)}</Text>
               </View>
               <Chip label={L(`${item.itemCount} आइटम`, `${item.itemCount} items`)} />
             </Pressable>

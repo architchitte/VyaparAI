@@ -338,7 +338,7 @@ export type InventoryItemBody = {
   costPrice: number; sellPrice: number; vendorId: string | null; stock: number;
 };
 export type InventoryAdjustBody = { itemId: string; delta: number; reason: "restock" | "correction" };
-export type Vendor = { id: string; name: string; phone: string; language: AppLanguage; leadDays: number; itemCount: number };
+export type Vendor = { id: string; name: string; phone: string | null; language: AppLanguage; leadDays: number; itemCount: number };
 export type VendorsResponse = { vendors: Vendor[] };
 export type VendorBody = { name: string; phone: string; language?: AppLanguage; leadDays?: number };
 export type DeleteResult = { deleted: true; soft?: boolean };

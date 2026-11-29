@@ -112,7 +112,8 @@ export function getApiBaseUrl(): string {
 
 export function setApiBaseUrlOverride(url: string | null): void {
   const cleaned = url?.trim().replace(/\/+$/, "");
-  baseUrlOverride = cleaned || null;
+  // Only http(s) API URLs; a blank or exp://…:8081 (Expo dev server) value falls back to API_BASE_URL.
+  baseUrlOverride = cleaned && /^https?:\/\/[^/]+/i.test(cleaned) ? cleaned : null;
   resetDemo();
 }
 

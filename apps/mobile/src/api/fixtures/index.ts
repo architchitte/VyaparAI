@@ -324,7 +324,7 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
       const amt = amtMatch ? Number(amtMatch[0]) : 500;
       const matches = payments.filter((p) => p.amount === amt).map((p) => ({ ...p, verifiedWithPaytm: null }));
       const checkRes = {
-        status: matches.length ? "received" : "not_received",
+        status: matches.length ? ("received" as const) : ("not_received" as const),
         verified: false,
         amount: amt,
         minutes: 10,
@@ -337,7 +337,7 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         language: lang,
         intent: { intent: "payment_check", amount: amt, language: lang, confidence: 0.96 },
         intentSource: "fallback",
-        result: { kind: "payment_check", check: checkRes },
+        result: { kind: "payment_check", ...checkRes },
         replyText: matches.length
           ? `Haan, ₹${amt} aaya, ${matches[0].name} se.`
           : `Nahi aaya. Saaman mat dena.`,
@@ -347,7 +347,6 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         replyAudioBase64: null,
         replyAudioMimeType: null,
         timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
-        navigateTo: "payment_check",
       } satisfies VoiceCommandResponse;
     } else if (lower.includes("bika") || lower.includes("sales")) {
       value = {
@@ -370,7 +369,7 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         language: lang,
         intent: { intent: "briefing", language: lang, confidence: 0.95 },
         intentSource: "fallback",
-        result: { kind: "briefing", text: fixtures.briefing.text },
+        result: { kind: "navigate", screen: "briefing" },
         replyText: fixtures.briefing.text,
         replySpeech: fixtures.briefing.text,
         replyAudioBase64: null,
@@ -385,7 +384,7 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         language: lang,
         intent: { intent: "restock_query", language: lang, confidence: 0.95 },
         intentSource: "fallback",
-        result: { kind: "restock" },
+        result: { kind: "navigate", screen: "restock" },
         replyText: "Makar Sankranti ke liye Til, Gud aur Moongfali mangwana hai.",
         replySpeech: "मकर संक्रांति के लिए तिल, गुड़ और मूंगफली मंगवाना है।",
         replyAudioBase64: null,

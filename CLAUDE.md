@@ -7,8 +7,8 @@ Read this before every task.
 - Paytm Build for India AI Hackathon, Track 1: Merchant Growth AI. Team: **"sudo rm -rf"**.
 
 ## Team & ownership (two developers on `main` at the same time)
-- **PraDy (backend):** `apps/api/`, `supabase/`, `scripts/`, `docs/api.md`, root `package.json`, root `CLAUDE.md`, `.gitignore`, `.env.example` files, `design/` (read-only for others).
-- **Harshvardhan (mobile):** `apps/mobile/` (incl. `apps/mobile/CLAUDE.md` and its own `package-lock.json`), `docs/mobile.md`.
+- **Harshvardhan (backend):** `apps/api/` (except `apps/api/src/modules/calling/`), `supabase/`, `scripts/`, `docs/api.md`, root `CLAUDE.md`, `.gitignore`, root `package.json`, `.env.example` files.
+- **PraDy:** `apps/api/src/modules/calling/`, `design/` (read-only for others), `apps/mobile/` (incl. `apps/mobile/CLAUDE.md` and its own `package-lock.json`), `docs/mobile.md`.
 - Nobody edits the other person's files. Commit only your own folders (never `git add .`). Pull with rebase before every push. Commit prefixes `api:` / `mobile:`.
 - No npm workspaces and **no root lockfile** (`.npmrc` has `package-lock=false`; the root has no dependencies). apps/api and apps/mobile each have their own package.json + package-lock.json; install packages inside the app (`npm --prefix apps/api install <pkg>`).
 - **`docs/api.md` is the contract** with mobile: change a shape there first, in the same commit as the code. Zod response schemas for the new feature endpoints are in `apps/api/src/contracts/`; `npm run smoke` validates them.

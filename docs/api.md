@@ -9,7 +9,12 @@ The server listens on `0.0.0.0` with CORS open to any origin (dev). Through a tu
 
 - [Conventions](#conventions)
 - [Health](#health): `GET /health` · `GET /health/full` · `GET /llm/test`
+- [Merchant](#merchant): `GET /merchant` · `PATCH /merchant`
+- [Dashboard & Summary](#dashboard--summary): `GET /dashboard/today` · `GET /summary/today` · `GET /summary/today/audio`
 - [Home](#home): `GET /home/summary`
+- [Vendors](#vendors): `GET /vendors` · `POST /vendors` · `PATCH /vendors/:id` · `DELETE /vendors/:id`
+- [Inventory & Cash Sales](#inventory--cash-sales): `GET /inventory` · `POST /inventory/items` · `PATCH /inventory/items/:id` · `DELETE /inventory/items/:id` · `POST /inventory/adjust` · `POST /inventory/cash-sale` · `POST /inventory/cash-sale/:saleId/undo`
+- [Assistant](#assistant): `POST /assistant/ask`
 - [Payments](#payments): `GET /transactions` · `GET /payments/check` · `POST /payments/links` · `POST /payments/demo-link` · `POST /paytm/webhook/link` · mock cashier · `GET /demo/live`
 - [Real-time (Socket.IO)](#real-time-socketio): connection, room, events
 - [Khata (udhaar)](#khata-udhaar): `GET /khata` · `GET /khata/:customerId` · `POST /khata/entries` · `POST /khata/entries/:id/undo`
@@ -256,7 +261,9 @@ On reconnect the client joins again automatically (the `query` is re-sent). Refe
 | `payment:failed` / `payment:pending` | a link payment failed / is pending | same shape |
 | `khata:updated` | khata entry created, undone, or auto-created by an udhaar link payment | `{ customerId, customerName?, balance, entryId, source?: "auto" \| "voice" \| "manual", undone?: true }` |
 | `briefing:ready` | job `briefing` (21:00 IST) rebuilt today's briefing + audio | `{ date, tomorrowAction, audioAvailable }`: refetch `GET /briefing/today` |
+| `summary:ready` | today's summary + audio was rebuilt | `{ date, generatedAt, audioAvailable }`: refetch `GET /summary/today` |
 | `stock:updated` | a restock order was received | `{ proposalId, items: [{ itemId, name, currentQty, onOrderQty }] }` |
+| `inventory:updated` | item created/updated/deleted, adjusted, or cash sale / undo | `{ action, itemIds? }` |
 | `proposal:updated` | a proposal changed status outside the app's own request | `{ proposalId, status, type?, messageStatus?, reason? }`: restock order created / updated by restockScan or propose (`type: "restock_order"`, status `pending`), received (`done`); queued WhatsApp went out (`messageStatus: "sent"`) or failed (`"failed"`, proposal `failed`, `reason` e.g. the 24-hour-window text); `done` when an udhaar link is paid; `won_back` when a customer with a sent offer pays |
 
 ```json
@@ -487,13 +494,29 @@ Payload per type:
 `reason` is the "Kyun?" text. `undoableUntil` is set for `sent` / `done` proposals (executedAt + 10 min).
 After execution / undo / reject, `payload.execution`, `payload.undo` or `payload.rejection_reason` hold the details.
 
-### `GET /proposals?status=pending&type=&limit=50`
+### `GET /proposals?status=pending|history&type=&category=stock_order|festive_restock|udhaar|payment&limit=50`
 
 ```json
-{ "data": { "proposals": [ "…cards…" ] } }
+{ "data": { "proposals": [
+  {
+    "id": "f63c…",
+    "type": "udhaar_reminder",
+    "category": "udhaar",
+    "typeLabel": "उधार रिमाइंडर",
+    "title": "Mohanlal Yadav को ₹3450 की याद दिलाएँ",
+    "reason": "₹3450 बकाया है, याद दिलाने का समय",
+    "status": "pending",
+    "createdAt": "2026-11-26T14:17:00.000Z",
+    "payload": {
+      "messagePreview": "नमस्ते Mohanlal Yadav, …",
+      "amount": 3450,
+      "customerName": "Mohanlal Yadav"
+    }
+  }
+] } }
 ```
 
-Pending ones are sorted by `priority` desc, then newest; otherwise newest first.
+`status=history` returns all non-pending proposals (`approved`, `rejected`, `sent`, `done`, `failed`, `undone`, `won_back`). `category` filters by `stock_order` · `festive_restock` · `udhaar` · `payment`. Each card continues to include `preview`, `priority`, `createdBy`, `customer`, `supplier`, `approvedAt`, `executedAt`, `undoableUntil`, and raw `payload` fields (`messagePreview`, `items`, `total`, `vendorName`, `amount`, `customerName`, `festival` when applicable). Pending ones are sorted by `priority` desc, then newest; otherwise newest first.
 
 ### `GET /proposals/:id` → one card
 
@@ -989,6 +1012,10 @@ Also always present: `sttConverted` (true if ffmpeg conversion was needed). Opti
 | `restock_query` | `navigate` | Real data (top 3 festival lines, else regular lines, + their earliest order-by): "Makar Sankranti 47 din mein hai. Moongfali 18 kilo, Til 13 kilo, Gud 14 kilo mangwana hai. Order 5 January tak bhejiye." Speech is shorter (2 items, < 90 chars). Nothing to order → "Abhi kuch mangwana nahi hai, stock theek hai." | `restock` |
 | `regulars_query` | `navigate` | "Jo regular customer nahi aa rahe, unki list dikha raha hoon." | `regulars` |
 | `briefing` | `navigate` | The first 2 sentences of today's briefing `text` (Hindi; the cached briefing, else the fixed template without Gemini so the reply stays fast). Fallback "Aaj ka hisaab khol raha hoon." | `briefing` |
+| `inventory_cash_sale` | `inventory_cash_sale` (`draft: { items: [{ itemId, name, qty, unit, lineTotal }], amount }`, `save`) | `"2 kilo Safed Til aur 1 pouch Sunflower Oil ₹455 cash mein likhun?"` | — |
+| `stock_query` | `stock_query` (`items: [{ itemId, name, stock, unit, status }]`) | `"Safed Til abhi 3 kg bacha hai."` | — |
+| `stock_adjust` | `stock_adjust_draft` (`item: { itemId, name, currentStock, targetStock, delta, unit }`, `save`) | `"Safed Til ka stock 20 kg karun? (abhi 3 kg hai)"` | — |
+| `ask` | `ask` (`answer`, `sources: [{ type, title }]`) | Concise shop-data grounded answer | — |
 | `unknown` | `unknown` | "Maaf kijiye, samajh nahi aaya. Dobara boliye." | — |
 
 Replies come in the user's language (`hi` Hinglish, `mr` Marathi, `en` English). `replyText` is for the screen (₹2,100);
@@ -1009,3 +1036,156 @@ Errors: `400 AUDIO_OR_TEXT_REQUIRED`, `400 UPLOAD_ERROR` (file too big / bad mul
 
 Replies are cached in memory by (text, language), so repeats are instant (`cached: true`). With `MOCK_VOICE=true`
 `audioBase64` and `mimeType` are `null`. Error: `502 TTS_FAILED`.
+
+---
+
+## Merchant
+
+### `GET /merchant`
+
+```json
+{ "data": { "id": "aa396511-…", "shopName": "Sharma Kirana Store", "ownerName": "Ramesh Sharma", "phone": "919876543210", "language": "hi" } }
+```
+
+### `PATCH /merchant`
+
+Body (all optional, validated): `{ "shopName"?: "…", "ownerName"?: "…", "phone"?: "…" | null, "language"?: "hi" | "mr" | "en" }`.
+Returns updated `{ id, shopName, ownerName, phone, language }`.
+
+---
+
+## Dashboard & Summary
+
+### `GET /dashboard/today`
+
+Today's sales = UPI + cash (`transactions.status = 'SUCCESS'`, not undone).
+
+```json
+{ "data": {
+  "sales": { "total": 8450, "upi": 8450, "cash": 0, "count": 40, "changePct": 12 },
+  "inventory": { "items": 16, "low": 4, "dead": 2, "lowItems": [ { "id": "…", "name": "Safed Til (1kg)", "stock": 3, "unit": "kg" } ] },
+  "vendors": { "count": 2 },
+  "khata": { "totalDue": 14050, "overdueCount": 3 }
+} }
+```
+
+### `GET /summary/today[?refresh=true]`
+
+```json
+{ "data": {
+  "date": "2026-11-29",
+  "text": "नमस्ते, आज की बिक्री 8,450 रुपये रही…",
+  "points": [ { "labelHi": "आज की बिक्री", "labelEn": "Today's sales", "value": "₹8,450 · +12%" } ],
+  "generatedAt": "2026-11-29T05:30:00.000Z"
+} }
+```
+
+### `GET /summary/today/audio`
+
+```json
+{ "data": { "audioBase64": "<base64 mp3>", "mimeType": "audio/mpeg" } }
+```
+
+---
+
+## Vendors
+
+### `GET /vendors`
+
+```json
+{ "data": { "vendors": [
+  { "id": "eeae…", "name": "Gupta Traders", "phone": "919800000001", "language": "hi", "leadDays": 2, "itemCount": 8 }
+] } }
+```
+
+### `POST /vendors` → `201`
+
+Body: `{ "name": "Gupta Traders", "phone"?: "9876543210", "language"?: "hi"|"mr"|"en", "leadDays"?: 2 }`.
+Returns `{ id, name, phone, language, leadDays, itemCount }`.
+
+### `PATCH /vendors/:id`
+
+Body (all optional): `{ "name"?, "phone"?, "language"?, "leadDays"? }`.
+Returns `{ id, name, phone, language, leadDays, itemCount }`.
+
+### `DELETE /vendors/:id`
+
+Soft-deletes (`archived = true`) when the vendor has linked items/orders, else deletes the row.
+Returns `{ "data": { "deleted": true, "soft": true } }`.
+
+---
+
+## Inventory & Cash Sales
+
+### `GET /inventory?search=&filter=all|low|dead&category=`
+
+- `low` = `stock < dailyAvg × (vendor leadDays + 3)` (vendor `leadDays` defaults to 2 if unlinked)
+- `dead` = 0 sales in the last 30 days
+- Excludes archived items.
+
+```json
+{ "data": {
+  "items": [
+    { "id": "3203…", "name": "Safed Til (1kg)", "category": "til", "unit": "kg", "packSize": 1,
+      "costPrice": 160, "sellPrice": 190, "vendorId": "eeae…", "vendorName": "Gupta Traders",
+      "stock": 3, "status": "low", "dailyAvg": 0.5 }
+  ],
+  "categories": ["eggs", "gud", "oil", "til"]
+} }
+```
+
+### `POST /inventory/items` → `201`
+
+Body: `{ "name", "category", "unit"?: "kg", "packSize"?: 1, "costPrice"?: number|null, "sellPrice"?: number|null, "vendorId"?: uuid|null, "stock"?: 0 }`.
+Returns item `{ id, name, category, unit, packSize, costPrice, sellPrice, vendorId, vendorName, stock, status, dailyAvg }`. Emits `inventory:updated`.
+
+### `PATCH /inventory/items/:id`
+
+Body (all optional): `{ "name"?, "category"?, "unit"?, "packSize"?, "costPrice"?, "sellPrice"?, "vendorId"? }`.
+Returns item. Emits `inventory:updated`.
+
+### `DELETE /inventory/items/:id`
+
+Soft-deletes (`archived = true`). Returns `{ "data": { "deleted": true } }`. Emits `inventory:updated`.
+
+### `POST /inventory/adjust`
+
+Body: `{ "itemId": "<uuid>", "delta": 10, "reason": "restock" | "correction" }`.
+Returns updated item. Emits `inventory:updated`.
+
+### `POST /inventory/cash-sale` → `201`
+
+Body: `{ "items": [ { "itemId": "<uuid>", "qty": 2 } ] }`.
+Runs in one DB transaction: inserts one `transactions` row (`source: "cash"`, `amount = sum(sell_price × qty)`), inserts `item_sales` rows, decrements `stock.current_qty`, writes `audit_log`, emits `inventory:updated`.
+
+```json
+{ "data": {
+  "saleId": "9a1c…",
+  "amount": 380,
+  "items": [ { "itemId": "3203…", "name": "Safed Til (1kg)", "qty": 2, "unit": "kg", "lineTotal": 380, "newStock": 1 } ]
+} }
+```
+
+### `POST /inventory/cash-sale/:saleId/undo`
+
+Allowed within **10 minutes**. Reverses the transaction (`undone = true`), deletes its `item_sales` rows, restores `stock.current_qty`, writes `audit_log`, emits `inventory:updated`.
+
+```json
+{ "data": { "undone": true } }
+```
+
+---
+
+## Assistant
+
+### `POST /assistant/ask`
+
+Body: `{ "question": "Aaj kitna udhaar baaki hai?" }`.
+
+```json
+{ "data": {
+  "answer": "Abhi kul ₹14,050 udhaar 10 logon par baaki hai, jisme 3 purane (15+ din) hain.",
+  "audioBase64": "<base64 mp3>",
+  "sources": [ { "type": "khata", "title": "Khata overview (10 customers)" } ]
+} }
+```

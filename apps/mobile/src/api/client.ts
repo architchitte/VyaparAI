@@ -41,6 +41,23 @@ import {
   type SimulateVisitResult,
   type DispatchMessagesResult,
   type CreateCustomerResult,
+  type CashSaleBody,
+  type CashSaleResult,
+  type CashSaleUndoResult,
+  type VendorsResponse,
+  type DashboardToday,
+  type SummaryToday,
+  type SummaryAudio,
+  type InventoryResponse,
+  type InventoryFilter,
+  type InventoryItem,
+  type InventoryItemBody,
+  type InventoryAdjustBody,
+  type Vendor,
+  type VendorBody,
+  type DeleteResult,
+  type Merchant,
+  type MerchantBody,
 } from "./types";
 
 let baseUrlOverride: string | null = null;
@@ -270,6 +287,31 @@ export const api = {
   },
 
   stock: () => request<StockResponse>("/stock"),
+  dashboardToday: () => request<DashboardToday>("/dashboard/today"),
+  summaryToday: () => request<SummaryToday>("/summary/today"),
+  summaryAudio: () => request<SummaryAudio>("/summary/today/audio"),
+  inventory: (opts: { search?: string; filter?: InventoryFilter; category?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.search?.trim()) qs.set("search", opts.search.trim());
+    if (opts.filter && opts.filter !== "all") qs.set("filter", opts.filter);
+    if (opts.category) qs.set("category", opts.category);
+    const q = qs.toString();
+    return request<InventoryResponse>(`/inventory${q ? `?${q}` : ""}`);
+  },
+  createItem: (body: InventoryItemBody) => request<InventoryItem>("/inventory/items", { method: "POST", body: JSON.stringify(body) }),
+  updateItem: (id: string, body: Partial<InventoryItemBody>) =>
+    request<InventoryItem>(`/inventory/items/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteItem: (id: string) => request<DeleteResult>(`/inventory/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  adjustStock: (body: InventoryAdjustBody) => request<InventoryItem>("/inventory/adjust", { method: "POST", body: JSON.stringify(body) }),
+  cashSale: (body: CashSaleBody) => request<CashSaleResult>("/inventory/cash-sale", { method: "POST", body: JSON.stringify(body) }),
+  undoCashSale: (saleId: string) => request<CashSaleUndoResult>(`/inventory/cash-sale/${encodeURIComponent(saleId)}/undo`, { method: "POST" }),
+  vendors: () => request<VendorsResponse>("/vendors"),
+  createVendor: (body: VendorBody) => request<Vendor>("/vendors", { method: "POST", body: JSON.stringify(body) }),
+  updateVendor: (id: string, body: Partial<VendorBody>) =>
+    request<Vendor>(`/vendors/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteVendor: (id: string) => request<DeleteResult>(`/vendors/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  merchant: () => request<Merchant>("/merchant"),
+  updateMerchant: (body: Partial<MerchantBody>) => request<Merchant>("/merchant", { method: "PATCH", body: JSON.stringify(body) }),
 
   voiceTextCommand: (text: string, language?: AppLanguage, tts = true) =>
     request<VoiceCommandResponse>("/voice/command", {

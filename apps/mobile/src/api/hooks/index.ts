@@ -5,6 +5,7 @@ import * as endpoints from "../endpoints";
 import type {
   AppLanguage, CreateCustomerBody, CreateKhataEntryBody, DevJobName,
   PaymentLinkBody, ProposalEdits, ProposalStatus, ProposalType,
+  InventoryAdjustBody, InventoryFilter, InventoryItemBody, MerchantBody, VendorBody,
 } from "../types";
 
 const scoped = (group: string, ...params: unknown[]) =>
@@ -29,6 +30,10 @@ export const queryKeys = {
   stock: () => scoped("stock"),
   audit: (limit = 40, before?: number) => scoped("audit", limit, before),
   llmTest: () => scoped("llmTest"),
+  dashboard: () => scoped("dashboard"),
+  inventory: (search?: string, filter?: InventoryFilter, category?: string) => scoped("inventory", search, filter, category),
+  vendors: () => scoped("vendors"),
+  merchant: () => scoped("merchant"),
 };
 
 function invalidate(...groups: string[]) {
@@ -131,4 +136,33 @@ export const useDispatchMessages = () => useMutation({ mutationFn: endpoints.dis
 export const useCreateTestProposal = () => useMutation({
   mutationFn: (amount: number) => endpoints.createTestProposal(amount),
   onSuccess: () => invalidate("proposals", "home"),
+});
+
+// U-B: dashboard, inventory, vendors, merchant. Every write invalidates the dashboard.
+export const useDashboardToday = () => useQuery({ queryKey: queryKeys.dashboard(), queryFn: endpoints.getDashboardToday, refetchInterval: 30_000 });
+export const useInventory = (search?: string, filter: InventoryFilter = "all", category?: string) => useQuery({
+  queryKey: queryKeys.inventory(search, filter, category),
+  queryFn: () => endpoints.getInventory({ search, filter, category }),
+  placeholderData: (prev) => prev,
+});
+export const useVendors = () => useQuery({ queryKey: queryKeys.vendors(), queryFn: endpoints.getVendors });
+export const useMerchant = () => useQuery({ queryKey: queryKeys.merchant(), queryFn: endpoints.getMerchant });
+
+const afterInventory = () => invalidate("inventory", "dashboard", "stock", "restock");
+export const useCreateItem = () => useMutation({ mutationFn: (b: InventoryItemBody) => endpoints.createItem(b), onSuccess: afterInventory });
+export const useUpdateItem = () => useMutation({
+  mutationFn: ({ id, body }: { id: string; body: Partial<InventoryItemBody> }) => endpoints.updateItem(id, body), onSuccess: afterInventory,
+});
+export const useDeleteItem = () => useMutation({ mutationFn: (id: string) => endpoints.deleteItem(id), onSuccess: afterInventory });
+export const useAdjustStock = () => useMutation({ mutationFn: (b: InventoryAdjustBody) => endpoints.adjustStock(b), onSuccess: afterInventory });
+
+const afterVendors = () => invalidate("vendors", "inventory", "dashboard");
+export const useCreateVendor = () => useMutation({ mutationFn: (b: VendorBody) => endpoints.createVendor(b), onSuccess: afterVendors });
+export const useUpdateVendor = () => useMutation({
+  mutationFn: ({ id, body }: { id: string; body: Partial<VendorBody> }) => endpoints.updateVendor(id, body), onSuccess: afterVendors,
+});
+export const useDeleteVendor = () => useMutation({ mutationFn: (id: string) => endpoints.deleteVendor(id), onSuccess: afterVendors });
+
+export const useUpdateMerchant = () => useMutation({
+  mutationFn: (b: Partial<MerchantBody>) => endpoints.updateMerchant(b), onSuccess: () => invalidate("merchant", "dashboard", "home"),
 });

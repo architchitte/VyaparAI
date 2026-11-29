@@ -1,6 +1,14 @@
 # VyaparAI mobile app
 
-The Expo SDK 58 app lives in `apps/mobile`. It opens in Expo Go on a phone and uses the API documented in [api.md](api.md). The Home greeting appears only on Home; the other tabs have titles. The centre microphone opens the full-screen voice flow.
+The Expo SDK 58 app lives in `apps/mobile`. It opens in Expo Go on a phone and uses the API documented in [api.md](api.md). Navigation (U-A): three tabs, **Home** (voice agent), **Speak** (raised mic, starts listening on Home) and **Dashboard** (sales, live payments, quick links). Khata, Suggestions, Inventory, Vendors, Profile, Restock, Payment check and Customer ledger are stack routes with a back arrow.
+
+## Home voice agent (U-A)
+
+- `src/voice/VoiceAgentProvider.tsx`: one shared voice session (`useVoiceAgent`: status idle / listening / thinking / speaking, mic level, results feed, snackbar). Recording + `POST /voice/command` logic moved here from the old Speak screen.
+- `AgentOrb` (react-native-reanimated + react-native-svg): breathes when idle, scales with mic metering, rotating gradient ring while thinking, pulses while the reply plays.
+- Feed cards (newest first): user bubble, AI reply (replay), khata draft (confirm / edit / cancel + undo snackbar), payment check, cash-sale draft (`inventory_cash_sale` → editable qty → `POST /inventory/cash-sale` → Undo → `POST /inventory/cash-sale/:saleId/undo`), summary, live payment (socket `payment:new`, soundbox voice "{amount} rupaye aaye"). `stock_query` / `ask` show the reply text + audio.
+- Quick chips send text: "Aaj ki bikri", "₹500 aaya kya?", "Stock update", "Udhaar likho".
+- Fixtures cover `/inventory`, `/inventory/cash-sale`, its undo, `/vendors`, `/profile` (the last two are placeholder shapes until docs/api.md defines them).
 
 ## Run on Windows PowerShell
 

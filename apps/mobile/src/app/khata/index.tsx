@@ -30,7 +30,7 @@ import {
   EditorialButton,
   EditorialCard,
   ErrorBanner,
-  TabHeader,
+  SubScreenHeader,
 } from "@/components/EditorialUI";
 import {
   Amount,
@@ -367,7 +367,7 @@ export default function KhataScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {/* Header: tab-title only (no greeting, no bell, no language toggle) */}
-      <TabHeader title={t.khata.title} />
+      <SubScreenHeader onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} title={t.khata.title} />
 
       <FlatList
         data={loading && !overview ? [] : (overview?.customers ?? [])}

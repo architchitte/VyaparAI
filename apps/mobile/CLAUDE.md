@@ -1,6 +1,6 @@
 # VyaparAI mobile: project memory
 
-Owner: **Harshvardhan**. Read this and the root `CLAUDE.md` before every task. Read `AGENTS.md` before touching Expo APIs (use the SDK's versioned docs).
+Owner: **PraDy** (took over mobile from Harshvardhan). Read this and the root `CLAUDE.md` before every task. Read `AGENTS.md` before touching Expo APIs (use the SDK's versioned docs).
 
 ## Product
 - Voice-first AI copilot for small Indian kirana shops on Paytm (Paytm Build for India AI Hackathon, Track 1: Merchant Growth AI; team "sudo rm -rf").
@@ -9,7 +9,7 @@ Owner: **Harshvardhan**. Read this and the root `CLAUDE.md` before every task. R
 - Safety rule: the AI only **proposes**. Anything that spends money or messages a customer needs the merchant's tap (Suggestions → approve). Every executed action is in the audit log and can be undone for 10 minutes. The app never fakes an execution locally.
 
 ## Stack
-- Expo + React Native + TypeScript, expo-router. Routes in `src/app/`; tabs in `src/app/(tabs)/`.
+- Expo + React Native + TypeScript, expo-router. Routes in `src/app/`; tabs in `src/app/(tabs)/` (Home, Speak placeholder, Dashboard). Voice session store + cards in `src/voice/` (`useVoiceAgent`).
 - API client `src/api/client.ts`, types `src/api/types.ts`, env `src/config/env.ts`, theme `src/theme/tokens.ts`.
 - Real-time: `socket.io-client` in `src/context/AppContext.tsx`.
 - UI is based on the Stitch HTML exports in `/design` (read-only, owned by backend).
@@ -18,9 +18,9 @@ Owner: **Harshvardhan**. Read this and the root `CLAUDE.md` before every task. R
 - Colours: primary teal **#0F766E**, accent saffron **#F59E0B**, **green** = money in, **red** = warnings / overdue.
 - Fonts: **Inter** (Latin, numbers) + **Noto Sans Devanagari** (Hindi).
 - Bilingual labels: Devanagari primary + a small English label under / beside it. **No romanized duplicate line** (not "उधार / Udhaar / Udhaar").
-- Tab screens: **title only**; the greeting ("नमस्ते रमेश जी") appears **only on Home**.
+- Home and Dashboard use `AppTopBar` ("VyaparAI" wordmark, long-press → /dev; Suggestions icon with pending badge). The greeting ("नमस्ते रमेश जी") appears only on Dashboard.
 - Sub-screens: back arrow + title, **no bottom nav**.
-- Bottom nav (5): **Home, Khata, Speak** (raised center mic), **Suggestions** (badge = pending count), **Stock**.
+- Bottom nav (3): **Home** (voice agent), **Speak** (raised round teal mic: starts listening on Home), **Dashboard**. Khata, Suggestions, Inventory, Vendors, Profile, Restock, Payment check, Customer are stack routes.
 - Money: `₹8,450` (en-IN grouping). Times in Asia/Kolkata.
 
 ## Fixes from the design review (keep them fixed)
@@ -43,7 +43,7 @@ Owner: **Harshvardhan**. Read this and the root `CLAUDE.md` before every task. R
 
 ## Team & ownership (both developers work on `main` at the same time)
 - **PraDy (backend):** `apps/api/`, `supabase/`, `scripts/`, `docs/api.md`, root `package.json`, root `CLAUDE.md`, `.gitignore`, `.env.example` files, `design/` (read-only for others).
-- **Harshvardhan (mobile):** `apps/mobile/` (incl. this file and `apps/mobile/package-lock.json`), `docs/mobile.md`.
+- **PraDy (mobile too):** `apps/mobile/` (incl. this file and `apps/mobile/package-lock.json`), `docs/mobile.md`.
 - Nobody edits the other person's files. Need a change there? Ask the owner.
 - Install mobile deps only inside the app: `npm --prefix apps/mobile install <pkg>` (never at the root: the root has no dependencies and no lockfile).
 

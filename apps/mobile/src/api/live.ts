@@ -3,7 +3,7 @@ import { io } from "socket.io-client";
 import { MERCHANT_ID, USE_MOCK_API } from "@/config/env";
 import { getApiBaseUrl } from "./client";
 import { queryClient } from "./queryClient";
-import type { BriefingEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent } from "./types";
+import type { BriefingEvent, InventoryEvent, KhataEvent, PaymentEvent, ProposalEvent, StockEvent } from "./types";
 
 export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: string; disabled?: boolean } = {}) {
   const apiUrl = options.apiUrl ?? getApiBaseUrl();
@@ -29,15 +29,16 @@ export function useLiveEvents(options: { merchantId?: string | null; apiUrl?: st
     socket.on("connect", () => {
       setConnection({ scope, connected: true });
       if (merchantId) socket.emit("join", { merchantId });
-      invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars", "restock", "stock", "briefing", "loanScore");
+      invalidate("home", "dashboard", "inventory", "vendors", "transactions", "khata", "customerKhata", "proposals", "regulars", "restock", "stock", "briefing", "loanScore");
     });
     socket.on("disconnect", () => setConnection({ scope, connected: false }));
-    socket.on("payment:new", (payload: PaymentEvent) => { const at = Date.now(); setPayment({ scope, value: payload, at }); setEventState({ scope, type: "payment:new", at }); invalidate("home", "transactions", "khata", "customerKhata", "proposals", "regulars"); });
+    socket.on("payment:new", (payload: PaymentEvent) => { const at = Date.now(); setPayment({ scope, value: payload, at }); setEventState({ scope, type: "payment:new", at }); invalidate("home", "dashboard", "transactions", "khata", "customerKhata", "proposals", "regulars"); });
     socket.on("payment:failed", (payload: PaymentEvent) => { setPayment({ scope, value: payload, at: Date.now() }); event("payment:failed"); invalidate("transactions"); });
     socket.on("payment:pending", (payload: PaymentEvent) => { setPayment({ scope, value: payload, at: Date.now() }); event("payment:pending"); invalidate("transactions"); });
     socket.on("proposal:updated", (payload: ProposalEvent) => { setProposal({ scope, value: payload }); event("proposal:updated"); invalidate("proposals", "home", "regulars", "restock"); });
-    socket.on("khata:updated", (payload: KhataEvent) => { setKhata({ scope, value: payload }); event("khata:updated"); invalidate("khata", "customerKhata", "home", "briefing", "loanScore"); });
-    socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing"); });
+    socket.on("khata:updated", (payload: KhataEvent) => { setKhata({ scope, value: payload }); event("khata:updated"); invalidate("khata", "customerKhata", "home", "dashboard", "briefing", "loanScore"); });
+    socket.on("stock:updated", (_payload: StockEvent) => { event("stock:updated"); invalidate("stock", "restock", "briefing", "inventory", "dashboard"); });
+    socket.on("inventory:updated", (_payload: InventoryEvent) => { event("inventory:updated"); invalidate("inventory", "dashboard", "stock"); });
     socket.on("briefing:ready", (_payload: BriefingEvent) => { event("briefing:ready"); invalidate("briefing"); });
     return () => { socket.disconnect(); setConnection({ scope, connected: false }); };
   }, [apiUrl, disabled, merchantId, scope]);

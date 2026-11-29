@@ -550,7 +550,7 @@ export default function PaymentCheckScreen() {
           <EditorialButton
             title={t.paymentCheck.askNewAmount}
             variant="secondary"
-            onPress={() => router.push("/voice")}
+            onPress={() => router.replace("/")}
             icon={<MicIcon size={18} color={COLORS.primary} />}
           />
           {checkedAmount !== null && (

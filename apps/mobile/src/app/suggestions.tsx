@@ -27,7 +27,7 @@ import {
   EditorialButton,
   EditorialCard,
   ErrorBanner,
-  TabHeader,
+  SubScreenHeader,
 } from "@/components/EditorialUI";
 import {
   Chip,
@@ -486,7 +486,7 @@ export default function SuggestionsScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TabHeader title={t.suggestions.title} />
+      <SubScreenHeader onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} title={t.suggestions.title} />
 
       <FlatList
         data={loading && proposals.length === 0 ? [] : visible}

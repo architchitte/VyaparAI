@@ -1,3 +1,6 @@
-import SpeakScreen from "./(tabs)/speak";
+import { Redirect } from "expo-router";
 
-export default SpeakScreen;
+// Old full-screen voice route: the voice agent now lives on Home.
+export default function VoiceRoute() {
+  return <Redirect href="/" />;
+}

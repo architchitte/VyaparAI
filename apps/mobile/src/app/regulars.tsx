@@ -293,7 +293,7 @@ export default function RegularsScreen() {
       setSelectedIds([]);
       bumpDataVersion();
       router.replace({
-        pathname: "/(tabs)/suggestions",
+        pathname: "/suggestions",
         params: {
           filter: "regulars",
           proposed: String(count),

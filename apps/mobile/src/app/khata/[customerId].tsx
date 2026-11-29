@@ -297,7 +297,7 @@ export default function CustomerKhataDetailScreen({
             ? t.khataDetail.phoneLabel(detail.customer.phone)
             : t.khataDetail.subtitle
         }
-        onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/khata"))}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace("/khata"))}
       />
 
       <FlatList

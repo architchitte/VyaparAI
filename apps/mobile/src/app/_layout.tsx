@@ -31,6 +31,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../api/queryClient";
 import { COLORS } from "@/theme/tokens";
 import { DemoDataBanner } from "../components/DemoDataBanner";
+import { VoiceAgentProvider } from "@/voice/VoiceAgentProvider";
 
 export default function RootLayout() {
   const [interLoaded] = useInter({
@@ -61,8 +62,8 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
       <LanguageProvider>
       <AppProvider>
+      <VoiceAgentProvider>
         <StatusBar style="dark" />
-        <DemoDataBanner />
         <Stack
           screenOptions={{
             headerShown: false,
@@ -80,7 +81,14 @@ export default function RootLayout() {
           <Stack.Screen name="restock" />
           <Stack.Screen name="loan" />
           <Stack.Screen name="dev" />
+          <Stack.Screen name="suggestions" />
+          <Stack.Screen name="khata/index" />
+          <Stack.Screen name="inventory" />
+          <Stack.Screen name="vendors" />
+          <Stack.Screen name="profile" />
         </Stack>
+        <DemoDataBanner />
+      </VoiceAgentProvider>
       </AppProvider>
       </LanguageProvider>
       </QueryClientProvider>

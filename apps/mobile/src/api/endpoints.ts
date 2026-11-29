@@ -43,6 +43,22 @@ export const dispatchMessages = api.dispatchMessages;
 export const createTestProposal = api.createTestProposal;
 export const getAudit = api.audit;
 export const getStock = api.stock;
+export const getInventory = api.inventory;
+export const getDashboardToday = api.dashboardToday;
+export const getSummaryToday = api.summaryToday;
+export const getSummaryAudio = api.summaryAudio;
+export const createItem = api.createItem;
+export const updateItem = api.updateItem;
+export const deleteItem = api.deleteItem;
+export const adjustStock = api.adjustStock;
+export const createVendor = api.createVendor;
+export const updateVendor = api.updateVendor;
+export const deleteVendor = api.deleteVendor;
+export const getMerchant = api.merchant;
+export const updateMerchant = api.updateMerchant;
+export const cashSale = api.cashSale;
+export const undoCashSale = api.undoCashSale;
+export const getVendors = api.vendors;
 export const voiceCommand = (
   body:
     | { text: string; language?: AppLanguage; tts?: boolean }

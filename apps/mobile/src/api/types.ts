@@ -245,6 +245,9 @@ export type VoiceIntent = {
     | "restock_query"
     | "regulars_query"
     | "briefing"
+    | "inventory_cash_sale"
+    | "stock_query"
+    | "ask"
     | "unknown";
   customerName?: string;
   amount?: number;
@@ -297,7 +300,47 @@ export type AgentResult =
   | { kind: "khata_total"; totalDue: number; customersWithDues: number }
   | { kind: "sales"; todaySales: number; changeVsSameWeekdayLastWeek: number | null; todayPaymentsCount: number }
   | { kind: "navigate"; screen: "restock" | "regulars" | "briefing" | "khata" }
+  | { kind: "inventory_cash_sale"; draft: CashSaleDraft }
+  | { kind: "stock_query" }
+  | { kind: "ask" }
   | { kind: "unknown" };
+
+export type CashSaleLine = { itemId: string; name: string; qty: number; unit: string; lineTotal: number };
+export type CashSaleDraft = { items: CashSaleLine[]; amount: number };
+export type CashSaleBody = { items: { itemId: string; qty: number }[] };
+export type CashSaleResult = {
+  saleId: string; amount: number;
+  items: (CashSaleLine & { newStock: number })[];
+};
+export type CashSaleUndoResult = { saleId: string; undone: true };
+// U-B: dashboard, summary, inventory, vendors, merchant.
+export type DashboardToday = {
+  sales: { total: number; upi: number; cash: number; count: number; changePct: number | null };
+  inventory: { items: number; low: number; dead: number; lowItems: { id: string; name: string; stock: number; unit: string }[] };
+  vendors: { count: number };
+  khata: { totalDue: number; overdueCount: number };
+};
+export type SummaryToday = { date: string; text: string; points: { labelHi: string; labelEn: string; value: string }[]; generatedAt: string };
+export type SummaryAudio = { audioBase64: string | null; mimeType: string | null };
+export type InventoryStatus = "ok" | "low" | "dead";
+export type InventoryItem = {
+  id: string; name: string; category: string; unit: string; packSize: number;
+  costPrice: number; sellPrice: number; vendorId: string | null; vendorName: string | null;
+  stock: number; status: InventoryStatus; dailyAvg: number;
+};
+export type InventoryFilter = "all" | "low" | "dead";
+export type InventoryResponse = { items: InventoryItem[]; categories: string[] };
+export type InventoryItemBody = {
+  name: string; category: string; unit: string; packSize: number;
+  costPrice: number; sellPrice: number; vendorId: string | null; stock: number;
+};
+export type InventoryAdjustBody = { itemId: string; delta: number; reason: "restock" | "correction" };
+export type Vendor = { id: string; name: string; phone: string; language: AppLanguage; leadDays: number; itemCount: number };
+export type VendorsResponse = { vendors: Vendor[] };
+export type VendorBody = { name: string; phone: string; language?: AppLanguage; leadDays?: number };
+export type DeleteResult = { deleted: true; soft?: boolean };
+export type Merchant = { id: string; shopName: string; ownerName: string; phone: string; language: AppLanguage };
+export type MerchantBody = Omit<Merchant, "id">;
 
 export type VoiceCommandResponse = {
   transcript: string;
@@ -434,6 +477,7 @@ export type ProposalEvent = {
 export type StockEvent = {
   proposalId: string; items: RestockReceivedResult["stock"];
 };
+export type InventoryEvent = { itemId?: string };
 export type BriefingEvent = {
   date: string; tomorrowAction: BriefingResponse["tomorrowAction"]; audioAvailable: boolean;
 };

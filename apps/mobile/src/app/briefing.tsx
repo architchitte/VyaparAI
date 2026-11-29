@@ -89,16 +89,16 @@ function PointIcon({ icon }: { icon: BriefingPoint["icon"] }) {
 
 function resolveTomorrowRoute(
   dest: BriefingResponse["tomorrowAction"]["navigateTo"],
-): "/(tabs)" | "/(tabs)/khata" | "/(tabs)/suggestions" | "/(tabs)/stock" | "/restock" | "/regulars" | "/loan" {
+): "/(tabs)" | "/khata" | "/suggestions" | "/inventory" | "/restock" | "/regulars" | "/loan" {
   switch (dest) {
     case "home":
       return "/(tabs)";
     case "khata":
-      return "/(tabs)/khata";
+      return "/khata";
     case "suggestions":
-      return "/(tabs)/suggestions";
+      return "/suggestions";
     case "stock":
-      return "/(tabs)/stock";
+      return "/inventory";
     case "restock":
       return "/restock";
     case "regulars":

@@ -15,7 +15,11 @@ const ID = {
   entry: "e1000000-0000-4000-8000-000000000001",
   item: "32030000-0000-4000-8000-000000000001",
   supplier: "eeae0000-0000-4000-8000-000000000001",
+  gud: "32030000-0000-4000-8000-000000000002",
+  moongfali: "32030000-0000-4000-8000-000000000003",
+  sale: "5a1e0000-0000-4000-8000-000000000001",
 };
+const timings = { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 };
 const now = "2026-11-28T09:30:10.000Z";
 const payment = (id: string, name: string, amount: number, minutesAgo: number): PaymentView => ({
   id, customerId: null, name, isWalkIn: false, amount, paidAt: now,
@@ -105,7 +109,15 @@ export const fixtures = {
     items: [{ itemId: ID.item, name: "Safed Til (1kg)", category: "groceries", unit: "kg",
       packSize: 1, costPrice: 160, sellPrice: 190, currentQty: 3, onOrderQty: 0,
       supplier: { id: ID.supplier, name: "Gupta Traders", leadDays: 2 },
-      sales30d: 15, avgDailySales: 0.5, daysOfCover: 6, deadStock: false, stockValue: 480 }],
+      sales30d: 15, avgDailySales: 0.5, daysOfCover: 6, deadStock: false, stockValue: 480 },
+    { itemId: ID.gud, name: "Gud (1kg)", category: "groceries", unit: "kg",
+      packSize: 1, costPrice: 55, sellPrice: 70, currentQty: 5, onOrderQty: 0,
+      supplier: { id: ID.supplier, name: "Gupta Traders", leadDays: 2 },
+      sales30d: 18, avgDailySales: 0.6, daysOfCover: 8, deadStock: false, stockValue: 275 },
+    { itemId: ID.moongfali, name: "Moongfali (1kg)", category: "groceries", unit: "kg",
+      packSize: 1, costPrice: 120, sellPrice: 140, currentQty: 2, onOrderQty: 0,
+      supplier: { id: ID.supplier, name: "Gupta Traders", leadDays: 2 },
+      sales30d: 12, avgDailySales: 0.4, daysOfCover: 5, deadStock: false, stockValue: 240 }],
     deadStockCount: 2, deadStockValue: 9180,
   } satisfies StockResponse,
   regulars: {
@@ -337,7 +349,7 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         language: lang,
         intent: { intent: "payment_check", amount: amt, language: lang, confidence: 0.96 },
         intentSource: "fallback",
-        result: { kind: "payment_check", ...checkRes },
+        result: { kind: "payment_check", ...checkRes } as VoiceCommandResponse["result"],
         replyText: matches.length
           ? `Haan, ₹${amt} aaya, ${matches[0].name} se.`
           : `Nahi aaya. Saaman mat dena.`,
@@ -348,7 +360,46 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
         replyAudioMimeType: null,
         timings: { sttMs: 0, llmMs: 0, actionMs: 0, ttsMs: 0, totalMs: 0 },
       } satisfies VoiceCommandResponse;
-    } else if (lower.includes("bika") || lower.includes("sales")) {
+    } else if (lower.includes("becha") || lower.includes("sold") || lower.includes("cash sale")) {
+      const qty = Number(lower.match(/\d+/)?.[0] ?? 2);
+      const items = [{ itemId: ID.item, name: "Safed Til (1kg)", qty, unit: "kg", lineTotal: qty * 190 }];
+      value = {
+        transcript: rawText, sttConverted: false, language: lang,
+        intent: { intent: "inventory_cash_sale", itemName: "til", amount: qty, language: lang, confidence: 0.9 },
+        intentSource: "fallback",
+        result: { kind: "inventory_cash_sale", draft: { items, amount: items[0].lineTotal } },
+        replyText: `${qty} kg Til, ₹${items[0].lineTotal}. Save karun?`,
+        replySpeech: `${qty} किलो तिल, ${items[0].lineTotal} रुपये। सेव करूँ?`,
+        replyAudioBase64: null, replyAudioMimeType: null, timings,
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("stock") || lower.includes("bacha")) {
+      value = {
+        transcript: rawText, sttConverted: false, language: lang,
+        intent: { intent: "stock_query", language: lang, confidence: 0.9 }, intentSource: "fallback",
+        result: { kind: "stock_query" },
+        replyText: "Til 3 kg, Gud 5 kg, Moongfali 2 kg bacha hai. Sankranti se pehle mangwa lijiye.",
+        replySpeech: "तिल 3 किलो, गुड़ 5 किलो, मूंगफली 2 किलो बचा है।",
+        replyAudioBase64: null, replyAudioMimeType: null, timings,
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("udhaar likho")) {
+      value = {
+        transcript: rawText, sttConverted: false, language: lang,
+        intent: { intent: "khata_entry", entryType: "credit", language: lang, confidence: 0.8 }, intentSource: "fallback",
+        result: { kind: "needs_input", missing: "customer", entryType: "credit" },
+        replyText: "Kiska udhaar likhna hai, aur kitna?",
+        replySpeech: "किसका उधार लिखना है, और कितना?",
+        replyAudioBase64: null, replyAudioMimeType: null, timings,
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("kya") || lower.includes("kaise") || lower.includes("?")) {
+      value = {
+        transcript: rawText, sttConverted: false, language: lang,
+        intent: { intent: "ask", language: lang, confidence: 0.7 }, intentSource: "fallback",
+        result: { kind: "ask" },
+        replyText: "Aaj ki bikri ₹8,450 hai, pichhle hafte se 12% zyada.",
+        replySpeech: "आज की बिक्री 8450 रुपये है।",
+        replyAudioBase64: null, replyAudioMimeType: null, timings,
+      } satisfies VoiceCommandResponse;
+    } else if (lower.includes("bika") || lower.includes("bikri") || lower.includes("sales")) {
       value = {
         transcript: rawText,
         sttConverted: false,
@@ -408,6 +459,23 @@ export function getFixture<T>(path: string, method = "GET", body?: BodyInit | nu
       } satisfies VoiceCommandResponse;
     }
   }
+  else if (method === "GET" && pathname === "/inventory") value = fixtures.stock;
+  else if (method === "POST" && pathname === "/inventory/cash-sale") {
+    const lines = Array.isArray(input.items) ? (input.items as { itemId: string; qty: number }[]) : [];
+    const items = lines.map(({ itemId, qty }) => {
+      const it = fixtures.stock.items.find((s) => s.itemId === itemId) ?? fixtures.stock.items[0];
+      return { itemId: it.itemId, name: it.name, qty, unit: it.unit, lineTotal: qty * it.sellPrice, newStock: Math.max(0, it.currentQty - qty) };
+    });
+    value = { saleId: ID.sale, amount: items.reduce((a, b) => a + b.lineTotal, 0), items };
+  }
+  else if (method === "POST" && /^\/inventory\/cash-sale\/[^/]+\/undo$/.test(pathname))
+    value = { saleId: pathname.split("/")[3], undone: true };
+  else if (method === "GET" && pathname === "/vendors") value = { vendors: [
+    { id: ID.supplier, name: "Gupta Traders", phone: null, leadDays: 2, category: "groceries" },
+    { id: "eeae0000-0000-4000-8000-000000000002", name: "Shree Patang Bhandar", phone: null, leadDays: 1, category: "kites" },
+  ] };
+  else if (method === "GET" && pathname === "/profile") value = { merchant: {
+    id: ID.merchant, shopName: "Sharma Kirana Store", ownerName: "Ramesh Sharma", city: "Mumbai", language: "hi" } };
   else if (method === "POST" && pathname === "/voice/tts") value = { audioBase64: null, mimeType: null, cached: false, ms: 0 };
   return value === undefined ? undefined : clone(value as T);
 }

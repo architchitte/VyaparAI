@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/api/client";
 import type { PaymentLinkResponse, ProposalView, StockItem, StockResponse } from "@/api/types";
@@ -20,7 +20,7 @@ import {
   EditorialButton,
   EditorialCard,
   ErrorBanner,
-  TabHeader,
+  SubScreenHeader,
 } from "@/components/EditorialUI";
 import {
   EmptyState,
@@ -190,6 +190,7 @@ function recommendedOrderQty(item: StockItem): number {
 
 export default function StockScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { dataVersion, bumpDataVersion } = useApp();
   const { t, isHindi } = useTranslation();
 
@@ -383,7 +384,7 @@ export default function StockScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TabHeader
+      <SubScreenHeader onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         title={t.stock.title}
         right={
           <View style={styles.modeSwitch}>

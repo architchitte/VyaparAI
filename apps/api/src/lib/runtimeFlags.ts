@@ -16,9 +16,20 @@ export type FlagName = keyof typeof FLAG_KEYS;
 export type Flags = Record<FlagName, boolean>;
 
 const names = Object.keys(FLAG_KEYS) as FlagName[];
+let jobsPaused = false;
 
 /** The .env values at startup. */
 const fromEnvFile: Flags = Object.fromEntries(names.map((n) => [n, env[FLAG_KEYS[n]]])) as Flags;
+
+export function areJobsPaused(): boolean {
+  return jobsPaused;
+}
+
+export function setJobsPaused(paused: boolean): boolean {
+  const prev = jobsPaused;
+  jobsPaused = paused;
+  return prev !== paused;
+}
 
 export function currentFlags(): Flags {
   return Object.fromEntries(names.map((n) => [n, env[FLAG_KEYS[n]]])) as Flags;
@@ -28,6 +39,7 @@ export function modeView() {
   const flags = currentFlags();
   return {
     flags,
+    pauseJobs: jobsPaused,
     envFile: fromEnvFile,
     overridden: names.filter((n) => flags[n] !== fromEnvFile[n]),
     note: "Overrides live in memory until the API restarts; then apps/api/.env applies again.",

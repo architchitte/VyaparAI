@@ -6,7 +6,7 @@ import { AppError, notFound } from "../lib/errors";
 import { ok, parseBody } from "../lib/http";
 import { currentMerchant } from "../lib/merchant";
 import { emitToMerchant } from "../lib/realtime";
-import { modeView, setFlags } from "../lib/runtimeFlags";
+import { modeView, setFlags, setJobsPaused } from "../lib/runtimeFlags";
 import { istDate, minutesAgo } from "../lib/time";
 import { JOB_NAMES, runJob, type JobName } from "../services/jobs";
 import { dispatchDue } from "../services/messageQueue";
@@ -33,8 +33,11 @@ devRouter.post("/dev/mode", (req, res) => {
     mockWhatsapp: z.boolean().optional(),
     mockVoice: z.boolean().optional(),
     mockLlm: z.boolean().optional(),
+    pauseJobs: z.boolean().optional(),
   }).strict());
-  const changed = setFlags(body);
+  const { pauseJobs, ...flagPatch } = body;
+  const changed: string[] = setFlags(flagPatch);
+  if (pauseJobs !== undefined && setJobsPaused(pauseJobs)) changed.push("pauseJobs");
   ok(res, { ...modeView(), changed });
 });
 

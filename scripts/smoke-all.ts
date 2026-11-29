@@ -54,12 +54,12 @@ export async function runSmokeAll(opts: { liveLlm?: boolean; seed?: boolean } = 
 
   const health = await localApi("GET", "/health").catch(() => null);
   if (!health || !health.data) throw new Error(`API not reachable at ${base}. Start it first: npm run dev:api`);
-  const mode = await localApi<{ flags: Flags }>("GET", "/dev/mode");
+  const mode = await localApi<{ flags: Flags; pauseJobs?: boolean }>("GET", "/dev/mode");
   if (mode.status !== 200 || !mode.data) {
     throw new Error(`GET /dev/mode → ${mode.status} ${mode.error?.code ?? ""}: ${mode.error?.message ?? ""} (restart the API after pulling P5)`);
   }
-  const original = mode.data.flags;
-  const testMode: Partial<Flags> = { mockPaytm: true, mockWhatsapp: true, mockLlm: !opts.liveLlm };
+  const original = { ...mode.data.flags, pauseJobs: mode.data.pauseJobs ?? false };
+  const testMode = { mockPaytm: true, mockWhatsapp: true, mockLlm: !opts.liveLlm, pauseJobs: true };
   console.log(`smoke:all → ${base}\n  flags now: ${JSON.stringify(original)}\n  test mode: ${JSON.stringify(testMode)} (restored at the end)`);
 
   try {

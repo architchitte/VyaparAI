@@ -7,6 +7,7 @@ import cron from "node-cron";
 import { getDb } from "../../lib/db";
 import { IST_TIMEZONE } from "../../lib/time";
 import { loadMerchant, type MerchantContext } from "../../lib/merchant";
+import { areJobsPaused } from "../../lib/runtimeFlags";
 import { runBriefingJob, runSummaryJob } from "../briefing";
 import { reindexMerchant } from "../rag/indexer";
 import { paymentScan } from "./paymentScan";
@@ -42,6 +43,7 @@ export function runJob(name: JobName, merchant: MerchantContext) {
 }
 
 async function runForAllMerchants(name: JobName): Promise<void> {
+  if (areJobsPaused()) return;
   const rows = await getDb()<{ id: string }[]>`select id from merchants order by created_at`;
   for (const { id } of rows) {
     try {
